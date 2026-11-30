@@ -88,7 +88,7 @@
       ? '<select id="aptProfessionalId" required>'+selectOptions(professionals, professionalSelected, 'Selecione o profissional')+'</select><button type="button" class="btn full" onclick="window.openAgendaProfessionalCreateM()">＋ Cadastrar novo profissional</button>'
       : '<p class="sub">Nenhum profissional cadastrado no Neon. Cadastre agora para liberar a Agenda.</p><button type="button" class="btn full" onclick="window.openAgendaProfessionalCreateM()">＋ Cadastrar novo profissional</button><select id="aptProfessionalId" required disabled><option value="">Profissional indisponível</option></select>';
     const serviceField = services.length
-      ? '<div id="aptServicesList" style="display:grid;gap:8px">'+services.map(item=>'<label class="row" style="align-items:flex-start;gap:10px;padding:9px;border:1px solid var(--border,#ddd);border-radius:10px"><input class="apt-service-checkbox" type="checkbox" value="'+escapeHtml(item.id)+'" data-price="'+Number(item.price_base ?? item.price ?? 0)+'" data-duration="'+Number(item.duration_minutes || 60)+'" '+(pendingServiceIds.includes(item.id)?'checked':'')+'><span style="flex:1"><b>'+escapeHtml(item.name)+'</b><small style="display:block">Base: '+money(item.price_base ?? item.price ?? 0)+(Number(item.price_long ?? item.price_base ?? item.price ?? 0)!==Number(item.price_base ?? item.price ?? 0)?' · Cabelo longo: '+money(item.price_long):'')+' · '+Number(item.duration_minutes || 60)+' min</small></span></label>').join('')+'</div><div id="aptServicesSummary" class="card" style="margin-top:10px"><b>Selecione um ou mais serviços</b></div>'
+      ? '<div id="aptServicesList" style="display:flex;flex-direction:column;gap:10px;width:100%;min-width:0">'+services.map(item=>'<label class="apt-service-item" style="display:grid!important;grid-template-columns:28px minmax(0,1fr)!important;align-items:start!important;gap:12px!important;width:100%!important;box-sizing:border-box!important;padding:14px!important;border:1px solid var(--border,#ddd)!important;border-radius:12px!important;min-width:0!important;overflow:visible!important"><input class="apt-service-checkbox" style="width:22px;height:22px;margin:2px 0 0!important;flex:none!important" type="checkbox" value="'+escapeHtml(item.id)+'" data-price="'+Number(item.price_base ?? item.price ?? 0)+'" data-duration="'+Number(item.duration_minutes || 60)+'" '+(pendingServiceIds.includes(item.id)?'checked':'')+'><span style="display:block!important;flex:1!important;min-width:0!important;overflow-wrap:anywhere!important"><b style="display:block!important;white-space:normal!important">'+escapeHtml(item.name)+'</b><small style="display:block!important;white-space:normal!important;overflow-wrap:anywhere!important">Base: '+money(item.price_base ?? item.price ?? 0)+(Number(item.price_long ?? item.price_base ?? item.price ?? 0)!==Number(item.price_base ?? item.price ?? 0)?' · Cabelo longo: '+money(item.price_long):'')+' · '+Number(item.duration_minutes || 60)+' min</small></span></label>').join('')+'</div><div id="aptServicesSummary" class="card" style="margin-top:10px"><b>Selecione um ou mais serviços</b></div>'
       : '<p class="sub">Nenhum serviço cadastrado no Neon. Cadastre agora para liberar a Agenda.</p><button type="button" class="btn full" onclick="window.openAgendaServiceCreateM()">＋ Cadastrar serviço</button>';
     window.__EDDU_PENDING_PROFESSIONAL_ID = null;
     window.__EDDU_PENDING_SERVICE_ID = null;
@@ -267,7 +267,12 @@
     const total = selected.reduce((sum,input)=>sum+Number(input.dataset.price||0),0);
     const duration = selected.reduce((sum,input)=>sum+Number(input.dataset.duration||0),0);
     const summary = $('aptServicesSummary');
-    if (summary) summary.innerHTML = selected.length ? '<div class="row"><span>Serviços selecionados</span><b>'+selected.length+'</b></div><div class="row"><span>Duração total estimada</span><b>'+duration+' min</b></div><div class="row"><b>Total previsto</b><b>'+money(total)+'</b></div>' : '<b>Selecione um ou mais serviços</b>';
+    if (summary) summary.innerHTML = selected.length ? '<div style="display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--border,#ddd)"><span>Serviços selecionados</span><b>'+selected.length+'</b></div><div style="display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--border,#ddd)"><span>Duração total estimada</span><b>'+duration+' min</b></div><div style="display:flex;justify-content:space-between;gap:12px;padding:10px 0"><b>Total previsto</b><b>'+money(total)+'</b></div>' : '<b>Selecione um ou mais serviços</b>';
+    const startField = $('aptStart'), endField = $('aptEnd');
+    if (selected.length && startField && endField && startField.value) {
+      const [hh,mm]=startField.value.split(':').map(Number), totalMinutes=hh*60+mm+duration;
+      endField.value=String(Math.floor(totalMinutes/60)%24).padStart(2,'0')+':'+String(totalMinutes%60).padStart(2,'0');
+    }
   }, true);
   document.addEventListener('click', event => {
     const close = event.target?.closest?.('#shade .close,#shade [data-eddu-close],#shade .sheet-close,#shade [aria-label="Fechar"],#shade button[title="Fechar"]');
@@ -319,6 +324,12 @@
     event.preventDefault(); event.stopImmediatePropagation();
     window.openAgendaAddM(window.selectedDayM);
   }, true);
+
+  // Mobile agenda form layout hardening: prevent service cards and action buttons from collapsing or clipping.
+  if (!document.getElementById('eddu-agenda-mobile-layout-fix')) {
+    const style=document.createElement('style');style.id='eddu-agenda-mobile-layout-fix';
+    style.textContent='#aptServicesList{display:flex!important;flex-direction:column!important;gap:10px!important;width:100%!important;min-width:0!important}#aptServicesList .apt-service-item{display:grid!important;grid-template-columns:28px minmax(0,1fr)!important;align-items:start!important;width:100%!important;min-width:0!important;box-sizing:border-box!important}#aptServicesList .apt-service-item span,#aptServicesList .apt-service-item b,#aptServicesList .apt-service-item small{min-width:0!important;white-space:normal!important;overflow-wrap:anywhere!important}#view .action-row,#view #edduSaveAppointment,#view #edduCancelAppointment{width:100%!important;min-width:0!important;box-sizing:border-box!important}#view .action-row{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:10px!important}#view .action-row button{white-space:normal!important;overflow-wrap:anywhere!important;min-height:64px!important}#view .eddu-agenda-lifecycle{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:8px!important;max-width:100%!important}#view .eddu-agenda-lifecycle button{min-width:0!important;width:100%!important;white-space:normal!important;overflow-wrap:anywhere!important;box-sizing:border-box!important;min-height:64px!important}';document.head.appendChild(style);
+  }
   refreshLocalAppointments();
   window.EDDU_AGENDA_RUNTIME_READY = true;
 })();
