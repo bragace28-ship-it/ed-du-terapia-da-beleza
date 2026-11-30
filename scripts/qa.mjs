@@ -95,7 +95,7 @@ console.log('Atomic Neon command transaction and agenda lifecycle QA: PASS');
 if (!commandApiSource.includes("match(/^Bearer\\s+(.+)$/i)")) throw new Error('Atomic command API bearer token parser is invalid.');
 if (!commandApiSource.includes('${auth.id})') || commandApiSource.includes('${user.id})')) throw new Error('Command creator must use Neon Auth user ID to satisfy commands.created_by foreign key.');
 if (!clientCommandApiSource.includes('!/^Bearer\\s+\\S+/i.test(authorization)')) throw new Error('Client command API bearer token parser is invalid.');
-if (!agendaWorkflowSource.includes("button.closest('.option,.card,article")) throw new Error('Agenda lifecycle controls are not attached to each appointment card.');
+if (!agendaWorkflowSource.includes('eddu-agenda-selected-panel-v2') || !agendaWorkflowSource.includes('data-eddu-agenda-edit') || !agendaWorkflowSource.includes('data-eddu-agenda-action')) throw new Error('Agenda selected appointment panel or its action routing is missing.');
 if (!agendaWorkflowSource.includes('window.__EDDU_SELECTED_DAY')) throw new Error('Agenda lifecycle does not track the selected calendar day.');
 console.log('Persistent command authentication and per-appointment lifecycle regression QA: PASS');
 const clientAgendaSource = agendaSyncSource.slice(agendaSyncSource.indexOf('function clientAppointmentsView'),agendaSyncSource.indexOf("window.addEventListener('eddu-neon-data-loaded'"));
