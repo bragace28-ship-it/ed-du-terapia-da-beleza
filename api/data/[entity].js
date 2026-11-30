@@ -214,11 +214,38 @@ async function handler({ request, env, params }) {
   }
 }
 export const onRequest = handler;
-// Vercel Node API adapter for the same data API used by Cloudflare Pages.
+// Vercel Node API adapter: convert Node's IncomingMessage into a Web Request.
 export default async function vercelHandler(request, response) {
-  const entity = request.query?.entity || new URL(request.url, 'https://localhost').pathname.split('/').filter(Boolean).pop();
-  const result = await handler({ request, env: process.env, params: { entity } });
-  response.status(result.status);
-  result.headers.forEach((value, key) => response.setHeader(key, value));
-  response.send(await result.text());
+  try {
+    const headers = new Headers();
+    for (const [key, value] of Object.entries(request.headers || {})) {
+      if (Array.isArray(value)) value.forEach(v => headers.append(key, v));
+      else if (value != null) headers.set(key, String(value));
+    }
+    const host = headers.get('host') || process.env.VERCEL_URL || 'localhost';
+    const protocol = headers.get('x-forwarded-proto') || 'https';
+    const absoluteUrl = new URL(request.url || '/', protocol + '://' + host).toString();
+    const method = String(request.method || 'GET').toUpperCase();
+    let body;
+    if (!['GET','HEAD'].includes(method)) {
+      const chunks = [];
+      for await (const chunk of request) chunks.push(chunk);
+      body = Buffer.concat(chunks);
+    }
+    const webRequest = new Request(absoluteUrl, {
+      method,
+      headers,
+      ...(body ? { body, duplex: 'half' } : {})
+    });
+    const entity = new URL(absoluteUrl).pathname.split('/').filter(Boolean).pop();
+    const result = await handler({ request: webRequest, env: process.env, params: { entity } });
+    response.statusCode = result.status;
+    result.headers.forEach((value, key) => response.setHeader(key, value));
+    response.end(await result.text());
+  } catch (error) {
+    console.error('EDDU_VERCEL_ADAPTER_ERROR', error);
+    response.statusCode = 500;
+    response.setHeader('Content-Type', 'application/json');
+    response.end(JSON.stringify({ ok:false, error:'SERVER_ADAPTER_ERROR' }));
+  }
 }
