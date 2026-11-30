@@ -2275,7 +2275,7 @@ views.payables=()=>`<h2>Contas a pagar</h2><div class="option" onclick="openShee
       h+='<section class="eddu-agenda-selected eddu-agenda-empty"><h3>Agendamento selecionado</h3><p class="sub">Selecione um dia com atendimento para visualizar os detalhes e as ações.</p></section>';
     }
     const editId=arr.length?arr[0].id:'';
-    h+='<div class="action-row" style="margin-top:14px"><button class="btn primary" onclick="openAgendaAddM(\\''+selectedDayM+'\\')">＋ Adicionar agendamento</button><button class="btn" '+(editId?'':'disabled')+' onclick="editFirstAgendaM()">✎ Editar primeiro atendimento</button></div>';
+    h+='<div class="action-row" style="margin-top:14px"><button class="btn primary" onclick="openAgendaAddM(\''+selectedDayM+'\')">＋ Adicionar agendamento</button><button class="btn" '+(editId?'':'disabled')+' onclick="editFirstAgendaM()">✎ Editar primeiro atendimento</button></div>';
     return h;
   };
   window.EDDU_MASTER_AUDIT={items,version:'MASTER LOCAL',baseSha256:'520988ef7e8ae6b0b338e2921b3c3a0ec0b08e51b8f57046e8c1954165cd8a6e'};
