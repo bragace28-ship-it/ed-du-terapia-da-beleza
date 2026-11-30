@@ -212,7 +212,7 @@
     // Client email is optional for an in-salon booking. When present, the client portal can match it to the signed-in account; it must never block the salon from saving an appointment.
     if (end <= start) return showFormError('O término deve ser posterior ao início.');
     if(formError){formError.textContent='';formError.style.display='none';}
-    try { await requireSession(); } catch (sessionError) { return toast(String(sessionError?.message || sessionError)); }
+    try { await requireSession(); } catch (sessionError) { return showFormError('Falha de sessão/conexão: '+String(sessionError?.message || sessionError)); }
     const startDate = new Date(date+'T'+start+':00');
     const endDate = new Date(date+'T'+end+':00');
     if (!Number.isFinite(startDate.getTime()) || !Number.isFinite(endDate.getTime()) || endDate <= startDate) return toast('Data ou horário inválido.');
@@ -257,7 +257,7 @@
       else window.openSheet('agenda');
     } catch (error) {
       console.error('[EDDU] appointment create failed', error);
-      toast('Não foi possível salvar: '+String(error?.message || error));
+      showFormError('Não foi possível salvar: '+String(error?.message || error));
     } finally {
       saving = false;
       const current = $('edduSaveAppointment');
