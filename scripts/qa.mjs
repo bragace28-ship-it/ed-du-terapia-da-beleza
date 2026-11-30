@@ -12,16 +12,23 @@ const authRuntimeSource = await readFile('master/neon-auth-client.js','utf8');
 const neonBridgeSource = await readFile('master/neon-live-bridge.js','utf8');
 const dataApiSource = await readFile('functions/api/data/[entity].js','utf8');
 const wranglerSource = await readFile('wrangler.toml','utf8');
+const paymentApiSource = await readFile('functions/api/payments.js','utf8');
 
-if (!authRuntimeSource.includes('PUBLIC_DEV_MODE = true') || !authRuntimeSource.includes('publicDevelopment:true'))
-  throw new Error('Public development mode must bypass the login overlay without fabricating a JWT.');
-if (!neonBridgeSource.includes('window.EDDU_PUBLIC_DEV_MODE === true'))
-  throw new Error('Neon bridge must support public development requests without a bearer token.');
-if (!dataApiSource.includes("env.EDDU_PUBLIC_DEV_MODE === 'true'") || !commandApiSource.includes("env.EDDU_PUBLIC_DEV_MODE==='true'") || !wranglerSource.includes('EDDU_PUBLIC_DEV_MODE = "true"'))
-  throw new Error('Public development mode must be explicitly enabled for both Neon APIs and Cloudflare Pages.');
+if (!authRuntimeSource.includes('window.EDDU_PUBLIC_DEV_MODE = false;') || authRuntimeSource.includes('PUBLIC_DEV_MODE = true') || authRuntimeSource.includes('publicDevelopment:true'))
+  throw new Error('Production Neon Auth must use a real signed-in session, never a fabricated development administrator.');
+if (neonBridgeSource.includes('EDDU_PUBLIC_DEV_MODE') || !neonBridgeSource.includes("if (!authToken) throw new Error('NEON_SESSION_TOKEN_UNAVAILABLE')"))
+  throw new Error('Neon bridge must require a real bearer token for every API request.');
+if (dataApiSource.includes('EDDU_PUBLIC_DEV_MODE') || commandApiSource.includes('EDDU_PUBLIC_DEV_MODE') || wranglerSource.includes('EDDU_PUBLIC_DEV_MODE ='))
+  throw new Error('Unauthenticated public development bypass must not exist in production APIs or configuration.');
+if (commandRuntimeSource.includes('EDDU_PUBLIC_DEV_MODE') || !commandRuntimeSource.includes('if(!token)throw new Error('))
+  throw new Error('Command writes must require a verified Neon Auth session.');
 
 if (!agendaSyncSource.includes('async function requireSession()') || !agendaSyncSource.includes('await requireSession();'))
   throw new Error('Agenda writes must refresh the Neon session instead of trusting a stale session flag.');
+if (!authRuntimeSource.includes('client.auth.signIn.email') || !authRuntimeSource.includes('showLogin();'))
+  throw new Error('Neon Auth login must remain enabled for staff access.');
+if (!paymentApiSource.includes('EDDU_PAYMENT_AUTH_VALIDATION_FAILED'))
+  throw new Error('Payment auth validation must fail closed without causing an unhandled runtime exception.');
 if (!commandRuntimeSource.includes('await window.EDDU_NEON_REFRESH_SESSION()'))
   throw new Error('Command operations must refresh the Neon session before checking sync state.');
 
@@ -95,7 +102,7 @@ console.log('Atomic Neon command transaction and agenda lifecycle QA: PASS');
 if (!commandApiSource.includes("match(/^Bearer\\s+(.+)$/i)")) throw new Error('Atomic command API bearer token parser is invalid.');
 if (!commandApiSource.includes('${auth.id})') || commandApiSource.includes('${user.id})')) throw new Error('Command creator must use Neon Auth user ID to satisfy commands.created_by foreign key.');
 if (!clientCommandApiSource.includes('!/^Bearer\\s+\\S+/i.test(authorization)')) throw new Error('Client command API bearer token parser is invalid.');
-if (!agendaWorkflowSource.includes("button.closest('.option,.card,article")) throw new Error('Agenda lifecycle controls are not attached to each appointment card.');
+if (!agendaWorkflowSource.includes('eddu-agenda-selected-panel-v2') || !agendaWorkflowSource.includes('data-eddu-agenda-edit') || !agendaWorkflowSource.includes('data-eddu-agenda-action')) throw new Error('Agenda selected appointment panel or its action routing is missing.');
 if (!agendaWorkflowSource.includes('window.__EDDU_SELECTED_DAY')) throw new Error('Agenda lifecycle does not track the selected calendar day.');
 console.log('Persistent command authentication and per-appointment lifecycle regression QA: PASS');
 const clientAgendaSource = agendaSyncSource.slice(agendaSyncSource.indexOf('function clientAppointmentsView'),agendaSyncSource.indexOf("window.addEventListener('eddu-neon-data-loaded'"));
