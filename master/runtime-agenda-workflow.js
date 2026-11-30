@@ -22,14 +22,12 @@
   if(document.getElementById('eddu-agenda-mobile-card-fix'))return;
   const style=document.createElement('style');style.id='eddu-agenda-mobile-card-fix';
   style.textContent=`
-   #view .eddu-agenda-lifecycle{display:flex!important;flex-wrap:wrap!important;gap:8px!important;width:100%!important;max-width:100%!important;min-width:0!important;margin-top:12px!important;box-sizing:border-box!important}
-   #view .eddu-agenda-lifecycle button{flex:1 1 150px!important;min-width:0!important;max-width:100%!important;width:auto!important;min-height:48px!important;padding:10px 12px!important;white-space:normal!important;overflow-wrap:anywhere!important;word-break:normal!important;line-height:1.25!important;writing-mode:horizontal-tb!important;transform:none!important}
-   #view .eddu-agenda-lifecycle .eddu-agenda-incomplete{flex:1 0 100%!important;width:100%!important;margin:4px 0 0!important;grid-column:auto!important}
-   @media(max-width:600px){
-    #view .eddu-agenda-lifecycle{display:grid!important;grid-template-columns:minmax(0,1fr)!important}
-    #view .eddu-agenda-lifecycle button{width:100%!important;min-width:0!important}
-    #view .card,#view .option,#view article{min-width:0!important;max-width:100%!important;box-sizing:border-box!important}
-   }`;
+   #view .eddu-agenda-lifecycle{display:grid!important;grid-template-columns:minmax(0,1fr)!important;gap:10px!important;width:100%!important;max-width:100%!important;min-width:0!important;margin-top:12px!important;box-sizing:border-box!important}
+   #view .eddu-agenda-lifecycle button{display:block!important;width:100%!important;min-width:0!important;max-width:100%!important;min-height:48px!important;padding:12px!important;white-space:normal!important;overflow-wrap:anywhere!important;word-break:normal!important;line-height:1.25!important;writing-mode:horizontal-tb!important;transform:none!important}
+   #view .eddu-agenda-lifecycle .eddu-agenda-incomplete{display:block!important;width:100%!important;min-width:0!important;margin:4px 0 0!important}
+   #view .eddu-agenda-lifecycle{clear:both!important}
+   @media(max-width:600px){#view .eddu-agenda-lifecycle{grid-template-columns:minmax(0,1fr)!important}}
+  `;
   document.head.appendChild(style);
  }
  function enhanceCards(){
@@ -47,6 +45,7 @@
    if(!terminal)box.appendChild(btn('cancel','Cancelar atendimento'));
    if(!terminal)box.appendChild(btn('reschedule','Reagendar atendimento'));
    if(!apt.client_id||!apt.professional_id){const note=document.createElement('p');note.className='sub eddu-agenda-incomplete';note.setAttribute('role','status');note.textContent='Cadastro incompleto: confira cliente e profissional antes de iniciar.';box.appendChild(note);}
+   card.style.display='block';card.style.width='100%';card.style.maxWidth='100%';card.style.minWidth='0';card.style.boxSizing='border-box';card.style.overflow='visible';
    card.appendChild(box);
   });
  }
