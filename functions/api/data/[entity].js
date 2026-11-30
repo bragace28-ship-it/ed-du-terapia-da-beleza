@@ -122,6 +122,8 @@ function cleanPayload(table, body) {
     if (row.duration_minutes != null && Number(row.duration_minutes) <= 0) throw new Error('INVALID_DURATION');
   }
   if (table === 'appointments') {
+    if (!row.client_id || !row.professional_id) throw new Error('CLIENT_AND_PROFESSIONAL_REQUIRED');
+    if (row.status == null) row.status = 'confirmed';
     if (row.status != null && !['requested','confirmed','rescheduled','in_progress','completed','cancelled','no_show'].includes(String(row.status))) throw new Error('INVALID_APPOINTMENT_STATUS');
     const start = new Date(row.starts_at).getTime(), end = new Date(row.ends_at).getTime();
     if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) throw new Error('INVALID_APPOINTMENT_PERIOD');
@@ -199,7 +201,7 @@ async function handler({ request, env, params }) {
     }
     if (method === 'PATCH') {
       if (!body.id) return json({ ok:false, error:'ID_REQUIRED' }, 400);
-      if(table === 'appointments'){ const conflict = await agendaConflict(sql,body,body.id); if(conflict) return json({ok:false,error:conflict},409); }
+      if(table === 'appointments'){ const conflict = await agendaConflict(sql,body,body.id); if(conflict) return json({ok:false,error:conflict},409); }\n      if(table === 'agenda_blocks' && body.starts_at && body.ends_at && new Date(body.ends_at)<=new Date(body.starts_at)) return json({ok:false,error:'INVALID_BLOCK_PERIOD'},400);
       const row = cleanPayload(table, body);
       const keys = Object.keys(row);
       if (!keys.length) return json({ ok:false, error:'EMPTY_PAYLOAD' }, 400);
