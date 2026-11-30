@@ -29,6 +29,10 @@ if (!authRuntimeSource.includes('client.auth.signIn.email') || !authRuntimeSourc
   throw new Error('Neon Auth login must remain enabled for staff access.');
 if (!paymentApiSource.includes('EDDU_PAYMENT_AUTH_VALIDATION_FAILED'))
   throw new Error('Payment auth validation must fail closed without causing an unhandled runtime exception.');
+if (!authRuntimeSource.includes('client.auth.signIn.email') || !authRuntimeSource.includes('showLogin();'))
+  throw new Error('Neon Auth login must remain enabled for staff access.');
+if (!paymentApiSource.includes('EDDU_PAYMENT_AUTH_VALIDATION_FAILED'))
+  throw new Error('Payment auth validation must fail closed without causing an unhandled runtime exception.');
 if (!commandRuntimeSource.includes('await window.EDDU_NEON_REFRESH_SESSION()'))
   throw new Error('Command operations must refresh the Neon session before checking sync state.');
 
