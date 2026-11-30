@@ -208,57 +208,9 @@ jobs:
           alias_health="$(curl --fail --silent --show-error --max-time 20 -L "$alias_base/api/health")"
           python3 -c 'import json,sys; x=json.loads(sys.argv[1]); assert x.get("ok") is True and x.get("reachable") is True, x; print("Legacy URL redirects to healthy Neon API: PASS")' "$alias_health"
 
-      - name: Delete legacy Cloudflare preview deployments
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          import json, os, subprocess, urllib.request
-          account=os.environ['CLOUDFLARE_ACCOUNT_ID']
-          token=os.environ['CLOUDFLARE_API_TOKEN']
-          base=f'https://api.cloudflare.com/client/v4/accounts/{account}/pages/projects/ed-du-terapia-da-beleza/deployments'
-          headers={'Authorization':f'Bearer {token}','Content-Type':'application/json'}
-          page=1
-          deleted=0
-          while True:
-              req=urllib.request.Request(f'{base}?page={page}',headers=headers)
-              with urllib.request.urlopen(req) as resp:
-                  data=json.load(resp)
-              items=data.get('result') or []
-              for item in items:
-                  if str(item.get('environment','')).lower()!='preview':
-                      continue
-                  dep=item.get('id')
-                  if not dep:
-                      continue
-                  req=urllib.request.Request(f'{base}/{dep}?force=true',method='DELETE',headers=headers)
-                  try:
-                      with urllib.request.urlopen(req) as resp:
-                          result=json.load(resp)
-                      if result.get('success'):
-                          deleted+=1
-                          print('deleted preview',dep)
-                      else:
-                          print('skipped preview',dep,result.get('errors'))
-                  except Exception as exc:
-                      print('skipped preview',dep,str(exc))
-              info=data.get('result_info') or {}
-              if not info.get('has_more') or not items:
-                  break
-              page+=1
-          print('preview deployments deleted:',deleted)
-          PY
+      - name: Preserve legacy preview deployments
+        run: echo "Preview deployments are retained; release pipeline must not delete test environments."
 
-      - name: Delete obsolete Cloudflare homologation project
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          set -euo pipefail
-          status="$(curl --silent --output /tmp/delete-homologacao.json --write-out '%{http_code}' -X DELETE "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/pages/projects/ed-du-terapia-da-beleza-homologacao" -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}")"
-          if [ "$status" != "200" ] && [ "$status" != "404" ]; then
-            cat /tmp/delete-homologacao.json
-            exit 1
-          fi
+      - name: Preserve homologation project
+        run: echo "Homologation project is retained; production release does not delete environments."
+
