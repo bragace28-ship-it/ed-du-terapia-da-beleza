@@ -48,6 +48,9 @@
       });
     }
     if (window.__EDDU_NEON_READY !== true) throw new Error(window.__EDDU_NEON_LAST_ERROR || 'Não foi possível inicializar o Neon Auth.');
+    // Public Preview mode uses fictitious homologation data and server-side public-development authorization.
+    // Skip the interactive Neon Auth session requirement in this mode, matching the Agenda save flow.
+    if (window.EDDU_PUBLIC_DEV_MODE === true) { window.__EDDU_NEON_SESSION = false; window.__EDDU_NEON_SESSION_DATA = null; return true; }
     const session = typeof window.EDDU_NEON_REFRESH_SESSION === 'function'
       ? await window.EDDU_NEON_REFRESH_SESSION()
       : null;
