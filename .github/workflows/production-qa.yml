@@ -217,6 +217,16 @@ jobs:
           alias_health="$(curl --fail --silent --show-error --max-time 20 -L "$alias_base/api/health")"
           python3 -c 'import json,sys; x=json.loads(sys.argv[1]); assert x.get("ok") is True and x.get("reachable") is True, x; print("Legacy URL redirects to healthy Neon API: PASS")' "$alias_health"
 
+          # The visual Master remains SHA-locked in V46. Verify the live functional runtime too.
+          production_version="$(curl --fail --silent --show-error --max-time 20 "https://ed-du-terapia-da-beleza.pages.dev/version.json?release=${GITHUB_SHA}")"
+          python3 -c 'import json,sys; x=json.loads(sys.argv[1]); print("production_version="+x.get("version","")); print("production_source_sha="+x.get("sourceGitBlobSha","")); print("production_built_sha="+x.get("builtSha256","")); assert x.get("version") == "46.0.0", x; assert x.get("sourceGitBlobSha") == "5ef3590ac9826f2f5e861200ffe67cca9f8d2a15", x; assert x.get("builtSha256"), "builtSha256 missing"; print("Production immutable Master identity: PASS")' "$production_version"
+          production_html="$(curl --fail --silent --show-error --max-time 30 "https://ed-du-terapia-da-beleza.pages.dev/?release=${GITHUB_SHA}")"
+          printf '%s' "$production_html" > /tmp/production-index.html
+          grep -q 'Salvar e enviar para pagamento' /tmp/production-index.html
+          grep -q 'fetch(.*api/commands' /tmp/production-index.html
+          grep -q 'eddu-agenda-form-polish-v46' /tmp/production-index.html
+          echo "Production functional runtime delivery markers: PASS"
+
       - name: Preserve legacy preview deployments
         run: echo "Preview deployments are retained; release pipeline must not delete test environments."
 
