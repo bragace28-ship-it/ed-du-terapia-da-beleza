@@ -728,6 +728,21 @@ body.sheet-open .client-main-actions-v9,body.sheet-open .client-main-actions-v10
 #client .v24-header-actions .v24-profile{right:3.2%;}
 }
 </style>
+
+<style id="eddu-agenda-selected-panel-v1">
+.eddu-agenda-selected{box-sizing:border-box;width:100%;min-width:0;margin:16px 0 0;padding:16px;border:1px solid #e5dbe9;border-radius:18px;background:#fff;display:grid;gap:14px;overflow:hidden}
+.eddu-agenda-selected-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;min-width:0}
+.eddu-agenda-selected-head h3{margin:0;color:#5f2093}.eddu-agenda-selected-head .sub{margin:4px 0 0}
+.eddu-agenda-status{flex:0 0 auto;padding:6px 10px;border-radius:999px;background:#f3e8f8;color:#6420a1;font-size:12px;font-weight:800;white-space:nowrap}
+.eddu-agenda-details{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.eddu-agenda-details>div{min-width:0;padding:10px 12px;border-radius:12px;background:#faf8fb}
+.eddu-agenda-details small{display:block;margin-bottom:4px;color:#766c7c;font-size:11px}
+.eddu-agenda-details b{display:block;overflow-wrap:anywhere;color:#2b2031;font-size:14px}
+.eddu-agenda-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;padding-top:12px;border-top:1px solid #eee7f1}
+.eddu-agenda-actions .btn{box-sizing:border-box;width:100%;min-width:0;min-height:46px;white-space:normal;overflow-wrap:anywhere}
+.eddu-agenda-empty{min-height:90px;align-content:center}
+@media(max-width:520px){.eddu-agenda-selected{padding:12px}.eddu-agenda-details{grid-template-columns:minmax(0,1fr)}.eddu-agenda-actions{grid-template-columns:minmax(0,1fr)}.eddu-agenda-selected-head{align-items:flex-start;flex-direction:column}}
+</style>
 </head>
 <body>
 <div id="app">
@@ -2234,7 +2249,7 @@ views.payables=()=>`<h2>Contas a pagar</h2><div class="option" onclick="openShee
   syncAgendaCalendarM();
   window.masterAgendaPrevMonth=function(){calCursorM.setMonth(calCursorM.getMonth()-1);render('agenda')};
   window.masterAgendaNextMonth=function(){calCursorM.setMonth(calCursorM.getMonth()+1);render('agenda')};
-  window.masterAgendaSelectDay=function(k){selectedDayM=k;render('agenda')};
+  window.masterAgendaSelectDay=function(k){selectedDayM=k;window.__EDDU_SELECTED_APPOINTMENT_ID=null;render('agenda')};
   views.agenda=function(){
     syncAgendaCalendarM();
     const arr=agendaAppointmentsM(selectedDayM),blocks=agendaBlockedM(selectedDayM),d=new Date(selectedDayM+'T12:00:00');
@@ -2248,8 +2263,19 @@ views.payables=()=>`<h2>Contas a pagar</h2><div class="option" onclick="openShee
     h+=arr.length?arr.map(x=>'<div class="option"><span><b>'+escM(x.start)+' · '+escM(x.client)+'</b><small>'+escM(x.service)+' · '+escM(x.professional)+' · '+escM(x.status)+'</small></span><button class="btn" onclick="openAgendaEditM(\''+x.id+'\')">Editar agendamento</button></div>').join(''):'<div class="card"><b>Nenhum cliente agendado.</b><p class="sub">Este dia está livre na agenda.</p></div>';
     if(blocks.length)h+=blocks.map(b=>'<div class="option"><span><b>⏱ '+escM(b.start)+'–'+escM(b.end)+'</b><small>Bloqueio · '+escM(b.reason)+'</small></span></div>').join('');
     h+='</div>';
+    const selectedId=window.__EDDU_SELECTED_APPOINTMENT_ID;
+    const selected=arr.find(x=>x.id===selectedId)||arr[0]||null;
+    if(selected){
+      window.__EDDU_SELECTED_APPOINTMENT_ID=selected.id;
+      const statusLabels={confirmed:'Confirmado',requested:'Pendente',rescheduled:'Reagendado',in_progress:'Em andamento',completed:'Concluído',cancelled:'Cancelado',canceled:'Cancelado',no_show:'Não compareceu'};
+      h+='<section class="eddu-agenda-selected" aria-labelledby="eddu-agenda-selected-title"><div class="eddu-agenda-selected-head"><div><h3 id="eddu-agenda-selected-title">Agendamento selecionado</h3><p class="sub">Detalhes do atendimento escolhido</p></div><span class="eddu-agenda-status">'+escM(statusLabels[String(selected.status||'').toLowerCase()]||selected.status||'Sem status')+'</span></div><div class="eddu-agenda-details"><div><small>Cliente</small><b>'+escM(selected.client||'Cliente não informado')+'</b></div><div><small>Profissional</small><b>'+escM(selected.professional||'Não atribuído')+'</b></div><div><small>Serviço</small><b>'+escM(selected.service||'Serviço não informado')+'</b></div><div><small>Data</small><b>'+escM(new Date(selected.date+'T12:00:00').toLocaleDateString('pt-BR'))+'</b></div><div><small>Horário</small><b>'+escM(selected.start)+' às '+escM(selected.end)+'</b></div></div>' +
+      '<div class="eddu-agenda-actions" aria-label="Ações do agendamento"><button class="btn primary" onclick="openAgendaEditM(\\''+selected.id+'\\')">Editar agendamento</button><button class="btn" data-eddu-agenda-action="start" data-appointment-id="'+escM(selected.id)+'">Iniciar atendimento</button><button class="btn" data-eddu-agenda-action="reschedule" data-appointment-id="'+escM(selected.id)+'">Reagendar</button><button class="btn" data-eddu-agenda-action="cancel" data-appointment-id="'+escM(selected.id)+'">Cancelar atendimento</button></div></section>';
+    }else{
+      window.__EDDU_SELECTED_APPOINTMENT_ID=null;
+      h+='<section class="eddu-agenda-selected eddu-agenda-empty"><h3>Agendamento selecionado</h3><p class="sub">Selecione um dia com atendimento para visualizar os detalhes e as ações.</p></section>';
+    }
     const editId=arr.length?arr[0].id:'';
-    h+='<div class="action-row" style="margin-top:14px"><button class="btn primary" onclick="openAgendaAddM(\''+selectedDayM+'\')">＋ Adicionar agendamento</button><button class="btn" '+(editId?'':'disabled')+' onclick="editFirstAgendaM()">✎ Editar agendamento</button></div>';
+    h+='<div class="action-row" style="margin-top:14px"><button class="btn primary" onclick="openAgendaAddM(\\''+selectedDayM+'\\')">＋ Adicionar agendamento</button><button class="btn" '+(editId?'':'disabled')+' onclick="editFirstAgendaM()">✎ Editar primeiro atendimento</button></div>';
     return h;
   };
   window.EDDU_MASTER_AUDIT={items,version:'MASTER LOCAL',baseSha256:'520988ef7e8ae6b0b338e2921b3c3a0ec0b08e51b8f57046e8c1954165cd8a6e'};
