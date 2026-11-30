@@ -146,7 +146,7 @@ async function agendaConflict(sql, row, excludeId) {
   const params=[row.professional_id,start.toISOString(),end.toISOString()];
   let extra='';
   if(excludeId){params.push(excludeId);extra=' AND id <> $4';}
-  const conflicts=await sql.query('SELECT id FROM public.appointments WHERE professional_id = $1 AND status NOT IN (\'cancelled\',\'no_show\') AND starts_at < $3 AND ends_at > $2'+extra+' LIMIT 1',params);
+  const conflicts=await sql.query("SELECT id FROM public.appointments WHERE professional_id = $1 AND status NOT IN ('cancelled','no_show') AND starts_at < $3 AND ends_at > $2"+extra+" LIMIT 1",params);
   return conflicts.length?'APPOINTMENT_CONFLICT':null;
 }
 async function handler({ request, env, params }) {
@@ -236,7 +236,7 @@ export const onRequest = handler; + (index + 1));
   } catch (error) {
     if (error?.name === 'AbortError') return json({ ok:false, error:'AUTH_TIMEOUT' }, 504);
     const message = String(error?.message || '');
-    if (message.endsWith('_required') || ['EMPTY_PAYLOAD','INVALID_TRANSACTION_DIRECTION','INVALID_APPOINTMENT_PERIOD','INVALID_APPOINTMENT_STATUS','INVALID_AMOUNT','INVALID_DURATION','CLIENT_AND_PROFESSIONAL_REQUIRED','INVALID_BLOCK_PERIOD'].includes(message)) return json({ ok:false, error:message }, 400);
+    if (message.endsWith('_required') || ['EMPTY_PAYLOAD','INVALID_TRANSACTION_DIRECTION','INVALID_APPOINTMENT_PERIOD','INVALID_APPOINTMENT_STATUS','INVALID_AMOUNT','INVALID_DURATION'].includes(message)) return json({ ok:false, error:message }, 400);
     console.error('EDDU_DATA_API_ERROR', { entity:table, method, error:message });
     return json({ ok:false, error:'DATABASE_OPERATION_FAILED' }, 500);
   }
