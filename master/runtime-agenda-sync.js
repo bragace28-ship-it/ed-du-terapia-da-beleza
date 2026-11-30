@@ -3,6 +3,45 @@
 (function () {
   'use strict';
   const $ = id => document.getElementById(id);
+  // Mobile Agenda card layout repair (visual-only; save flow untouched).
+  function installAgendaCardLayoutFix() {
+    if (document.getElementById('eddu-agenda-card-layout-fix')) return;
+    const style = document.createElement('style');
+    style.id = 'eddu-agenda-card-layout-fix';
+    style.textContent = `
+      @media (max-width: 700px) {
+        #agenda .card, [id*="agenda"] .card, .agenda-card, .appointment-card, [data-appointment-id] {
+          box-sizing: border-box; min-width: 0; max-width: 100%;
+        }
+        .agenda-card button, .appointment-card button, [data-appointment-id] button,
+        #agenda .card button, [id*="agenda"] .card button {
+          writing-mode: horizontal-tb !important; text-orientation: mixed !important;
+          transform: none !important; rotate: none !important; letter-spacing: normal !important;
+          word-break: normal !important; overflow-wrap: anywhere !important;
+          white-space: normal !important; min-width: 0 !important; width: auto !important;
+          max-width: 100% !important; height: auto !important; min-height: 44px !important;
+          padding: 10px 14px !important; line-height: 1.25 !important; flex: 0 1 auto !important;
+        }
+        .agenda-card, .appointment-card, [data-appointment-id] {
+          display: flex; flex-direction: column; gap: 12px;
+        }
+        .agenda-card .action-row, .appointment-card .action-row,
+        [data-appointment-id] .action-row, #agenda .card .action-row,
+        [id*="agenda"] .card .action-row {
+          display: flex !important; flex-direction: row !important; flex-wrap: wrap !important;
+          align-items: stretch !important; gap: 8px !important; width: 100% !important;
+        }
+        .agenda-card .action-row > button, .appointment-card .action-row > button,
+        [data-appointment-id] .action-row > button, #agenda .card .action-row > button,
+        [id*="agenda"] .card .action-row > button {
+          flex: 1 1 140px !important;
+        }
+      }
+    `;
+    document.head.appendChild(style);
+  }
+  installAgendaCardLayoutFix();
+
   const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const toast = message => { try { if (typeof window.toast === 'function') window.toast(message); else alert(message); } catch (_) {} };
   const api = () => window.EDDU_NEON_API;
