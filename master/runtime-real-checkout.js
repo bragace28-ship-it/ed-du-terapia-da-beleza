@@ -43,7 +43,7 @@ async function persistCommandBeforeCheckout(command){
  c.subtotal=Number(c.subtotal??c.grossAmount??amount);
  c.total=amount;
  c.discount=Number(c.discount||0);
- if(!['paid','closed','cancelled','refunded'].includes(String(c.status||'').toLowerCase()))c.status='awaiting_payment';
+ if(['paid','closed','cancelled','refunded'].includes(String(c.status||'').toLowerCase()))throw new Error('Esta comanda já foi encerrada e não pode ser cobrada novamente.');
  const sourceItems=Array.isArray(c.items)?c.items:(Array.isArray(c.services)?c.services:[]);
  if(!sourceItems.length)throw new Error('A comanda não possui serviços ou produtos vinculados. Adicione ao menos um item antes de enviar para pagamento.');
  c.items=sourceItems.map(item=>{
@@ -71,7 +71,6 @@ async function persistCommandBeforeCheckout(command){
  if(!savedCommand?.id||!Array.isArray(savedItems)||savedItems.length!==itemsToSave.length)throw new Error('O Neon não confirmou a comanda e todos os seus itens.');
  Object.assign(c,savedCommand,{items:savedItems});
  const confirmed=savedCommand;
- data.commandItems=[...(Array.isArray(data.commandItems)?data.commandItems.filter(x=>x.command_id!==c.id):[]),...savedItems];
  data.commands=[c,...(Array.isArray(data.commands)?data.commands.filter(x=>x.id!==c.id):[])];
  data.commandItems=[...(Array.isArray(data.commandItems)?data.commandItems.filter(x=>x.command_id!==c.id):[]),...savedItems];
  window.state=window.state||{};window.state.commands=data.commands;window.state.activeCommandId=c.id;
