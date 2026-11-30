@@ -175,6 +175,28 @@ async function handler({ request, env, params }) {
     } else {
       try { body = await request.json(); } catch { body = {}; }
     }
+    if (method === 'POST' || method === 'PATCH') {
+      const row = cleanPayload(table, body);
+      if (table === 'appointments' || table === 'agenda_blocks') {
+        const id = method === 'PATCH' ? body.id : null;
+        const start = new Date(row.starts_at).toISOString(), end = new Date(row.ends_at).toISOString();
+        if (table === 'appointments') {
+          const professionalId = row.professional_id || (id ? (await sql`SELECT professional_id FROM public.appointments WHERE id = ${id}`)[0]?.professional_id : null);
+          const blocked = await sql`SELECT id FROM public.agenda_blocks WHERE professional_id = ${professionalId} AND starts_at < ${end} AND ends_at > ${start} LIMIT 1`;
+          if (blocked.length) return json({ok:false,error:'AGENDA_TIME_BLOCKED'},409);
+          const conflicts = await sql`SELECT id FROM public.appointments WHERE professional_id = ${professionalId} AND id IS DISTINCT FROM ${id} AND status NOT IN ('cancelled','canceled','cancelado','completed','no_show') AND starts_at < ${end} AND ends_at > ${start} LIMIT 1`;
+          if (conflicts.length) return json({ok:false,error:'APPOINTMENT_CONFLICT'},409);
+          if (row.client_id) { const c=await sql`SELECT id FROM public.clients WHERE id=${row.client_id} LIMIT 1`; if(!c.length)return json({ok:false,error:'CLIENT_NOT_FOUND'},404); }
+          if (professionalId) { const p=await sql`SELECT id FROM public.professionals WHERE id=${professionalId} AND COALESCE(active,true)=true LIMIT 1`; if(!p.length)return json({ok:false,error:'PROFESSIONAL_NOT_ACTIVE'},409); }
+        }
+      }
+      if (table === 'appointment_services') {
+        const a=await sql`SELECT id FROM public.appointments WHERE id=${row.appointment_id} LIMIT 1`;
+        const s=await sql`SELECT id FROM public.services WHERE id=${row.service_id} AND COALESCE(active,true)=true LIMIT 1`;
+        if(!a.length)return json({ok:false,error:'APPOINTMENT_NOT_FOUND'},404);
+        if(!s.length)return json({ok:false,error:'SERVICE_NOT_ACTIVE'},409);
+      }
+    }
     if (method === 'POST') {
       const row = cleanPayload(table, body);
       const keys = Object.keys(row);
