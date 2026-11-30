@@ -104,6 +104,7 @@
       '<div class="row"><div><label>Término</label><input id="aptEnd" type="time" value="11:00" required></div><div><label>Status</label><select id="aptStatus"><option value="Confirmado">Confirmado</option><option value="Pendente">Pendente</option></select></div></div>'+
       '<div class="action-row"><button id="edduSaveAppointment" type="button" class="btn primary full">Salvar agendamento</button><button id="edduCancelAppointment" type="button" class="btn full">Cancelar</button></div></div>';
     window.openSheet('agendaAdd');
+    setTimeout(renderPickedServices,40);
   }
   window.openAgendaProfessionalCreateM = function (requestedDate, requestedReturnRoute) {
     const returnRoute = requestedReturnRoute === 'command' ? 'command' : 'agenda';
@@ -150,6 +151,9 @@
   };
   window.openAgendaServiceCreateM = function () {
     const date = $('aptDate')?.value || window.selectedDayM || localDate(new Date());
+    window.__EDDU_PENDING_CLIENT_ID=$('aptClientId')?.value||window.__EDDU_PENDING_CLIENT_ID||'';
+    window.__EDDU_PENDING_PROFESSIONAL_ID=$('aptProfessionalId')?.value||window.__EDDU_PENDING_PROFESSIONAL_ID||'';
+    window.__EDDU_PENDING_SERVICE_IDS=(window.__EDDU_APPOINTMENT_SERVICE_IDS||[]).slice();
     window.views.agendaServiceCreate = () =>
       '<h2>Novo serviço</h2><p class="sub">Cadastre o procedimento e sua duração. O registro será salvo no Neon.</p>'+
       '<label>Nome do serviço *</label><input id="aptNewServiceName" maxlength="160" placeholder="Ex.: Terapia capilar" required>'+
