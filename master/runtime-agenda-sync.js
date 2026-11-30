@@ -88,7 +88,7 @@
       ? '<select id="aptProfessionalId" required>'+selectOptions(professionals, professionalSelected, 'Selecione o profissional')+'</select><button type="button" class="btn full" onclick="window.openAgendaProfessionalCreateM()">＋ Cadastrar novo profissional</button>'
       : '<p class="sub">Nenhum profissional cadastrado no Neon. Cadastre agora para liberar a Agenda.</p><button type="button" class="btn full" onclick="window.openAgendaProfessionalCreateM()">＋ Cadastrar novo profissional</button><select id="aptProfessionalId" required disabled><option value="">Profissional indisponível</option></select>';
     const serviceField = services.length
-      ? '<div id="aptServicesList" style="display:flex;flex-direction:column;gap:10px;width:100%;min-width:0">'+services.map(item=>'<label class="apt-service-item" style="display:grid!important;grid-template-columns:28px minmax(0,1fr)!important;align-items:start!important;gap:12px!important;width:100%!important;box-sizing:border-box!important;padding:14px!important;border:1px solid var(--border,#ddd)!important;border-radius:12px!important;min-width:0!important;overflow:visible!important"><input class="apt-service-checkbox" style="width:22px;height:22px;margin:2px 0 0!important;flex:none!important" type="checkbox" value="'+escapeHtml(item.id)+'" data-price="'+Number(item.price_base ?? item.price ?? 0)+'" data-duration="'+Number(item.duration_minutes || 60)+'" '+(pendingServiceIds.includes(item.id)?'checked':'')+'><span style="display:block!important;flex:1!important;min-width:0!important;overflow-wrap:anywhere!important"><b style="display:block!important;white-space:normal!important">'+escapeHtml(item.name)+'</b><small style="display:block!important;white-space:normal!important;overflow-wrap:anywhere!important">Base: '+money(item.price_base ?? item.price ?? 0)+(Number(item.price_long ?? item.price_base ?? item.price ?? 0)!==Number(item.price_base ?? item.price ?? 0)?' · Cabelo longo: '+money(item.price_long):'')+' · '+Number(item.duration_minutes || 60)+' min</small></span></label>').join('')+'</div><div id="aptServicesSummary" class="card" style="margin-top:10px"><b>Selecione um ou mais serviços</b></div>'
+      ? '<div id="aptServicesList" style="display:flex;flex-direction:column;gap:10px;width:100%;min-width:0">'+services.map(item=>'<label class="apt-service-item" style="display:grid!important;grid-template-columns:28px minmax(0,1fr)!important;align-items:start!important;gap:12px!important;width:100%!important;box-sizing:border-box!important;padding:14px!important;border:1px solid var(--border,#ddd)!important;border-radius:12px!important;min-width:0!important;overflow:visible!important"><input class="apt-service-checkbox" style="width:22px;height:22px;margin:2px 0 0!important;flex:none!important" type="checkbox" value="'+escapeHtml(item.id)+'" data-price="'+Number(item.price_base ?? item.price ?? 0)+'" data-duration="'+Number(item.duration_minutes || 60)+'" '+(pendingServiceIds.includes(item.id)?'checked':'')+'><span style="display:block!important;flex:1!important;min-width:0!important;overflow-wrap:anywhere!important"><b style="display:block!important;white-space:normal!important">'+escapeHtml(item.name)+'</b><small style="display:block!important;white-space:normal!important;overflow-wrap:anywhere!important">Base: '+money(item.price_base ?? item.price ?? 0)+(Number(item.price_long ?? item.price_base ?? item.price ?? 0)!==Number(item.price_base ?? item.price ?? 0)?' · Cabelo longo: '+money(item.price_long):'')+' · '+Number(item.duration_minutes || 60)+' min</small></span></label>').join('')+'</div><button type="button" class="btn full" style="margin-top:10px" onclick="window.openAgendaServiceCreateM()">＋ Inserir outro serviço neste agendamento / cadastrar novo</button><div id="aptServicesSummary" class="card" style="margin-top:10px"><b>Selecione um ou mais serviços</b></div>'
       : '<p class="sub">Nenhum serviço cadastrado no Neon. Cadastre agora para liberar a Agenda.</p><button type="button" class="btn full" onclick="window.openAgendaServiceCreateM()">＋ Cadastrar serviço</button>';
     window.__EDDU_PENDING_PROFESSIONAL_ID = null;
     window.__EDDU_PENDING_SERVICE_ID = null;
@@ -100,7 +100,7 @@
       '<div class="card"><label>Cliente</label>'+clientField+
       '<label>Profissional</label>'+professionalField+
       '<label>Serviços do atendimento</label><p class="sub">Selecione quantos procedimentos forem necessários. Os valores aparecem somente nesta tela profissional.</p>'+serviceField+
-      '<div class="row"><div><label>Data</label><input id="aptDate" type="date" value="'+escapeHtml(date)+'" required></div><div><label>Início</label><input id="aptStart" type="time" value="10:00" required></div></div>'+
+      '<div id="edduAppointmentError" role="alert" style="display:none;color:#b42318;font-weight:600;margin:10px 0"></div>'+      '<div class="row"><div><label>Data</label><input id="aptDate" type="date" value="'+escapeHtml(date)+'" required></div><div><label>Início</label><input id="aptStart" type="time" value="10:00" required></div></div>'+
       '<div class="row"><div><label>Término</label><input id="aptEnd" type="time" value="11:00" required></div><div><label>Status</label><select id="aptStatus"><option value="Confirmado">Confirmado</option><option value="Pendente">Pendente</option></select></div></div>'+
       '<div class="action-row"><button id="edduSaveAppointment" type="button" class="btn primary full">Salvar agendamento</button><button id="edduCancelAppointment" type="button" class="btn full">Cancelar</button></div></div>';
     window.openSheet('agendaAdd');
@@ -190,7 +190,8 @@
   let saving = false;
   async function saveAdd() {
     if (saving) return;
-    const date = $('aptDate')?.value, start = $('aptStart')?.value, end = $('aptEnd')?.value;
+    const date = $('aptDate')?.value, start = $('aptStart')?.value, endFieldValue = $('aptEnd')?.value;
+    const end = endFieldValue;
     const clientId = $('aptClientId')?.value || null;
     const professionalId = $('aptProfessionalId')?.value || null;
     const selectedServices = Array.from(document.querySelectorAll('.apt-service-checkbox:checked')).map(input => rows('services').find(x => x.id === input.value)).filter(Boolean);
@@ -200,9 +201,12 @@
     const clientName = client?.name || '';
     const professionalName = professional?.name || '';
     const serviceName = selectedServices.map(x => x.name).join(' + ');
-    if (!date || !start || !end || !clientId || !professionalId || !clientName || !professionalName || !selectedServices.length) return toast('Selecione cliente, profissional e pelo menos um serviço, além de data e horários.');
+    const formError = $('edduAppointmentError');
+    const showFormError = message => { if(formError){formError.textContent=message;formError.style.display='block';} toast(message); };
+    if (!date || !start || !end || !clientId || !professionalId || !clientName || !professionalName || !selectedServices.length) return showFormError('Preencha cliente, profissional, serviço, data e horário antes de salvar.');
     // Client email is optional for an in-salon booking. When present, the client portal can match it to the signed-in account; it must never block the salon from saving an appointment.
-    if (end <= start) return toast('O término deve ser posterior ao início.');
+    if (end <= start) return showFormError('O término deve ser posterior ao início.');
+    if(formError){formError.textContent='';formError.style.display='none';}
     try { await requireSession(); } catch (sessionError) { return toast(String(sessionError?.message || sessionError)); }
     const startDate = new Date(date+'T'+start+':00');
     const endDate = new Date(date+'T'+end+':00');
