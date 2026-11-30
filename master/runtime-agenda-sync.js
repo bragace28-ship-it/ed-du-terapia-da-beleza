@@ -59,6 +59,14 @@
     const needle = String(name || '').trim().toLocaleLowerCase('pt-BR');
     return list.find(x => String(x.name || '').trim().toLocaleLowerCase('pt-BR') === needle) || null;
   }
+  function timeOptions(selected, step=15) {
+    const options=['<option value="">Selecione</option>'];
+    for(let minutes=0;minutes<24*60;minutes+=step){
+      const h=String(Math.floor(minutes/60)).padStart(2,'0'),m=String(minutes%60).padStart(2,'0'),v=h+':'+m;
+      options.push('<option value="'+v+'" '+(v===selected?'selected':'')+'>'+v+'</option>');
+    }
+    return options.join('');
+  }
   function selectOptions(list, selected, placeholder) {
     return '<option value="">'+escapeHtml(placeholder)+'</option>'+list.map(item =>
       '<option value="'+escapeHtml(item.id)+'" '+(item.id===selected?'selected':'')+'>'+escapeHtml(item.name)+'</option>'
@@ -89,8 +97,8 @@
       '<div class="card"><label>Cliente</label>'+clientField+
       '<label>Profissional</label>'+professionalField+
       '<label>Serviços do atendimento</label><p class="sub">Selecione quantos procedimentos forem necessários. Os valores aparecem somente nesta tela profissional.</p>'+serviceField+
-      '<div class="row"><div><label>Data</label><input id="aptDate" type="date" value="'+escapeHtml(date)+'" required></div><div><label>Início</label><input id="aptStart" type="time" value="10:00" required></div></div>'+
-      '<div class="row"><div><label>Término</label><input id="aptEnd" type="time" value="11:00" required></div><div><label>Status</label><select id="aptStatus"><option value="Confirmado">Confirmado</option><option value="Pendente">Pendente</option></select></div></div>'+
+      '<div class="row"><div><label>Data</label><input id="aptDate" type="date" value="'+escapeHtml(date)+'" required></div><div><label>Início</label><select id="aptStart" required>'+timeOptions("10:00")+'</select></div></div>'+
+      '<div class="row"><div><label>Término</label><select id="aptEnd" required>'+timeOptions("11:00")+'</select></div><div><label>Status</label><select id="aptStatus"><option value="Confirmado">Confirmado</option><option value="Pendente">Pendente</option></select></div></div>'+
       '<div class="action-row"><button id="edduSaveAppointment" type="button" class="btn primary full">Salvar agendamento</button><button id="edduCancelAppointment" type="button" class="btn full">Cancelar</button></div></div>';
     window.openSheet('agendaAdd');
   }
@@ -210,20 +218,18 @@
         status: $('aptStatus')?.value === 'Pendente' ? 'requested' : 'confirmed',
         notes: null
       };
-      const saved = await api().insert('appointments', payload);
-      if (!saved?.id) throw new Error('O Neon não retornou o identificador do agendamento.');
-      const serviceLinks = [];
-      try {
-        for (const selected of selectedServices) {
-          const link = await api().insert('appointment_services', { appointment_id:saved.id, service_id:selected.id, price:Number(selected.price_base ?? selected.price ?? 0), duration_minutes:Number(selected.duration_minutes || 60) });
-          if (!link?.id) throw new Error('O Neon não confirmou o vínculo do serviço: '+selected.name+'.');
-          serviceLinks.push(link);
-        }
-      } catch (linkError) {
-        for (const link of serviceLinks) { try { await api().delete('appointment_services', link.id); } catch (rollbackError) { console.error('[EDDU] service link rollback failed', rollbackError); } }
-        try { await api().delete('appointments', saved.id); } catch (rollbackError) { console.error('[EDDU] appointment rollback failed', rollbackError); }
-        throw linkError;
-      }
+      const session = await window.EDDU_NEON_REFRESH_SESSION();
+      const authToken = session?.session?.token || session?.token || session?.accessToken || session?.session?.accessToken;
+      if (!authToken) throw new Error('Sessão autenticada inválida. Entre novamente.');
+      const response = await fetch('/api/appointments', {
+        method:'POST', credentials:'same-origin', cache:'no-store',
+        headers:{'Content-Type':'application/json','Accept':'application/json','Authorization':'Bearer '+authToken},
+        body:JSON.stringify({...payload, services:selectedServices.map(selected=>({service_id:selected.id,price:Number(selected.price_base ?? selected.price ?? 0),duration_minutes:Number(selected.duration_minutes||60)}))})
+      });
+      const result = await response.json().catch(()=>({}));
+      if (!response.ok || result.ok===false) throw new Error(result.message||result.error||('Falha na API ('+response.status+').'));
+      const saved=result.appointment, serviceLinks=result.services||[];
+      if (!saved?.id || !serviceLinks.length) throw new Error('O Neon não confirmou o agendamento e seus serviços.');
       window.data.appointmentServices = [...serviceLinks, ...rows('appointmentServices').filter(x => x.appointment_id !== saved.id)];
       const hydrated = hydrateAppointment({ ...saved, service:serviceName, client:clientName, professional:professionalName });
       window.data.appointments = [hydrated, ...rows('appointments').filter(x => x.id !== saved.id)];
