@@ -18,7 +18,8 @@
   "dependencies": {
     "@neondatabase/serverless": "^1.1.0",
     "@neondatabase/neon-js": "0.9.0-beta",
-    "jose": "6.2.18"
+    "jose": "6.2.18",
+    "react": "^19.2.0"
   },
   "devDependencies": {
     "esbuild": "0.25.5"

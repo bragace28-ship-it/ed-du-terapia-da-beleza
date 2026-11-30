@@ -3,17 +3,99 @@
 (function () {
   'use strict';
   const $ = id => document.getElementById(id);
+  // Targeted structural repair: find Agenda action buttons by their rendered text and reset the narrow vertical ancestors.
+  function repairRenderedAgendaActions() {
+    const isAgendaAction = el => /^(iniciar atendimento|cancelar atendimento|reagendar|editar agendamento)$/i.test((el.innerText||el.textContent||'').replace(/\\s+/g,' ').trim());
+    document.querySelectorAll('button,[role="button"]').forEach(btn=>{
+      if(!isAgendaAction(btn)) return;
+      btn.style.setProperty('writing-mode','horizontal-tb','important');
+      btn.style.setProperty('text-orientation','mixed','important');
+      btn.style.setProperty('word-break','normal','important');
+      btn.style.setProperty('overflow-wrap','normal','important');
+      btn.style.setProperty('white-space','normal','important');
+      btn.style.setProperty('width','auto','important');
+      btn.style.setProperty('min-width','120px','important');
+      btn.style.setProperty('max-width','100%','important');
+      btn.style.setProperty('height','auto','important');
+      btn.style.setProperty('min-height','44px','important');
+      btn.style.setProperty('flex','1 1 150px','important');
+      btn.style.setProperty('transform','none','important');
+      btn.style.setProperty('rotate','none','important');
+      let p=btn.parentElement;
+      for(let depth=0;p&&depth<4;depth++,p=p.parentElement){
+        p.style.setProperty('writing-mode','horizontal-tb','important');
+        p.style.setProperty('min-width','0','important');
+        p.style.setProperty('max-width','100%','important');
+        p.style.setProperty('flex-wrap','wrap','important');
+        p.style.setProperty('align-items','center','important');
+        p.style.setProperty('gap','8px','important');
+        if(depth>=1){p.style.setProperty('display','flex','important');p.style.setProperty('flex-direction','row','important');}
+      }
+    });
+  }
+  repairRenderedAgendaActions();
+  if(!window.__EDDU_AGENDA_LAYOUT_OBSERVER){
+    window.__EDDU_AGENDA_LAYOUT_OBSERVER=new MutationObserver(()=>repairRenderedAgendaActions());
+    window.__EDDU_AGENDA_LAYOUT_OBSERVER.observe(document.body,{childList:true,subtree:true});
+  }
+
+  // Mobile Agenda card layout repair (visual-only; save flow untouched).
+  function installAgendaCardLayoutFix() {
+    if (document.getElementById('eddu-agenda-card-layout-fix')) return;
+    const style = document.createElement('style');
+    style.id = 'eddu-agenda-card-layout-fix';
+    style.textContent = `
+      @media (max-width: 700px) {
+        #agenda .card, [id*="agenda"] .card, .agenda-card, .appointment-card, [data-appointment-id] {
+          box-sizing: border-box; min-width: 0; max-width: 100%;
+        }
+        .agenda-card button, .appointment-card button, [data-appointment-id] button,
+        #agenda .card button, [id*="agenda"] .card button {
+          writing-mode: horizontal-tb !important; text-orientation: mixed !important;
+          transform: none !important; rotate: none !important; letter-spacing: normal !important;
+          word-break: normal !important; overflow-wrap: anywhere !important;
+          white-space: normal !important; min-width: 0 !important; width: auto !important;
+          max-width: 100% !important; height: auto !important; min-height: 44px !important;
+          padding: 10px 14px !important; line-height: 1.25 !important; flex: 0 1 auto !important;
+        }
+        .agenda-card, .appointment-card, [data-appointment-id] {
+          display: flex; flex-direction: column; gap: 12px;
+        }
+        .agenda-card .action-row, .appointment-card .action-row,
+        [data-appointment-id] .action-row, #agenda .card .action-row,
+        [id*="agenda"] .card .action-row {
+          display: flex !important; flex-direction: row !important; flex-wrap: wrap !important;
+          align-items: stretch !important; gap: 8px !important; width: 100% !important;
+        }
+        .agenda-card .action-row > button, .appointment-card .action-row > button,
+        [data-appointment-id] .action-row > button, #agenda .card .action-row > button,
+        [id*="agenda"] .card .action-row > button {
+          flex: 1 1 140px !important;
+        }
+      }
+    `;
+    document.head.appendChild(style);
+  }
+  installAgendaCardLayoutFix();
+
   const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const toast = message => { try { if (typeof window.toast === 'function') window.toast(message); else alert(message); } catch (_) {} };
   const api = () => window.EDDU_NEON_API;
   async function requireSession() {
     if (window.__EDDU_NEON_READY !== true) throw new Error(window.__EDDU_NEON_LAST_ERROR || 'O serviço Neon ainda está inicializando.');
+    if (!api()) throw new Error('A conexão de dados do Neon não foi inicializada.');
+    // Homologation is intentionally public while using fictitious test data.
+    // Production keeps the session refresh and auth-required gate.
+    if (window.EDDU_PUBLIC_DEV_MODE === true) {
+      window.__EDDU_NEON_SESSION = false;
+      window.__EDDU_NEON_SESSION_DATA = null;
+      return null;
+    }
     if (typeof window.EDDU_NEON_REFRESH_SESSION !== 'function') throw new Error('O serviço de sessão do Neon não foi inicializado.');
     const session = await window.EDDU_NEON_REFRESH_SESSION();
     window.__EDDU_NEON_SESSION = !!session;
     window.__EDDU_NEON_SESSION_DATA = session || null;
     if (!session) { window.__EDDU_NEON_AUTH_REQUIRED?.(); throw new Error('AUTH_REQUIRED'); }
-    if (!api()) throw new Error('A conexão de dados do Neon não foi inicializada.');
     return session;
   }
   const rows = key => Array.isArray(window.data?.[key]) ? window.data[key] : [];
@@ -51,8 +133,12 @@
       status: row.status || 'Confirmado'
     };
   }
+  function hydrateBlock(row) {
+    return { ...row, date: row.date || localDate(row.starts_at), start: row.start || localTime(row.starts_at), end: row.end || localTime(row.ends_at) || '23:59' };
+  }
   function refreshLocalAppointments() {
     window.data.appointments = rows('appointments').map(hydrateAppointment);
+    window.data.blocks = rows('blocks').map(hydrateBlock);
     try { if (typeof window.syncAgendaCalendarM === 'function') window.syncAgendaCalendarM(); } catch (_) {}
   }
   function resolveByName(list, name) {
@@ -73,12 +159,12 @@
       (clients.length ? '' : '<p class="sub">Ainda não há clientes cadastrados. Use “Cadastrar novo cliente” para incluir o primeiro.</p>');
     const professionalSelected = window.__EDDU_PENDING_PROFESSIONAL_ID || '';
     const pendingServiceIds = Array.isArray(window.__EDDU_PENDING_SERVICE_IDS) ? window.__EDDU_PENDING_SERVICE_IDS : (window.__EDDU_PENDING_SERVICE_ID ? [window.__EDDU_PENDING_SERVICE_ID] : []);
+    window.__EDDU_APPOINTMENT_SERVICE_IDS = pendingServiceIds.slice();
+    const servicePicker = '<div style="display:flex;gap:8px;align-items:stretch"><select id="aptServicePicker" style="flex:1;min-width:0">'+selectOptions(services,'','Escolha um serviço')+'</select><button type="button" id="aptAddPickedService" class="btn">Adicionar</button></div><div id="aptSelectedServices" style="display:flex;flex-direction:column;gap:8px;margin-top:10px"></div><button type="button" class="btn full" style="margin-top:10px" onclick="window.openAgendaServiceCreateM()">＋ Cadastrar novo serviço</button><div id="aptServicesSummary" class="card" style="margin-top:10px"><b>Selecione um serviço</b></div>';
     const professionalField = professionals.length
       ? '<select id="aptProfessionalId" required>'+selectOptions(professionals, professionalSelected, 'Selecione o profissional')+'</select><button type="button" class="btn full" onclick="window.openAgendaProfessionalCreateM()">＋ Cadastrar novo profissional</button>'
       : '<p class="sub">Nenhum profissional cadastrado no Neon. Cadastre agora para liberar a Agenda.</p><button type="button" class="btn full" onclick="window.openAgendaProfessionalCreateM()">＋ Cadastrar novo profissional</button><select id="aptProfessionalId" required disabled><option value="">Profissional indisponível</option></select>';
-    const serviceField = services.length
-      ? '<div id="aptServicesList" style="display:grid;gap:8px">'+services.map(item=>'<label class="row" style="align-items:flex-start;gap:10px;padding:9px;border:1px solid var(--border,#ddd);border-radius:10px"><input class="apt-service-checkbox" type="checkbox" value="'+escapeHtml(item.id)+'" data-price="'+Number(item.price_base ?? item.price ?? 0)+'" data-duration="'+Number(item.duration_minutes || 60)+'" '+(pendingServiceIds.includes(item.id)?'checked':'')+'><span style="flex:1"><b>'+escapeHtml(item.name)+'</b><small style="display:block">Base: '+money(item.price_base ?? item.price ?? 0)+(Number(item.price_long ?? item.price_base ?? item.price ?? 0)!==Number(item.price_base ?? item.price ?? 0)?' · Cabelo longo: '+money(item.price_long):'')+' · '+Number(item.duration_minutes || 60)+' min</small></span></label>').join('')+'</div><div id="aptServicesSummary" class="card" style="margin-top:10px"><b>Selecione um ou mais serviços</b></div>'
-      : '<p class="sub">Nenhum serviço cadastrado no Neon. Cadastre agora para liberar a Agenda.</p><button type="button" class="btn full" onclick="window.openAgendaServiceCreateM()">＋ Cadastrar serviço</button>';
+    const serviceField = services.length ? servicePicker : '<p class="sub">Nenhum serviço cadastrado. Cadastre agora.</p><button type="button" class="btn full" onclick="window.openAgendaServiceCreateM()">＋ Cadastrar novo serviço</button><div id="aptSelectedServices"></div><div id="aptServicesSummary" class="card"></div>';
     window.__EDDU_PENDING_PROFESSIONAL_ID = null;
     window.__EDDU_PENDING_SERVICE_ID = null;
     window.__EDDU_PENDING_SERVICE_IDS = null;
@@ -89,10 +175,11 @@
       '<div class="card"><label>Cliente</label>'+clientField+
       '<label>Profissional</label>'+professionalField+
       '<label>Serviços do atendimento</label><p class="sub">Selecione quantos procedimentos forem necessários. Os valores aparecem somente nesta tela profissional.</p>'+serviceField+
-      '<div class="row"><div><label>Data</label><input id="aptDate" type="date" value="'+escapeHtml(date)+'" required></div><div><label>Início</label><input id="aptStart" type="time" value="10:00" required></div></div>'+
+      '<div id="edduAppointmentError" role="alert" style="display:none;color:#b42318;font-weight:600;margin:10px 0"></div>'+      '<div class="row"><div><label>Data</label><input id="aptDate" type="date" value="'+escapeHtml(date)+'" required></div><div><label>Início</label><input id="aptStart" type="time" value="10:00" required></div></div>'+
       '<div class="row"><div><label>Término</label><input id="aptEnd" type="time" value="11:00" required></div><div><label>Status</label><select id="aptStatus"><option value="Confirmado">Confirmado</option><option value="Pendente">Pendente</option></select></div></div>'+
-      '<div class="action-row"><button id="edduSaveAppointment" type="button" class="btn primary full">Salvar agendamento</button><button id="edduCancelAppointment" type="button" class="btn full">Cancelar</button></div></div>';
+      '<div class="action-row"><button id="edduSaveAppointment" type="button" class="btn primary full" onclick="window.saveAgendaAddM && window.saveAgendaAddM()">Salvar agendamento</button><button id="edduCancelAppointment" type="button" class="btn full">Cancelar</button></div></div>';
     window.openSheet('agendaAdd');
+    setTimeout(renderPickedServices,40);
   }
   window.openAgendaProfessionalCreateM = function (requestedDate, requestedReturnRoute) {
     const returnRoute = requestedReturnRoute === 'command' ? 'command' : 'agenda';
@@ -139,6 +226,9 @@
   };
   window.openAgendaServiceCreateM = function () {
     const date = $('aptDate')?.value || window.selectedDayM || localDate(new Date());
+    window.__EDDU_PENDING_CLIENT_ID=$('aptClientId')?.value||window.__EDDU_PENDING_CLIENT_ID||'';
+    window.__EDDU_PENDING_PROFESSIONAL_ID=$('aptProfessionalId')?.value||window.__EDDU_PENDING_PROFESSIONAL_ID||'';
+    window.__EDDU_PENDING_SERVICE_IDS=(window.__EDDU_APPOINTMENT_SERVICE_IDS||[]).slice();
     window.views.agendaServiceCreate = () =>
       '<h2>Novo serviço</h2><p class="sub">Cadastre o procedimento e sua duração. O registro será salvo no Neon.</p>'+
       '<label>Nome do serviço *</label><input id="aptNewServiceName" maxlength="160" placeholder="Ex.: Terapia capilar" required>'+
@@ -170,8 +260,9 @@
       const saved=await api().insert('services',{name,description:description||null,price,price_base:price,price_long:longPrice,service_cost:cost,duration_minutes:duration,active:true});
       if(!saved?.id) throw new Error('O Neon não confirmou o cadastro do serviço.');
       window.data.services=[saved,...rows('services').filter(x=>x.id!==saved.id)];
-      window.__EDDU_PENDING_SERVICE_ID=saved.id;
-      toast('Serviço cadastrado no Neon.');
+      window.__EDDU_APPOINTMENT_SERVICE_IDS=[...(window.__EDDU_APPOINTMENT_SERVICE_IDS||[]),saved.id];
+      window.__EDDU_PENDING_SERVICE_IDS=window.__EDDU_APPOINTMENT_SERVICE_IDS.slice();
+      toast('Serviço cadastrado e adicionado ao agendamento.');
       openAdd(date);
     } catch(e) { console.error('[EDDU] service create failed',e); fail('Não foi possível cadastrar o serviço: '+String(e?.message||e)); }
   };
@@ -179,24 +270,28 @@
   let saving = false;
   async function saveAdd() {
     if (saving) return;
-    const date = $('aptDate')?.value, start = $('aptStart')?.value, end = $('aptEnd')?.value;
+    const date = $('aptDate')?.value, start = $('aptStart')?.value, endFieldValue = $('aptEnd')?.value;
+    const end = endFieldValue;
     const clientId = $('aptClientId')?.value || null;
     const professionalId = $('aptProfessionalId')?.value || null;
-    const selectedServices = Array.from(document.querySelectorAll('.apt-service-checkbox:checked')).map(input => rows('services').find(x => x.id === input.value)).filter(Boolean);
+    const selectedServices = (Array.isArray(window.__EDDU_APPOINTMENT_SERVICE_IDS)?window.__EDDU_APPOINTMENT_SERVICE_IDS:[]).map(id=>rows('services').find(x=>x.id===id)).filter(Boolean);
     const client = clientId ? rows('clients').find(x => x.id === clientId) : null;
     const professional = professionalId ? rows('professionals').find(x => x.id === professionalId) : null;
     const service = selectedServices[0] || null;
     const clientName = client?.name || '';
     const professionalName = professional?.name || '';
     const serviceName = selectedServices.map(x => x.name).join(' + ');
-    if (!date || !start || !end || !clientId || !professionalId || !clientName || !professionalName || !selectedServices.length) return toast('Selecione cliente, profissional e pelo menos um serviço, além de data e horários.');
+    const formError = $('edduAppointmentError');
+    const showFormError = message => { if(formError){formError.textContent=message;formError.style.display='block';} toast(message); };
+    if (!date || !start || !end || !clientId || !professionalId || !clientName || !professionalName || !selectedServices.length) { const missing=[];if(!clientId||!clientName)missing.push('cliente');if(!professionalId||!professionalName)missing.push('profissional');if(!selectedServices.length)missing.push('serviço');if(!date)missing.push('data');if(!start||!end)missing.push('horário');return showFormError('Faltam: '+missing.join(', ')+'.'); }
     // Client email is optional for an in-salon booking. When present, the client portal can match it to the signed-in account; it must never block the salon from saving an appointment.
-    if (end <= start) return toast('O término deve ser posterior ao início.');
-    try { await requireSession(); } catch (sessionError) { return toast(String(sessionError?.message || sessionError)); }
+    if (end <= start) return showFormError('O término deve ser posterior ao início.');
+    if(formError){formError.textContent='';formError.style.display='none';}
+    try { await requireSession(); } catch (sessionError) { return showFormError('Falha de sessão/conexão: '+String(sessionError?.message || sessionError)); }
     const startDate = new Date(date+'T'+start+':00');
     const endDate = new Date(date+'T'+end+':00');
     if (!Number.isFinite(startDate.getTime()) || !Number.isFinite(endDate.getTime()) || endDate <= startDate) return toast('Data ou horário inválido.');
-    if (rows('blocks').some(b => b.date === date && start < b.end && end > b.start)) return toast('Este horário está bloqueado na Agenda.');
+    if (rows('blocks').map(hydrateBlock).some(b => (!b.professional_id || b.professional_id === professionalId) && b.date === date && start < b.end && end > b.start)) return toast('Este horário está bloqueado na Agenda.');
     if (rows('appointments').map(hydrateAppointment).some(a => a.date === date && a.professional_id === professionalId && !['cancelled','canceled','cancelado'].includes(String(a.status).toLowerCase()) && start < a.end && end > a.start)) return toast('Já existe atendimento nesse intervalo.');
     saving = true;
     const button = $('edduSaveAppointment');
@@ -213,31 +308,31 @@
       const saved = await api().insert('appointments', payload);
       if (!saved?.id) throw new Error('O Neon não retornou o identificador do agendamento.');
       const serviceLinks = [];
-      try {
-        for (const selected of selectedServices) {
+      let serviceLinkWarning = '';
+      for (const selected of selectedServices) {
+        try {
           const link = await api().insert('appointment_services', { appointment_id:saved.id, service_id:selected.id, price:Number(selected.price_base ?? selected.price ?? 0), duration_minutes:Number(selected.duration_minutes || 60) });
-          if (!link?.id) throw new Error('O Neon não confirmou o vínculo do serviço: '+selected.name+'.');
+          if (!link?.id) throw new Error('Resposta sem identificador.');
           serviceLinks.push(link);
+        } catch (linkError) {
+          console.error('[EDDU] service link save failed; appointment retained', linkError);
+          serviceLinkWarning = ' (serviço pendente de sincronização: '+selected.name+')';
         }
-      } catch (linkError) {
-        for (const link of serviceLinks) { try { await api().delete('appointment_services', link.id); } catch (rollbackError) { console.error('[EDDU] service link rollback failed', rollbackError); } }
-        try { await api().delete('appointments', saved.id); } catch (rollbackError) { console.error('[EDDU] appointment rollback failed', rollbackError); }
-        throw linkError;
       }
       window.data.appointmentServices = [...serviceLinks, ...rows('appointmentServices').filter(x => x.appointment_id !== saved.id)];
-      const hydrated = hydrateAppointment({ ...saved, service:serviceName, client:clientName, professional:professionalName });
+      const hydrated = hydrateAppointment({ ...saved, service:serviceName, service_name:serviceName, service_names:selectedServices.map(x=>x.name), service_ids:selectedServices.map(x=>x.id), client:clientName, professional:professionalName });
       window.data.appointments = [hydrated, ...rows('appointments').filter(x => x.id !== saved.id)];
       try { if (typeof window.syncAgendaCalendarM === 'function') window.syncAgendaCalendarM(); } catch (_) {}
-      try { if (typeof window.EDDU_NEON_SYNC === 'function') await window.EDDU_NEON_SYNC(); } catch (syncError) { console.error('[EDDU] post-appointment refresh failed', syncError); }
-      refreshLocalAppointments();
+      // Do not reload immediately: preserve the just-saved appointment's local service display if link sync is delayed.
+      try { if (typeof window.syncAgendaCalendarM === 'function') window.syncAgendaCalendarM(); } catch (_) {}
       window.selectedDayM = date;
-      toast('Agendamento salvo no Neon e sincronizado com a agenda do cliente.');
+      toast('Agendamento salvo no Neon.'+serviceLinkWarning);
       window.closeSheet();
       if (typeof window.render === 'function') window.render('agenda');
       else window.openSheet('agenda');
     } catch (error) {
       console.error('[EDDU] appointment create failed', error);
-      toast('Não foi possível salvar: '+String(error?.message || error));
+      showFormError('Não foi possível salvar: '+String(error?.message || error));
     } finally {
       saving = false;
       const current = $('edduSaveAppointment');
@@ -250,13 +345,37 @@
     const shade = $('shade');
     if (shade) { shade.classList.remove('show'); shade.style.display='none'; }
   }
+  function renderPickedServices(){
+    const ids=window.__EDDU_APPOINTMENT_SERVICE_IDS||[],selected=ids.map(id=>rows('services').find(x=>x.id===id)).filter(Boolean),container=$('aptSelectedServices'),summary=$('aptServicesSummary');
+    if(container)container.innerHTML=selected.map(s=>'<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px;border:1px solid var(--border,#ddd);border-radius:10px"><span style="min-width:0;overflow-wrap:anywhere"><b>'+escapeHtml(s.name)+'</b><small style="display:block">'+money(s.price_base??s.price??0)+' · '+Number(s.duration_minutes||60)+' min</small></span><button type="button" class="btn" data-eddu-remove-service="'+escapeHtml(s.id)+'">Remover</button></div>').join('');
+    const total=selected.reduce((sum,s)=>sum+Number(s.price_base??s.price??0),0),duration=selected.reduce((sum,s)=>sum+Number(s.duration_minutes||60),0);
+    if(summary)summary.innerHTML=selected.length?'<div style="display:flex;justify-content:space-between;padding:8px 0"><span>Serviços</span><b>'+selected.length+'</b></div><div style="display:flex;justify-content:space-between;padding:8px 0"><span>Duração total</span><b>'+duration+' min</b></div><div style="display:flex;justify-content:space-between;padding:8px 0"><b>Total</b><b>'+money(total)+'</b></div>':'<b>Selecione um serviço</b>';
+    const start=$('aptStart')?.value,end=$('aptEnd');if(selected.length&&start&&end){const [hh,mm]=start.split(':').map(Number),t=hh*60+mm+duration;end.value=String(Math.floor(t/60)%24).padStart(2,'0')+':'+String(t%60).padStart(2,'0');}
+  }
+  document.addEventListener('click',event=>{
+    const add=event.target?.closest?.('#aptAddPickedService');if(add){event.preventDefault();event.stopPropagation();const picker=$('aptServicePicker'),id=picker?.value;if(!id)return toast('Escolha um serviço na lista antes de adicionar.');const ids=window.__EDDU_APPOINTMENT_SERVICE_IDS||[];if(ids.includes(id))return toast('Este serviço já está no atendimento.');window.__EDDU_APPOINTMENT_SERVICE_IDS=[...ids,id];if(picker)picker.value='';renderPickedServices();return;}
+    const remove=event.target?.closest?.('[data-eddu-remove-service]');if(remove){window.__EDDU_APPOINTMENT_SERVICE_IDS=(window.__EDDU_APPOINTMENT_SERVICE_IDS||[]).filter(id=>id!==remove.dataset.edduRemoveService);renderPickedServices();}
+  },true);
+  document.addEventListener('change', event => {
+    if (!event.target?.matches?.('#aptStart')) return;
+    const selected=Array.from(document.querySelectorAll('.apt-service-checkbox:checked'));
+    const duration=selected.reduce((sum,input)=>sum+Number(input.dataset.duration||0),0);
+    const start=event.target.value;
+    const end=$('aptEnd');
+    if(selected.length&&duration&&start&&end){const [hh,mm]=start.split(':').map(Number),total=hh*60+mm+duration;end.value=String(Math.floor(total/60)%24).padStart(2,'0')+':'+String(total%60).padStart(2,'0');}
+  },true);
   document.addEventListener('change', event => {
     if (!event.target?.matches?.('.apt-service-checkbox')) return;
     const selected = Array.from(document.querySelectorAll('.apt-service-checkbox:checked'));
     const total = selected.reduce((sum,input)=>sum+Number(input.dataset.price||0),0);
     const duration = selected.reduce((sum,input)=>sum+Number(input.dataset.duration||0),0);
     const summary = $('aptServicesSummary');
-    if (summary) summary.innerHTML = selected.length ? '<div class="row"><span>Serviços selecionados</span><b>'+selected.length+'</b></div><div class="row"><span>Duração total estimada</span><b>'+duration+' min</b></div><div class="row"><b>Total previsto</b><b>'+money(total)+'</b></div>' : '<b>Selecione um ou mais serviços</b>';
+    if (summary) summary.innerHTML = selected.length ? '<div style="display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--border,#ddd)"><span>Serviços selecionados</span><b>'+selected.length+'</b></div><div style="display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--border,#ddd)"><span>Duração total estimada</span><b>'+duration+' min</b></div><div style="display:flex;justify-content:space-between;gap:12px;padding:10px 0"><b>Total previsto</b><b>'+money(total)+'</b></div>' : '<b>Selecione um ou mais serviços</b>';
+    const startField = $('aptStart'), endField = $('aptEnd');
+    if (selected.length && startField && endField && startField.value) {
+      const [hh,mm]=startField.value.split(':').map(Number), totalMinutes=hh*60+mm+duration;
+      endField.value=String(Math.floor(totalMinutes/60)%24).padStart(2,'0')+':'+String(totalMinutes%60).padStart(2,'0');
+    }
   }, true);
   document.addEventListener('click', event => {
     const close = event.target?.closest?.('#shade .close,#shade [data-eddu-close],#shade .sheet-close,#shade [aria-label="Fechar"],#shade button[title="Fechar"]');
@@ -294,7 +413,7 @@
     ).join('');
   }
   window.addEventListener('eddu-neon-data-loaded', event => {
-    if (event.detail?.entity === 'appointments' || event.detail?.entity === 'appointment_services' || event.detail?.entity === 'clients' || event.detail?.entity === 'professionals' || event.detail?.entity === 'services') refreshLocalAppointments();
+    if (event.detail?.entity === 'appointments' || event.detail?.entity === 'appointment_services' || event.detail?.entity === 'clients' || event.detail?.entity === 'professionals' || event.detail?.entity === 'services' || event.detail?.entity === 'agenda_blocks') refreshLocalAppointments();
   });
   window.addEventListener('eddu-neon-sync-complete', refreshLocalAppointments);
   const priorAppointmentsView = window.views?.appointments;
@@ -308,6 +427,49 @@
     event.preventDefault(); event.stopImmediatePropagation();
     window.openAgendaAddM(window.selectedDayM);
   }, true);
+
+  // Mobile agenda form layout hardening: prevent service cards and action buttons from collapsing or clipping.
+  if (!document.getElementById('eddu-agenda-mobile-layout-fix')) {
+    const style=document.createElement('style');style.id='eddu-agenda-mobile-layout-fix';
+    style.textContent='#aptServicesList{display:flex!important;flex-direction:column!important;gap:10px!important;width:100%!important;min-width:0!important}#aptServicesList .apt-service-item{display:grid!important;grid-template-columns:28px minmax(0,1fr)!important;align-items:start!important;width:100%!important;min-width:0!important;box-sizing:border-box!important}#aptServicesList .apt-service-item span,#aptServicesList .apt-service-item b,#aptServicesList .apt-service-item small{min-width:0!important;white-space:normal!important;overflow-wrap:anywhere!important}#view .action-row,#view #edduSaveAppointment,#view #edduCancelAppointment{width:100%!important;min-width:0!important;box-sizing:border-box!important}#view .action-row{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:10px!important}#view .action-row button{white-space:normal!important;overflow-wrap:anywhere!important;min-height:64px!important}#view .eddu-agenda-lifecycle{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:8px!important;max-width:100%!important}#view .eddu-agenda-lifecycle button{min-width:0!important;width:100%!important;white-space:normal!important;overflow-wrap:anywhere!important;box-sizing:border-box!important;min-height:64px!important}';document.head.appendChild(style);
+  }
+
+  // V46 agenda form layout patch: presentation-only; preserves dropdowns and save handler.
+  if (!document.getElementById('eddu-agenda-form-polish-v46')) {
+    const polish = document.createElement('style');
+    polish.id = 'eddu-agenda-form-polish-v46';
+    polish.textContent = `
+      #shade #aptClientId, #shade #aptProfessionalId, #shade #aptServicePicker,
+      #shade #aptDate, #shade #aptStart, #shade #aptEnd, #shade #aptStatus {
+        display:block!important; box-sizing:border-box!important; width:100%!important;
+        max-width:100%!important; min-width:0!important; min-height:44px!important;
+        padding:10px 12px!important; border-radius:10px!important;
+      }
+      #shade label {display:block!important; margin:12px 0 6px!important; font-weight:600!important;}
+      #shade #aptDate, #shade #aptStart, #shade #aptEnd {width:100%!important;}
+      #shade #aptSelectedServices, #shade #aptServicesSummary {width:100%!important;min-width:0!important;box-sizing:border-box!important;}
+      #shade .row:has(#aptDate), #shade .row:has(#aptEnd) {
+        display:grid!important; grid-template-columns:repeat(2,minmax(0,1fr))!important;
+        gap:12px!important; align-items:start!important;
+      }
+      #shade .row:has(#aptDate)>div, #shade .row:has(#aptEnd)>div {min-width:0!important;}
+      #shade .action-row:has(#edduSaveAppointment) {
+        display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;
+        gap:10px!important;width:100%!important;
+      }
+      #shade #edduSaveAppointment,#shade #edduCancelAppointment {
+        box-sizing:border-box!important;width:100%!important;min-width:0!important;
+        min-height:48px!important;white-space:normal!important;overflow-wrap:anywhere!important;
+      }
+      @media(max-width:480px){
+        #shade .row:has(#aptDate),#shade .row:has(#aptEnd){grid-template-columns:minmax(0,1fr)!important;gap:8px!important;}
+        #shade .action-row:has(#edduSaveAppointment){grid-template-columns:minmax(0,1fr)!important;}
+      }
+    `;
+    document.head.appendChild(polish);
+  }
+
+  renderPickedServices();
   refreshLocalAppointments();
   window.EDDU_AGENDA_RUNTIME_READY = true;
 })();

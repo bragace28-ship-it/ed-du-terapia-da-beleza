@@ -24,8 +24,16 @@
     if (!date) return null;
     const value = String(date);
     if (/^\d{4}-\d{2}-\d{2}T/.test(value)) return value;
-    return value.slice(0,10) + 'T' + String(time || '00:00').slice(0,5) + ':00';
+    const local = new Date(value.slice(0,10) + 'T' + String(time || '00:00').slice(0,5) + ':00');
+    return Number.isFinite(local.getTime()) ? local.toISOString() : null;
   };
+  const emptyToNull = value => value === '' || value === undefined ? null : value;
+  function dataIdByName(key, name) {
+    if (!name || !Array.isArray(window.data?.[key])) return null;
+    const needle = String(name).trim().toLowerCase();
+    return window.data[key].find(item => String(item.name || item.nome || '').trim().toLowerCase() === needle)?.id || null;
+  }
+  const COUPON_TYPES = { percent:'percent', percentage:'percent', percentual:'percent', porcentagem:'percent', fixed:'fixed', amount:'fixed', valor:'fixed', fixed_amount:'fixed', service:'service', 'serviço':'service', servico:'service' };
   function dataClientId(name) {
     if (!name || !Array.isArray(window.data?.clients)) return null;
     const match = window.data.clients.find(client => String(client.name || client.nome || '').trim().toLowerCase() === String(name).trim().toLowerCase());
@@ -50,10 +58,11 @@
       row.sale_price = row.sale_price ?? row.price ?? row.salePrice;
       row.cost_price = row.cost_price ?? row.cost ?? row.costPrice;
     } else if (entity === 'appointments') {
-      row.client_id = row.client_id || row.clientId;
-      row.professional_id = row.professional_id || row.professionalId;
+      row.client_id = row.client_id || row.clientId || dataClientId(row.client);
+      row.professional_id = row.professional_id || row.professionalId || dataIdByName('professionals', row.professional);
       row.starts_at = row.starts_at || row.startsAt || iso(row.date, row.start);
       row.ends_at = row.ends_at || row.endsAt || iso(row.date, row.end);
+      if (!row.client_id || !row.professional_id) return null;
     } else if (entity === 'agenda_blocks') {
       row.professional_id = row.professional_id || row.professionalId;
       row.starts_at = row.starts_at || row.startsAt || iso(row.date, row.start);
@@ -82,6 +91,12 @@
       row.command_id = row.command_id || row.commandId;
       row.direction = row.direction || (row.type === 'expense' ? 'out' : row.type === 'income' ? 'in' : undefined);
       row.description = row.description || row.name;
+      // Neon CHECK constraint only accepts these types; map legacy MASTER labels.
+      const allowedTypes = ['receivable','payable','fixed_cost','variable_cost','commission','revenue','fee','refund'];
+      if (row.type && !allowedTypes.includes(row.type)) {
+        row.metadata = { ...(row.metadata && typeof row.metadata === 'object' ? row.metadata : {}), original_type:row.type };
+        row.type = row.direction === 'out' ? 'variable_cost' : 'revenue';
+      }
     } else if (entity === 'payments' || entity === 'payables' || entity === 'receivables') {
       row.client_id = row.client_id || row.clientId;
       row.command_id = row.command_id || row.commandId;
@@ -101,13 +116,20 @@
       }
     } else if (entity === 'anamneses') {
       row.client_id = row.client_id || row.clientId || dataClientId(row.client);
-      row.private_formula = row.private_formula || row.privateFormula;
+      row.private_formula = row.private_formula || row.privateFormula || row.formula;
       row.private_notes = row.private_notes || row.privateNotes;
+      const captured = window.__EDDU_ANAMNESIS_FILES || {};
+      if (Array.isArray(row.files)) row.files = row.files.map(file => typeof file === 'string' ? (captured[file] || { name:file, missing:true }) : file);
+      if (!row.client_id) return null;
     } else if (entity === 'coupons') {
       row.code = row.code || row.couponCode;
       row.service_id = row.service_id || row.serviceId;
-      row.expires_at = row.expires_at || row.expiresAt;
-      row.starts_at = row.starts_at || row.startsAt;
+      row.expires_at = emptyToNull(row.expires_at || row.expiresAt);
+      row.starts_at = emptyToNull(row.starts_at || row.startsAt);
+      row.type = COUPON_TYPES[String(row.type || row.discountType || '').toLowerCase()];
+      if (!row.code || !row.type) return null;
+      if (!row.service_id && row.service) row.service_id = dataIdByName('services', row.service);
+      if (row.value != null) row.value = Number(row.value) || 0;
       row.active = row.active ?? !['used','expired','inactive'].includes(String(row.status || '').toLowerCase());
       row.metadata = row.metadata || { client:row.client || null, source:row.source || 'legacy-ui' };
     } else if (entity === 'card_invoices') {
@@ -125,11 +147,36 @@
     }
     return row;
   }
+  // Written by their own atomic runtimes (agenda / /api/commands); never diffed here.
+  const SNAPSHOT_SKIP = new Set(['appointment_services','command_items']);
   let persistedIds = null;
+  const columns = {};
+  const fingerprints = new Map();
+  const comparable = value => {
+    if (value === undefined || value === null || value === '') return null;
+    if (typeof value === 'number' || (typeof value === 'string' && value.trim() !== '' && !Number.isNaN(Number(value)) && !/^0\d/.test(value))) return String(Number(value));
+    if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(value)) { const t = new Date(value).getTime(); return Number.isFinite(t) ? String(t) : value; }
+    if (typeof value === 'object') return JSON.stringify(value);
+    return String(value);
+  };
+  function fingerprint(entity, payload) {
+    const cols = columns[entity];
+    if (!cols || !payload) return null;
+    return JSON.stringify([...cols].filter(col => col in payload).sort().map(col => [col, comparable(payload[col])]));
+  }
   function capturePersistedIds() {
     const data = window.data && typeof window.data === 'object' ? window.data : {};
     persistedIds = {};
-    for (const [key, entity] of Object.entries(TABLES)) persistedIds[entity] = new Set((Array.isArray(data[key]) ? data[key] : []).map(row => String(row?.id || '')).filter(id => UUID.test(id)));
+    fingerprints.clear();
+    for (const [key, entity] of Object.entries(TABLES)) {
+      const list = Array.isArray(data[key]) ? data[key] : [];
+      persistedIds[entity] = new Set(list.map(row => String(row?.id || '')).filter(id => UUID.test(id)));
+      if (list[0] && typeof list[0] === 'object') columns[entity] = new Set(Object.keys(list[0]).filter(col => !['id','created_at','updated_at'].includes(col)));
+      for (const row of list) {
+        if (!UUID.test(String(row?.id || ''))) continue;
+        try { const fp = fingerprint(entity, normalize(entity, row)); if (fp) fingerprints.set(entity + ':' + row.id, fp); } catch (_) {}
+      }
+    }
   }
   window.addEventListener('eddu-neon-sync-complete', event => { if (event.detail?.connected) capturePersistedIds(); });
   async function persistSnapshot() {
@@ -139,30 +186,42 @@
     const data = window.data && typeof window.data === 'object' ? window.data : {};
     if (!persistedIds) capturePersistedIds();
     const report = [];
+    const failures = [];
     const entityStatus = window.__EDDU_NEON_ENTITY_STATUS || {};
+    if (window.__EDDU_ANAMNESIS_PENDING) { try { await window.__EDDU_ANAMNESIS_PENDING; } catch (_) {} }
     for (const [key, entity] of Object.entries(TABLES)) {
-      if (entityStatus[entity]?.ok === false) continue;
-      const rows = Array.isArray(data[key]) ? data[key] : [];
+      if (entityStatus[entity]?.ok === false || SNAPSHOT_SKIP.has(entity)) continue;
+      const hasList = Array.isArray(data[key]);
+      const rows = hasList ? data[key] : [];
       const currentIds = new Set(rows.map(row => String(row?.id || '')).filter(id => UUID.test(id)));
-      for (const oldId of persistedIds[entity] || []) if (!currentIds.has(oldId)) { await window.EDDU_NEON_API.delete(entity, oldId); report.push({ entity, id:oldId, operation:'delete' }); }
+      // Data protection: a snapshot never deletes Neon rows because they are missing locally.
+      // Deletions only happen through explicit EDDU_NEON_API.delete(entity, id) actions.
+      for (const oldId of persistedIds[entity] || []) if (!currentIds.has(oldId)) report.push({ entity, id:oldId, operation:'delete-skipped' });
       for (let index = 0; index < rows.length; index++) {
         const source = rows[index];
         if (!source || typeof source !== 'object') continue;
         const payload = normalize(entity, source);
+        if (!payload) continue;
         if (entity === 'appointments' && (!payload.starts_at || !payload.ends_at)) continue;
         if (entity === 'agenda_blocks' && (!payload.starts_at || !payload.ends_at)) continue;
         if (entity === 'financial_transactions' && (!payload.type || !payload.direction || payload.amount == null || !payload.description)) continue;
         const previousId = source.id;
-        const saved = UUID.test(String(source.id || ''))
-          ? await window.EDDU_NEON_API.update(entity, source.id, payload)
-          : await window.EDDU_NEON_API.insert(entity, payload);
-        if (!saved?.id) throw new Error('NEON_WRITE_DID_NOT_RETURN_ID:' + entity);
-        source.id = saved.id;
-        if (entity === 'commands' && window.state?.activeCommandId === previousId) window.state.activeCommandId = saved.id;
-        report.push({ entity, id:saved.id, operation:'upsert' });
-        if (entity === 'command_items' && Number.isInteger(source.__sourceIndex)) {
-          const command = (data.commands || []).find(item => item.id === source.command_id);
-          if (command?.items?.[source.__sourceIndex]) command.items[source.__sourceIndex].id = saved.id;
+        const existing = UUID.test(String(source.id || ''));
+        const fp = fingerprint(entity, payload);
+        if (existing && fp && fingerprints.get(entity + ':' + source.id) === fp) continue;
+        try {
+          const saved = existing
+            ? await window.EDDU_NEON_API.update(entity, source.id, payload)
+            : await window.EDDU_NEON_API.insert(entity, payload);
+          if (!saved?.id) throw new Error('NEON_WRITE_DID_NOT_RETURN_ID:' + entity);
+          source.id = saved.id;
+          if (!columns[entity]) columns[entity] = new Set(Object.keys(saved).filter(col => !['id','created_at','updated_at'].includes(col)));
+          const savedFp = fingerprint(entity, payload);
+          if (savedFp) fingerprints.set(entity + ':' + saved.id, savedFp);
+          if (entity === 'commands' && window.state?.activeCommandId === previousId) window.state.activeCommandId = saved.id;
+          report.push({ entity, id:saved.id, operation:existing ? 'update' : 'insert' });
+        } catch (error) {
+          failures.push({ entity, id:source.id || null, error:String(error?.message || error) });
         }
       }
       if (entity === 'commands') {
@@ -181,7 +240,7 @@
           data.commandItems=data.commandItems.filter(row=>row.command_id!==command.id || (row.id ? items.some(item=>item.id===row.id) : items.some((item,index)=>!item.id && row.__sourceIndex===index)));
         }
       }
-      persistedIds[entity] = new Set(rows.map(row => String(row?.id || '')).filter(id => UUID.test(id)));
+      if (hasList) persistedIds[entity] = new Set([...persistedIds[entity] || [], ...currentIds]);
     }
     if (window.state && Array.isArray(data.commands)) {
       for (const command of data.commands) {
@@ -189,7 +248,11 @@
       }
       window.state.commands = data.commands;
     }
-    window.__EDDU_NEON_LAST_PERSIST = { at:new Date().toISOString(), writes:report.length, rows:report };
+    window.__EDDU_NEON_LAST_PERSIST = { at:new Date().toISOString(), writes:report.length, rows:report, failures };
+    if (failures.length) {
+      console.error('[EDDU] Neon persistence failures (other records were saved):', failures);
+      notify(failures.length + ' registro(s) não foram salvos (' + [...new Set(failures.map(f => f.entity))].join(', ') + '): ' + failures[0].error);
+    }
     window.dispatchEvent(new CustomEvent('eddu-neon-persist-complete', { detail:window.__EDDU_NEON_LAST_PERSIST }));
     return window.__EDDU_NEON_LAST_PERSIST;
   }

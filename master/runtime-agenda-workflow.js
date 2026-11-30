@@ -53,6 +53,8 @@
   if(!Number.isFinite(starts.getTime())||!Number.isFinite(ends.getTime())||ends<=starts)throw new Error('Período inválido.');
   const conflict=rows('appointments').some(x=>x.id!==id&&x.professional_id===apt.professional_id&&localDate(x.starts_at)===date&&!['cancelled','completed','no_show'].includes(String(x.status).toLowerCase())&&starts<new Date(x.ends_at)&&ends>new Date(x.starts_at));
   if(conflict)throw new Error('O profissional já possui outro atendimento nesse intervalo.');
+  const blocked=rows('blocks').some(b=>(!b.professional_id||b.professional_id===apt.professional_id)&&b.starts_at&&b.ends_at&&starts<new Date(b.ends_at)&&ends>new Date(b.starts_at));
+  if(blocked)throw new Error('Este horário está bloqueado na Agenda.');
   const saved=await api().update('appointments',id,{starts_at:starts.toISOString(),ends_at:ends.toISOString(),status:'rescheduled'});
   if(!saved?.id)throw new Error('O Neon não confirmou o reagendamento.');
   window.closeSheet?.();window.selectedDayM=date;toast('Atendimento reagendado e sincronizado com o Neon.');await refresh();

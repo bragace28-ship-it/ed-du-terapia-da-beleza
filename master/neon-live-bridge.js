@@ -58,6 +58,38 @@
     });
     if (window.__EDDU_NEON_READY !== true) throw new Error(window.__EDDU_NEON_LAST_ERROR || 'Neon indisponível.');
   };
+  const ERROR_TEXT = {
+    DATABASE_NOT_CONFIGURED:'Banco de dados: a conexão com o Neon (NEON_DATABASE_URL) não está configurada no servidor.',
+    DATABASE_OPERATION_FAILED:'Banco de dados: o Neon recusou a operação.',
+    UNAUTHORIZED:'Permissão: sessão inválida ou expirada.',
+    APPLICATION_USER_NOT_ACTIVE:'Permissão: usuário do sistema inativo ou não vinculado.',
+    FORBIDDEN:'Permissão: seu perfil não pode executar esta ação.',
+    INVALID_ORIGIN:'Permissão: a origem da requisição foi recusada pelo servidor.',
+    ENTITY_NOT_ALLOWED:'API: módulo não autorizado no servidor.',
+    INVALID_BODY:'Validação: dados enviados em formato inválido.',
+    EMPTY_PAYLOAD:'Validação: nenhum campo válido foi enviado.',
+    NOT_FOUND:'API: registro não encontrado.',
+    INVALID_APPOINTMENT_PERIOD:'Validação: período do agendamento inválido.',
+    INVALID_APPOINTMENT_STATUS:'Validação: status do agendamento inválido.',
+    INVALID_AMOUNT:'Validação: valor inválido.',
+    INVALID_DURATION:'Validação: duração inválida.',
+    INVALID_TRANSACTION_DIRECTION:'Validação: tipo de lançamento inválido.',
+    CONFLICT:'Conflito: já existe um registro com estes dados.'
+  };
+  function describeError(result, status) {
+    const raw = result?.error;
+    const code = typeof raw === 'string' ? raw : String(raw?.code || raw?.message || '');
+    let text = ERROR_TEXT[code] || (code.endsWith('_required') ? 'Campo obrigatório: ' + code.replace(/_required$/, '') + '.' : '');
+    if (!text && typeof raw === 'object' && raw?.message) text = 'API: ' + String(raw.message);
+    if (!text && code) text = 'API: ' + code;
+    if (!text) text = status === 404 ? 'API: o endereço /api/data não existe neste servidor (404). A hospedagem não está executando as Functions do Cloudflare.'
+      : status >= 500 ? 'Falha inesperada no servidor (' + status + ').' : 'Falha na API (' + status + ').';
+    if (result?.detail) text += ' Detalhe: ' + String(result.detail);
+    const error = new Error(text);
+    error.code = code || 'HTTP_' + status;
+    error.status = status;
+    return error;
+  }
   async function api(entity, method, body, query) {
     if (!TABLES[entity]) throw new Error('Entidade não autorizada: ' + entity);
     await waitReady();
@@ -71,7 +103,8 @@
     if (query?.limit) url.searchParams.set('limit', String(query.limit));
     const authToken = session?.session?.token || session?.token || session?.accessToken || session?.session?.accessToken;
     if (!authToken && window.EDDU_PUBLIC_DEV_MODE !== true) throw new Error('NEON_SESSION_TOKEN_UNAVAILABLE');
-    const response = await fetch(url.toString(), {
+    let response;
+    try { response = await fetch(url.toString(), {
       method: method || 'GET',
       credentials: 'same-origin',
       cache: 'no-store',
@@ -81,11 +114,13 @@
         ...(body !== undefined ? { 'Content-Type': 'application/json' } : {})
       },
       ...(body !== undefined ? { body: JSON.stringify(body) } : {})
-    });
+    }); } catch (networkError) {
+      throw new Error('Conexão: não foi possível contatar a API do sistema. Verifique a internet e tente novamente.');
+    }
     const result = await response.json().catch(() => ({}));
     if (!response.ok || result.ok === false) {
       if (response.status === 401) window.__EDDU_NEON_AUTH_REQUIRED?.();
-      throw new Error(result.error || ('Falha na API Neon (' + response.status + ').'));
+      throw describeError(result, response.status);
     }
     return result;
   }
