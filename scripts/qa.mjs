@@ -12,16 +12,27 @@ const authRuntimeSource = await readFile('master/neon-auth-client.js','utf8');
 const neonBridgeSource = await readFile('master/neon-live-bridge.js','utf8');
 const dataApiSource = await readFile('functions/api/data/[entity].js','utf8');
 const wranglerSource = await readFile('wrangler.toml','utf8');
+const paymentApiSource = await readFile('functions/api/payments.js','utf8');
 
-if (!authRuntimeSource.includes('PUBLIC_DEV_MODE = true') || !authRuntimeSource.includes('publicDevelopment:true'))
-  throw new Error('Public development mode must bypass the login overlay without fabricating a JWT.');
-if (!neonBridgeSource.includes('window.EDDU_PUBLIC_DEV_MODE === true'))
-  throw new Error('Neon bridge must support public development requests without a bearer token.');
-if (!dataApiSource.includes("env.EDDU_PUBLIC_DEV_MODE === 'true'") || !commandApiSource.includes("env.EDDU_PUBLIC_DEV_MODE==='true'") || !wranglerSource.includes('EDDU_PUBLIC_DEV_MODE = "true"'))
-  throw new Error('Public development mode must be explicitly enabled for both Neon APIs and Cloudflare Pages.');
+if (!authRuntimeSource.includes('window.EDDU_PUBLIC_DEV_MODE = false;') || authRuntimeSource.includes('PUBLIC_DEV_MODE = true') || authRuntimeSource.includes('publicDevelopment:true'))
+  throw new Error('Production Neon Auth must use a real signed-in session, never a fabricated development administrator.');
+if (neonBridgeSource.includes('EDDU_PUBLIC_DEV_MODE') || !neonBridgeSource.includes("if (!authToken) throw new Error('NEON_SESSION_TOKEN_UNAVAILABLE')"))
+  throw new Error('Neon bridge must require a real bearer token for every API request.');
+if (dataApiSource.includes('EDDU_PUBLIC_DEV_MODE') || commandApiSource.includes('EDDU_PUBLIC_DEV_MODE') || wranglerSource.includes('EDDU_PUBLIC_DEV_MODE ='))
+  throw new Error('Unauthenticated public development bypass must not exist in production APIs or configuration.');
+if (commandRuntimeSource.includes('EDDU_PUBLIC_DEV_MODE') || !commandRuntimeSource.includes('if(!token)throw new Error('))
+  throw new Error('Command writes must require a verified Neon Auth session.');
 
 if (!agendaSyncSource.includes('async function requireSession()') || !agendaSyncSource.includes('await requireSession();'))
   throw new Error('Agenda writes must refresh the Neon session instead of trusting a stale session flag.');
+if (!authRuntimeSource.includes('client.auth.signIn.email') || !authRuntimeSource.includes('showLogin();'))
+  throw new Error('Neon Auth login must remain enabled for staff access.');
+if (!paymentApiSource.includes('EDDU_PAYMENT_AUTH_VALIDATION_FAILED'))
+  throw new Error('Payment auth validation must fail closed without causing an unhandled runtime exception.');
+if (!authRuntimeSource.includes('client.auth.signIn.email') || !authRuntimeSource.includes('showLogin();'))
+  throw new Error('Neon Auth login must remain enabled for staff access.');
+if (!paymentApiSource.includes('EDDU_PAYMENT_AUTH_VALIDATION_FAILED'))
+  throw new Error('Payment auth validation must fail closed without causing an unhandled runtime exception.');
 if (!commandRuntimeSource.includes('await window.EDDU_NEON_REFRESH_SESSION()'))
   throw new Error('Command operations must refresh the Neon session before checking sync state.');
 
