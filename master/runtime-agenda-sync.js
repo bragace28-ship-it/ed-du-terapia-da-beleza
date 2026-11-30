@@ -262,6 +262,14 @@
     if (shade) { shade.classList.remove('show'); shade.style.display='none'; }
   }
   document.addEventListener('change', event => {
+    if (!event.target?.matches?.('#aptStart')) return;
+    const selected=Array.from(document.querySelectorAll('.apt-service-checkbox:checked'));
+    const duration=selected.reduce((sum,input)=>sum+Number(input.dataset.duration||0),0);
+    const start=event.target.value;
+    const end=$('aptEnd');
+    if(selected.length&&duration&&start&&end){const [hh,mm]=start.split(':').map(Number),total=hh*60+mm+duration;end.value=String(Math.floor(total/60)%24).padStart(2,'0')+':'+String(total%60).padStart(2,'0');}
+  },true);
+  document.addEventListener('change', event => {
     if (!event.target?.matches?.('.apt-service-checkbox')) return;
     const selected = Array.from(document.querySelectorAll('.apt-service-checkbox:checked'));
     const total = selected.reduce((sum,input)=>sum+Number(input.dataset.price||0),0);
