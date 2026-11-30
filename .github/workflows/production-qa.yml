@@ -1,7 +1,7 @@
 name: ED DU Production QA
 on:
   push:
-    branches: [main]
+    branches: [main, fix/eddu-release-combined]
   pull_request:
     branches: [main]
   workflow_dispatch:
