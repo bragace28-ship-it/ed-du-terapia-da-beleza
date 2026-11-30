@@ -192,6 +192,7 @@ async function handler({ request, env, params }) {
     if (method === 'POST') {
       const row = cleanPayload(table, body);
       if(table === 'appointments'){ const conflict = await agendaConflict(sql,row); if(conflict) return json({ok:false,error:conflict},409); }
+      if(table === 'agenda_blocks' && (!row.starts_at || !row.ends_at || new Date(row.ends_at)<=new Date(row.starts_at))) return json({ok:false,error:'INVALID_BLOCK_PERIOD'},400);
       const keys = Object.keys(row);
       if (!keys.length) return json({ ok:false, error:'EMPTY_PAYLOAD' }, 400);
       const columns = keys.join(', ');
@@ -201,7 +202,8 @@ async function handler({ request, env, params }) {
     }
     if (method === 'PATCH') {
       if (!body.id) return json({ ok:false, error:'ID_REQUIRED' }, 400);
-      if(table === 'appointments'){ const conflict = await agendaConflict(sql,body,body.id); if(conflict) return json({ok:false,error:conflict},409); }\n      if(table === 'agenda_blocks' && body.starts_at && body.ends_at && new Date(body.ends_at)<=new Date(body.starts_at)) return json({ok:false,error:'INVALID_BLOCK_PERIOD'},400);
+      if(table === 'appointments'){ const conflict = await agendaConflict(sql,body,body.id); if(conflict) return json({ok:false,error:conflict},409); }
+      if(table === 'agenda_blocks' && body.starts_at && body.ends_at && new Date(body.ends_at)<=new Date(body.starts_at)) return json({ok:false,error:'INVALID_BLOCK_PERIOD'},400);
       const row = cleanPayload(table, body);
       const keys = Object.keys(row);
       if (!keys.length) return json({ ok:false, error:'EMPTY_PAYLOAD' }, 400);
@@ -218,7 +220,7 @@ async function handler({ request, env, params }) {
   } catch (error) {
     if (error?.name === 'AbortError') return json({ ok:false, error:'AUTH_TIMEOUT' }, 504);
     const message = String(error?.message || '');
-    if (message.endsWith('_required') || ['EMPTY_PAYLOAD','INVALID_TRANSACTION_DIRECTION','INVALID_APPOINTMENT_PERIOD','INVALID_APPOINTMENT_STATUS','INVALID_AMOUNT','INVALID_DURATION'].includes(message)) return json({ ok:false, error:message }, 400);
+    if (message.endsWith('_required') || ['EMPTY_PAYLOAD','INVALID_TRANSACTION_DIRECTION','INVALID_APPOINTMENT_PERIOD','INVALID_APPOINTMENT_STATUS','INVALID_AMOUNT','INVALID_DURATION','CLIENT_AND_PROFESSIONAL_REQUIRED','INVALID_BLOCK_PERIOD'].includes(message)) return json({ ok:false, error:message }, 400);
     console.error('EDDU_DATA_API_ERROR', { entity:table, method, error:message });
     return json({ ok:false, error:'DATABASE_OPERATION_FAILED' }, 500);
   }
