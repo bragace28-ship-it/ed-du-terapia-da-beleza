@@ -13,6 +13,9 @@ const neonBridgeSource = await readFile('master/neon-live-bridge.js','utf8');
 const dataApiSource = await readFile('functions/api/data/[entity].js','utf8');
 const wranglerSource = await readFile('wrangler.toml','utf8');
 const paymentApiSource = await readFile('functions/api/payments.js','utf8');
+const commandCheckoutSource = await readFile('master/runtime-real-checkout.js','utf8');
+const commandApiSourceForQA = await readFile('functions/api/commands.js','utf8');
+
 
 if (!authRuntimeSource.includes('window.EDDU_PUBLIC_DEV_MODE = false;') || authRuntimeSource.includes('PUBLIC_DEV_MODE = true') || authRuntimeSource.includes('publicDevelopment:true'))
   throw new Error('Production Neon Auth must use a real signed-in session, never a fabricated development administrator.');
@@ -123,3 +126,17 @@ if (!commandRuntimeSource.includes("credentials:'include'") || !commandRuntimeSo
 if (!commandApiSource.includes('unit_price,total,professional_id'))
   throw new Error('Command item totals are not persisted in Neon.');
 console.log('Professional multi-service pricing, client price privacy, appointment command launch and command lifecycle QA: PASS');
+if (!commandRuntimeSource.includes('save-and-pay') || !commandRuntimeSource.includes('Salvar e enviar para pagamento'))
+  throw new Error('Comanda must expose Save and Send to Payment as one explicit action.');
+if (!commandCheckoutSource.includes("fetch('/api/commands'") || !commandCheckoutSource.includes("appointment_id:c.appointment_id||c.appointmentId||null"))
+  throw new Error('Gateway checkout must preserve command appointment relationship through the atomic command API.');
+if (!commandCheckoutSource.includes('O gateway criou a cobrança, mas a comanda não confirmou o status de pagamento pendente no Neon.'))
+  throw new Error('Gateway checkout must verify the persisted payment_pending status.');
+if (!commandApiSourceForQA.includes('jsonb_to_recordset') || !commandApiSourceForQA.includes('INSERT INTO public.command_items'))
+  throw new Error('Command save must persist command and items in one transaction.');
+if (!agendaWorkflowSource.includes('A comanda não foi localizada após a sincronização confirmada com o Neon.'))
+  throw new Error('Agenda start flow must synchronize Neon before opening the linked command.');
+if (!agendaSyncSource.includes('#shade #aptServicesList>label:has(.apt-service-checkbox)') || !agendaSyncSource.includes('grid-template-columns:44px minmax(0,1fr)'))
+  throw new Error('Agenda mobile service rows must render checkbox and description in separate responsive columns.');
+console.log('Agenda and Command atomic save, checkout handoff and responsive QA: PASS');
+
