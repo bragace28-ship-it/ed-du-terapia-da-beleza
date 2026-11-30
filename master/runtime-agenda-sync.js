@@ -58,8 +58,12 @@
       status: row.status || 'Confirmado'
     };
   }
+  function hydrateBlock(row) {
+    return { ...row, date: row.date || localDate(row.starts_at), start: row.start || localTime(row.starts_at), end: row.end || localTime(row.ends_at) || '23:59' };
+  }
   function refreshLocalAppointments() {
     window.data.appointments = rows('appointments').map(hydrateAppointment);
+    window.data.blocks = rows('blocks').map(hydrateBlock);
     try { if (typeof window.syncAgendaCalendarM === 'function') window.syncAgendaCalendarM(); } catch (_) {}
   }
   function resolveByName(list, name) {
@@ -203,7 +207,7 @@
     const startDate = new Date(date+'T'+start+':00');
     const endDate = new Date(date+'T'+end+':00');
     if (!Number.isFinite(startDate.getTime()) || !Number.isFinite(endDate.getTime()) || endDate <= startDate) return toast('Data ou horário inválido.');
-    if (rows('blocks').some(b => b.date === date && start < b.end && end > b.start)) return toast('Este horário está bloqueado na Agenda.');
+    if (rows('blocks').map(hydrateBlock).some(b => (!b.professional_id || b.professional_id === professionalId) && b.date === date && start < b.end && end > b.start)) return toast('Este horário está bloqueado na Agenda.');
     if (rows('appointments').map(hydrateAppointment).some(a => a.date === date && a.professional_id === professionalId && !['cancelled','canceled','cancelado'].includes(String(a.status).toLowerCase()) && start < a.end && end > a.start)) return toast('Já existe atendimento nesse intervalo.');
     saving = true;
     const button = $('edduSaveAppointment');
@@ -301,7 +305,7 @@
     ).join('');
   }
   window.addEventListener('eddu-neon-data-loaded', event => {
-    if (event.detail?.entity === 'appointments' || event.detail?.entity === 'appointment_services' || event.detail?.entity === 'clients' || event.detail?.entity === 'professionals' || event.detail?.entity === 'services') refreshLocalAppointments();
+    if (event.detail?.entity === 'appointments' || event.detail?.entity === 'appointment_services' || event.detail?.entity === 'clients' || event.detail?.entity === 'professionals' || event.detail?.entity === 'services' || event.detail?.entity === 'agenda_blocks') refreshLocalAppointments();
   });
   window.addEventListener('eddu-neon-sync-complete', refreshLocalAppointments);
   const priorAppointmentsView = window.views?.appointments;
