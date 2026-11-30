@@ -202,15 +202,31 @@ async function handler({ request, env, params }) {
     }
     if (method === 'PATCH') {
       if (!body.id) return json({ ok:false, error:'ID_REQUIRED' }, 400);
-      if(table === 'appointments'){ const conflict = await agendaConflict(sql,body,body.id); if(conflict) return json({ok:false,error:conflict},409); }
-      if(table === 'agenda_blocks' && body.starts_at && body.ends_at && new Date(body.ends_at)<=new Date(body.starts_at)) return json({ok:false,error:'INVALID_BLOCK_PERIOD'},400);
-      const row = cleanPayload(table, body);
+      const existingRows = await sql.query(`SELECT * FROM public.${table} WHERE id = $1 LIMIT 1`,[body.id]);
+      if (!existingRows.length) return json({ok:false,error:'NOT_FOUND'},404);
+      const merged = {...existingRows[0],...body};
+      if(table === 'appointments'){ const conflict = await agendaConflict(sql,merged,body.id); if(conflict) return json({ok:false,error:conflict},409); }
+      if(table === 'agenda_blocks' && new Date(merged.ends_at)<=new Date(merged.starts_at)) return json({ok:false,error:'INVALID_BLOCK_PERIOD'},400);
+      const row = cleanPayload(table, merged);
       const keys = Object.keys(row);
       if (!keys.length) return json({ ok:false, error:'EMPTY_PAYLOAD' }, 400);
       const hasUpdatedAt = await sql`SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name=${table} AND column_name='updated_at' LIMIT 1`;
-      const assignments = keys.map((key, index) => key + ' = $' + (index + 1));
+      const assignments = keys.map((key, index) => key + ' = 
+    const id = body?.id || new URL(request.url).searchParams.get('id');
+    if (!id) return json({ ok:false, error:'ID_REQUIRED' }, 400);
+    const rows = await sql.query(`DELETE FROM public.${table} WHERE id = $1 RETURNING id`, [id]);
+    return rows.length ? json({ ok:true, entity:table, id:rows[0].id }) : json({ ok:false, error:'NOT_FOUND' }, 404);
+  } catch (error) {
+    if (error?.name === 'AbortError') return json({ ok:false, error:'AUTH_TIMEOUT' }, 504);
+    const message = String(error?.message || '');
+    if (message.endsWith('_required') || ['EMPTY_PAYLOAD','INVALID_TRANSACTION_DIRECTION','INVALID_APPOINTMENT_PERIOD','INVALID_APPOINTMENT_STATUS','INVALID_AMOUNT','INVALID_DURATION','CLIENT_AND_PROFESSIONAL_REQUIRED','INVALID_BLOCK_PERIOD'].includes(message)) return json({ ok:false, error:message }, 400);
+    console.error('EDDU_DATA_API_ERROR', { entity:table, method, error:message });
+    return json({ ok:false, error:'DATABASE_OPERATION_FAILED' }, 500);
+  }
+}
+export const onRequest = handler; + (index + 1));
       if (hasUpdatedAt.length) assignments.push('updated_at = now()');
-      const rows = await sql.query(`UPDATE public.${table} SET ${assignments.join(', ')} WHERE id = $${keys.length + 1} RETURNING *`, [...keys.map(key => row[key]), body.id]);
+      const rows = await sql.query(`UPDATE public.${table} SET ${assignments.join(', ')} WHERE id = ${keys.length + 1} RETURNING *`, [...keys.map(key => row[key]), body.id]);
       return rows.length ? json({ ok:true, entity:table, data:rows[0] }) : json({ ok:false, error:'NOT_FOUND' }, 404);
     }
     const id = body?.id || new URL(request.url).searchParams.get('id');
