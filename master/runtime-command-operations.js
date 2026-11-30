@@ -63,7 +63,7 @@
       '<div class="card"><b>Cupom de desconto</b><div class="row"><div style="flex:1"><input id="edduCommandCoupon" value="'+esc(d.couponCode||'')+'" placeholder="Digite o código do cupom"></div><button type="button" class="btn" data-eddu-command-action="coupon">Aplicar</button></div>'+
       (d.coupon?'<p>Aplicado: <b>'+esc(d.coupon.code)+'</b> · − '+money(sum.discount)+' <button type="button" class="btn" data-eddu-command-action="remove-coupon">Remover cupom</button></p>':'<p class="sub">O desconto será validado com os cupons ativos cadastrados no Neon.</p>')+'</div>'+
       '<div class="card"><div class="row"><span>Subtotal</span><b>'+money(sum.subtotal)+'</b></div><div class="row"><span>Desconto</span><b>− '+money(sum.discount)+'</b></div><div class="row"><b>Total da comanda</b><b>'+money(sum.total)+'</b></div></div>'+
-      '<div class="grid2"><button type="button" class="btn primary" data-eddu-command-action="save">Salvar comanda</button><button type="button" class="btn" data-eddu-command-action="back">Cancelar</button></div>';
+      '<div class="grid2"><button type="button" class="btn primary" data-eddu-command-action="save-and-pay">Salvar e enviar para pagamento</button><button type="button" class="btn" data-eddu-command-action="save">Salvar comanda</button><button type="button" class="btn" data-eddu-command-action="back">Cancelar</button></div>';
   }
   window.views=window.views||{};
   window.views.command=function(){return window.__EDDU_COMMAND_MODE==='form'?renderForm():renderList();};
@@ -168,6 +168,15 @@
       }else if(action==='remove-item'){const d=window.__EDDU_COMMAND_DRAFT;d.items.splice(Number(b.dataset.itemIndex),1);refresh();}
       else if(action==='coupon')await applyCoupon();
       else if(action==='remove-coupon'){const d=window.__EDDU_COMMAND_DRAFT;d.coupon=null;d.couponCode='';d.existingDiscount=0;refresh();}
+      else if(action==='save-and-pay'){
+        await saveDraft();
+        const savedId=window.state?.activeCommandId||window.__EDDU_LAST_COMMAND_SAVE?.commandId;
+        if(!savedId)throw new Error('A comanda foi salva, mas o Neon não confirmou o identificador para pagamento.');
+        await window.EDDU_NEON_SYNC?.();
+        const saved=activeCommands().find(c=>c.id===savedId);
+        if(!saved?.id)throw new Error('A comanda não foi localizada após a sincronização com o Neon.');
+        await sendPayment(savedId);
+      }
       else if(action==='save')await saveDraft();
       else if(action==='delete'){if(!confirm('Excluir definitivamente esta comanda aberta e seus itens?'))return;await removeCommand(id);}
       else if(action==='cancel'){if(!confirm('Cancelar esta comanda?'))return;await cancelCommand(id);}
