@@ -102,7 +102,7 @@
       '<label>Serviços do atendimento</label><p class="sub">Selecione quantos procedimentos forem necessários. Os valores aparecem somente nesta tela profissional.</p>'+serviceField+
       '<div id="edduAppointmentError" role="alert" style="display:none;color:#b42318;font-weight:600;margin:10px 0"></div>'+      '<div class="row"><div><label>Data</label><input id="aptDate" type="date" value="'+escapeHtml(date)+'" required></div><div><label>Início</label><input id="aptStart" type="time" value="10:00" required></div></div>'+
       '<div class="row"><div><label>Término</label><input id="aptEnd" type="time" value="11:00" required></div><div><label>Status</label><select id="aptStatus"><option value="Confirmado">Confirmado</option><option value="Pendente">Pendente</option></select></div></div>'+
-      '<div class="action-row"><button id="edduSaveAppointment" type="button" class="btn primary full">Salvar agendamento</button><button id="edduCancelAppointment" type="button" class="btn full">Cancelar</button></div></div>';
+      '<div class="action-row"><button id="edduSaveAppointment" type="button" class="btn primary full" onclick="window.saveAgendaAddM && window.saveAgendaAddM()">Salvar agendamento</button><button id="edduCancelAppointment" type="button" class="btn full">Cancelar</button></div></div>';
     window.openSheet('agendaAdd');
     setTimeout(renderPickedServices,40);
   }
@@ -208,7 +208,7 @@
     const serviceName = selectedServices.map(x => x.name).join(' + ');
     const formError = $('edduAppointmentError');
     const showFormError = message => { if(formError){formError.textContent=message;formError.style.display='block';} toast(message); };
-    if (!date || !start || !end || !clientId || !professionalId || !clientName || !professionalName || !selectedServices.length) return showFormError('Preencha cliente, profissional, serviço, data e horário antes de salvar.');
+    if (!date || !start || !end || !clientId || !professionalId || !clientName || !professionalName || !selectedServices.length) { const missing=[];if(!clientId||!clientName)missing.push('cliente');if(!professionalId||!professionalName)missing.push('profissional');if(!selectedServices.length)missing.push('serviço');if(!date)missing.push('data');if(!start||!end)missing.push('horário');return showFormError('Faltam: '+missing.join(', ')+'.'); }
     // Client email is optional for an in-salon booking. When present, the client portal can match it to the signed-in account; it must never block the salon from saving an appointment.
     if (end <= start) return showFormError('O término deve ser posterior ao início.');
     if(formError){formError.textContent='';formError.style.display='none';}
