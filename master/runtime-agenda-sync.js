@@ -8,12 +8,19 @@
   const api = () => window.EDDU_NEON_API;
   async function requireSession() {
     if (window.__EDDU_NEON_READY !== true) throw new Error(window.__EDDU_NEON_LAST_ERROR || 'O serviço Neon ainda está inicializando.');
+    if (!api()) throw new Error('A conexão de dados do Neon não foi inicializada.');
+    // Homologation is intentionally public while using fictitious test data.
+    // Production keeps the session refresh and auth-required gate.
+    if (window.EDDU_PUBLIC_DEV_MODE === true) {
+      window.__EDDU_NEON_SESSION = false;
+      window.__EDDU_NEON_SESSION_DATA = null;
+      return null;
+    }
     if (typeof window.EDDU_NEON_REFRESH_SESSION !== 'function') throw new Error('O serviço de sessão do Neon não foi inicializado.');
     const session = await window.EDDU_NEON_REFRESH_SESSION();
     window.__EDDU_NEON_SESSION = !!session;
     window.__EDDU_NEON_SESSION_DATA = session || null;
     if (!session) { window.__EDDU_NEON_AUTH_REQUIRED?.(); throw new Error('AUTH_REQUIRED'); }
-    if (!api()) throw new Error('A conexão de dados do Neon não foi inicializada.');
     return session;
   }
   const rows = key => Array.isArray(window.data?.[key]) ? window.data[key] : [];
