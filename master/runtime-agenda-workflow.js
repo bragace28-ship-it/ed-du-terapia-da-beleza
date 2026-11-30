@@ -18,20 +18,35 @@
   const service=candidates.find(a=>{const link=rows('appointmentServices').find(x=>x.appointment_id===a.id),name=rows('services').find(x=>x.id===link?.service_id)?.name;return name&&text.toLocaleLowerCase('pt-BR').includes(name.toLocaleLowerCase('pt-BR'))&&(!time||localTime(a.starts_at)===time);});
   return service||null;
  }
+ function installCardStyles(){
+  if(document.getElementById('eddu-agenda-mobile-card-fix'))return;
+  const style=document.createElement('style');style.id='eddu-agenda-mobile-card-fix';
+  style.textContent=`
+   #view .eddu-agenda-lifecycle{display:flex!important;flex-wrap:wrap!important;gap:8px!important;width:100%!important;max-width:100%!important;min-width:0!important;margin-top:12px!important;box-sizing:border-box!important}
+   #view .eddu-agenda-lifecycle button{flex:1 1 150px!important;min-width:0!important;max-width:100%!important;width:auto!important;min-height:48px!important;padding:10px 12px!important;white-space:normal!important;overflow-wrap:anywhere!important;word-break:normal!important;line-height:1.25!important;writing-mode:horizontal-tb!important;transform:none!important}
+   #view .eddu-agenda-lifecycle .eddu-agenda-incomplete{flex:1 0 100%!important;width:100%!important;margin:4px 0 0!important;grid-column:auto!important}
+   @media(max-width:600px){
+    #view .eddu-agenda-lifecycle{display:grid!important;grid-template-columns:minmax(0,1fr)!important}
+    #view .eddu-agenda-lifecycle button{width:100%!important;min-width:0!important}
+    #view .card,#view .option,#view article{min-width:0!important;max-width:100%!important;box-sizing:border-box!important}
+   }`;
+  document.head.appendChild(style);
+ }
  function enhanceCards(){
   const root=$('view');if(!root)return;
+  installCardStyles();
   const used=new Set();
   root.querySelectorAll('button,a,[role="button"]').forEach(button=>{
    if(!/editar agendamento/i.test(button.textContent||''))return;
    const card=button.closest('.option,.card,article,[class*="appointment"],[class*="booking"]')||button.parentElement;if(!card||card.querySelector('.eddu-agenda-lifecycle'))return;
    const apt=findCardAppointment(card,used);if(!apt)return;used.add(apt.id);
    const status=String(apt.status||'confirmed').toLowerCase(),terminal=['cancelled','completed','no_show'].includes(status);
-   const box=document.createElement('div');box.className='eddu-agenda-lifecycle';box.style.cssText='display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px';
+   const box=document.createElement('div');box.className='eddu-agenda-lifecycle';
    const btn=(action,label,primary=false)=>{const b=document.createElement('button');b.type='button';b.className='btn'+(primary?' primary':'');b.textContent=label;b.dataset.edduAgendaAction=action;b.dataset.appointmentId=apt.id;return b;};
    if(!terminal&&status!=='in_progress')box.appendChild(btn('start','▶ Iniciar atendimento',true));
    if(!terminal)box.appendChild(btn('cancel','Cancelar atendimento'));
    if(!terminal)box.appendChild(btn('reschedule','Reagendar atendimento'));
-   if(!apt.client_id||!apt.professional_id){const note=document.createElement('p');note.className='sub';note.style.gridColumn='1/-1';note.textContent='Cadastro incompleto: confira cliente e profissional antes de iniciar.';box.appendChild(note);}
+   if(!apt.client_id||!apt.professional_id){const note=document.createElement('p');note.className='sub eddu-agenda-incomplete';note.setAttribute('role','status');note.textContent='Cadastro incompleto: confira cliente e profissional antes de iniciar.';box.appendChild(note);}
    card.appendChild(box);
   });
  }
@@ -97,7 +112,7 @@
   const apt=getAppointment(id);if(!apt)throw new Error('Agendamento não encontrado.');
   if(!confirm('Cancelar este atendimento? O cliente também verá o status atualizado.'))return;
   const saved=await api().update('appointments',id,{status:'cancelled'});if(!saved?.id)throw new Error('O Neon não confirmou o cancelamento.');
-  toast('Atendimento cancelado e sincronizado com o aplicativo do cliente.');await refresh();
+  toast('Atendimento cancelado e sincronizado com o Neon.');await refresh();
  }
  document.addEventListener('click',async event=>{
   const action=event.target?.closest?.('[data-eddu-agenda-action],[data-eddu-agenda-save-reschedule],[data-eddu-agenda-close]');if(!action)return;
