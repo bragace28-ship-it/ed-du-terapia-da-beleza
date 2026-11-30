@@ -96,9 +96,9 @@
    await window.edduCreateCommandFromAppointment(apt,items);
    if(!window.__EDDU_COMMAND_DRAFT||window.__EDDU_COMMAND_DRAFT.appointmentId!==id)throw new Error('Não foi possível preparar a comanda deste agendamento.');
    await window.edduSaveCommandDraft();
-   const created=rows('commands').find(c=>c.appointment_id===id&&!['cancelled','closed','paid','refunded'].includes(String(c.status||'').toLowerCase()));
-   if(!created?.id)throw new Error('O Neon não confirmou a criação da comanda vinculada.');
    try{await window.EDDU_NEON_SYNC?.();}catch(e){console.error('[EDDU] start appointment sync failed',e);}
+   const created=rows('commands').find(c=>c.appointment_id===id&&!['cancelled','closed','paid','refunded'].includes(String(c.status||'').toLowerCase()));
+   if(!created?.id)throw new Error('A comanda não foi localizada após a sincronização confirmada com o Neon.');
    if(typeof window.edduOpenCommandForEdit==='function')window.edduOpenCommandForEdit(created.id);
    else{window.__EDDU_COMMAND_MODE='list';window.__EDDU_COMMAND_DRAFT=null;window.state=window.state||{};window.state.activeCommandId=created.id;if(typeof window.render==='function')window.render('command');else window.openSheet?.('command');}
    toast('Atendimento iniciado. Comanda e serviços gravados no Neon e abertos para edição.');
