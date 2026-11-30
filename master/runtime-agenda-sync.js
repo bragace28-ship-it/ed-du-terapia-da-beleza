@@ -308,6 +308,37 @@
     event.preventDefault(); event.stopImmediatePropagation();
     window.openAgendaAddM(window.selectedDayM);
   }, true);
+
+  // Responsive Agenda add form styling. Visual-only; keeps native dropdowns and save logic.
+  if (!document.getElementById('eddu-agenda-form-polish-v46')) {
+    const polish=document.createElement('style');polish.id='eddu-agenda-form-polish-v46';
+    polish.textContent=`
+      #shade #aptClientId,#shade #aptProfessionalId,#shade #aptServicePicker,#shade #aptDate,#shade #aptStart,#shade #aptEnd,#shade #aptStatus{display:block!important;box-sizing:border-box!important;width:100%!important;max-width:100%!important;min-width:0!important;min-height:44px!important;padding:10px 12px!important;border-radius:10px!important}
+      #shade label{display:block!important;margin:12px 0 6px!important;font-weight:600!important}
+      #shade #aptSelectedServices,#shade #aptServicesSummary{width:100%!important;min-width:0!important;box-sizing:border-box!important}
+      #shade .row:has(#aptDate),#shade .row:has(#aptEnd){display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:12px!important;align-items:start!important}
+      #shade .row:has(#aptDate)>div,#shade .row:has(#aptEnd)>div{min-width:0!important}
+      #shade .action-row:has(#edduSaveAppointment){display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:10px!important;width:100%!important}
+      #shade #edduSaveAppointment,#shade #edduCancelAppointment{box-sizing:border-box!important;width:100%!important;min-width:0!important;min-height:48px!important;white-space:normal!important;overflow-wrap:anywhere!important}
+      @media(max-width:480px){#shade .row:has(#aptDate),#shade .row:has(#aptEnd){grid-template-columns:minmax(0,1fr)!important;gap:8px!important}#shade .action-row:has(#edduSaveAppointment){grid-template-columns:minmax(0,1fr)!important}}
+    `;document.head.appendChild(polish);
+  }
+
+  // Responsive Agenda add form styling. Visual-only; keeps native dropdowns and save logic.
+  if (!document.getElementById('eddu-agenda-form-polish-v46')) {
+    const polish=document.createElement('style');polish.id='eddu-agenda-form-polish-v46';
+    polish.textContent=`
+      #shade #aptClientId,#shade #aptProfessionalId,#shade #aptServicePicker,#shade #aptDate,#shade #aptStart,#shade #aptEnd,#shade #aptStatus{display:block!important;box-sizing:border-box!important;width:100%!important;max-width:100%!important;min-width:0!important;min-height:44px!important;padding:10px 12px!important;border-radius:10px!important}
+      #shade label{display:block!important;margin:12px 0 6px!important;font-weight:600!important}
+      #shade #aptSelectedServices,#shade #aptServicesSummary{width:100%!important;min-width:0!important;box-sizing:border-box!important}
+      #shade .row:has(#aptDate),#shade .row:has(#aptEnd){display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:12px!important;align-items:start!important}
+      #shade .row:has(#aptDate)>div,#shade .row:has(#aptEnd)>div{min-width:0!important}
+      #shade .action-row:has(#edduSaveAppointment){display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:10px!important;width:100%!important}
+      #shade #edduSaveAppointment,#shade #edduCancelAppointment{box-sizing:border-box!important;width:100%!important;min-width:0!important;min-height:48px!important;white-space:normal!important;overflow-wrap:anywhere!important}
+      @media(max-width:480px){#shade .row:has(#aptDate),#shade .row:has(#aptEnd){grid-template-columns:minmax(0,1fr)!important;gap:8px!important}#shade .action-row:has(#edduSaveAppointment){grid-template-columns:minmax(0,1fr)!important}}
+    `;document.head.appendChild(polish);
+  }
+
   refreshLocalAppointments();
   window.EDDU_AGENDA_RUNTIME_READY = true;
 })();
