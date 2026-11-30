@@ -11,6 +11,7 @@ const commandRuntimeSource = await readFile('master/runtime-command-operations.j
 const authRuntimeSource = await readFile('master/neon-auth-client.js','utf8');
 const neonBridgeSource = await readFile('master/neon-live-bridge.js','utf8');
 const dataApiSource = await readFile('functions/api/data/[entity].js','utf8');
+const appointmentApiSource = await readFile('functions/api/appointments.js','utf8');
 const wranglerSource = await readFile('wrangler.toml','utf8');
 const paymentApiSource = await readFile('functions/api/payments.js','utf8');
 const commandCheckoutSource = await readFile('master/runtime-real-checkout.js','utf8');
@@ -140,3 +141,9 @@ if (!agendaSyncSource.includes('#shade #aptServicesList>label:has(.apt-service-c
   throw new Error('Agenda mobile service rows must render checkbox and description in separate responsive columns.');
 console.log('Agenda and Command atomic save, checkout handoff and responsive QA: PASS');
 
+
+if (!appointmentApiSource.includes('INSERT INTO public.appointments') || !appointmentApiSource.includes('INSERT INTO public.appointment_services') || !appointmentApiSource.includes('NOT EXISTS(SELECT 1 FROM conflicts)'))
+  throw new Error('Agenda appointment and service links must persist atomically and check schedule conflicts.');
+if (!agendaSyncSource.includes("fetch('/api/appointments'") || !agendaSyncSource.includes("timeOptions("))
+  throw new Error('Agenda frontend must use atomic save API and dropdown time selectors.');
+console.log('Atomic Agenda save and dropdown selectors QA: PASS');
