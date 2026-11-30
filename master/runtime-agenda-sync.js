@@ -3,6 +3,42 @@
 (function () {
   'use strict';
   const $ = id => document.getElementById(id);
+  // Targeted structural repair: find Agenda action buttons by their rendered text and reset the narrow vertical ancestors.
+  function repairRenderedAgendaActions() {
+    const isAgendaAction = el => /^(iniciar atendimento|cancelar atendimento|reagendar|editar agendamento)$/i.test((el.innerText||el.textContent||'').replace(/\\s+/g,' ').trim());
+    document.querySelectorAll('button,[role="button"]').forEach(btn=>{
+      if(!isAgendaAction(btn)) return;
+      btn.style.setProperty('writing-mode','horizontal-tb','important');
+      btn.style.setProperty('text-orientation','mixed','important');
+      btn.style.setProperty('word-break','normal','important');
+      btn.style.setProperty('overflow-wrap','normal','important');
+      btn.style.setProperty('white-space','normal','important');
+      btn.style.setProperty('width','auto','important');
+      btn.style.setProperty('min-width','120px','important');
+      btn.style.setProperty('max-width','100%','important');
+      btn.style.setProperty('height','auto','important');
+      btn.style.setProperty('min-height','44px','important');
+      btn.style.setProperty('flex','1 1 150px','important');
+      btn.style.setProperty('transform','none','important');
+      btn.style.setProperty('rotate','none','important');
+      let p=btn.parentElement;
+      for(let depth=0;p&&depth<4;depth++,p=p.parentElement){
+        p.style.setProperty('writing-mode','horizontal-tb','important');
+        p.style.setProperty('min-width','0','important');
+        p.style.setProperty('max-width','100%','important');
+        p.style.setProperty('flex-wrap','wrap','important');
+        p.style.setProperty('align-items','center','important');
+        p.style.setProperty('gap','8px','important');
+        if(depth>=1){p.style.setProperty('display','flex','important');p.style.setProperty('flex-direction','row','important');}
+      }
+    });
+  }
+  repairRenderedAgendaActions();
+  if(!window.__EDDU_AGENDA_LAYOUT_OBSERVER){
+    window.__EDDU_AGENDA_LAYOUT_OBSERVER=new MutationObserver(()=>repairRenderedAgendaActions());
+    window.__EDDU_AGENDA_LAYOUT_OBSERVER.observe(document.body,{childList:true,subtree:true});
+  }
+
   // Mobile Agenda card layout repair (visual-only; save flow untouched).
   function installAgendaCardLayoutFix() {
     if (document.getElementById('eddu-agenda-card-layout-fix')) return;
