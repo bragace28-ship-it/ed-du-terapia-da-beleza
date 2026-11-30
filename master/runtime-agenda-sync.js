@@ -463,7 +463,7 @@
       }
       @media(max-width:480px){
         #shade .row:has(#aptDate),#shade .row:has(#aptEnd){grid-template-columns:minmax(0,1fr)!important;gap:8px!important;}
-        #shade .action-row:has(#edduSaveAppointment){grid-template-columns:minmin(0,1fr)!important;}
+        #shade .action-row:has(#edduSaveAppointment){grid-template-columns:minmax(0,1fr)!important;}
       }
     `;
     document.head.appendChild(polish);
