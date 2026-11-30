@@ -9,10 +9,15 @@ async function validateSession(request,env){
  const cookie=request.headers.get('Cookie')||'',authorization=request.headers.get('Authorization')||'';
  if(!cookie&&!/^Bearer\s+\S+/i.test(authorization))return null;
  const headers=new Headers({Accept:'application/json'});if(cookie)headers.set('Cookie',cookie);if(authorization)headers.set('Authorization',authorization);
- const r=await fetch(String(env.NEON_AUTH_URL||DEFAULT_AUTH_URL).replace(/\/+$/,'')+'/get-session',{headers,signal:AbortSignal.timeout(8000),redirect:'error'});
- if(!r.ok)return null;const p=await r.json();if(!p?.user?.id||!p?.session)return null;
- if(p.session.expiresAt&&new Date(p.session.expiresAt).getTime()<=Date.now())return null;
- return {id:String(p.user.id),email:String(p.user.email||'').trim().toLowerCase()};
+ try {
+  const r=await fetch(String(env.NEON_AUTH_URL||DEFAULT_AUTH_URL).replace(/\/+$/,'')+'/get-session',{headers,signal:AbortSignal.timeout(8000),redirect:'error'});
+  if(!r.ok)return null;const p=await r.json();if(!p?.user?.id||!p?.session)return null;
+  if(p.session.expiresAt&&new Date(p.session.expiresAt).getTime()<=Date.now())return null;
+  return {id:String(p.user.id),email:String(p.user.email||'').trim().toLowerCase()};
+ } catch(error) {
+  console.error('EDDU_PAYMENT_AUTH_VALIDATION_FAILED',String(error?.message||error));
+  return null;
+ }
 }
 async function applicationUser(sql,auth){
  const rows=await sql`SELECT id,auth_user_id,name,email,role,status,permissions FROM public.app_users WHERE auth_user_id=${auth.id} OR lower(email)=${auth.email} ORDER BY CASE WHEN auth_user_id=${auth.id} THEN 0 ELSE 1 END LIMIT 2`;

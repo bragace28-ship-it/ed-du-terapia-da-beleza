@@ -308,6 +308,27 @@
     event.preventDefault(); event.stopImmediatePropagation();
     window.openAgendaAddM(window.selectedDayM);
   }, true);
+
+  // Mobile layout repair: native dropdowns and appointment persistence remain untouched.
+  if (!document.getElementById('eddu-agenda-form-polish-v46')) {
+    const polish=document.createElement('style');polish.id='eddu-agenda-form-polish-v46';
+    polish.textContent=`
+      #shade #aptClientId,#shade #aptProfessionalId,#shade #aptDate,#shade #aptStart,#shade #aptEnd,#shade #aptStatus{display:block!important;box-sizing:border-box!important;width:100%!important;max-width:100%!important;min-width:0!important;min-height:48px!important;padding:12px!important}
+      #shade #aptServicesList{display:flex!important;flex-direction:column!important;gap:12px!important;width:100%!important;min-width:0!important}
+      #shade #aptServicesList>label.apt-service-checkbox-row,#shade #aptServicesList>label:has(.apt-service-checkbox){display:grid!important;grid-template-columns:44px minmax(0,1fr)!important;align-items:center!important;gap:12px!important;width:100%!important;min-width:0!important;max-width:100%!important;box-sizing:border-box!important;margin:0!important;padding:14px!important;overflow:visible!important}
+      #shade #aptServicesList>label:has(.apt-service-checkbox)>input.apt-service-checkbox{width:24px!important;height:24px!important;min-width:24px!important;margin:0 auto!important;flex:0 0 24px!important}
+      #shade #aptServicesList>label:has(.apt-service-checkbox)>span{display:block!important;min-width:0!important;width:100%!important;flex:initial!important;overflow-wrap:anywhere!important;word-break:normal!important}
+      #shade #aptServicesList>label:has(.apt-service-checkbox) b{display:block!important;font-size:16px!important;line-height:1.35!important;overflow-wrap:anywhere!important}
+      #shade #aptServicesList>label:has(.apt-service-checkbox) small{display:block!important;font-size:14px!important;line-height:1.45!important;margin-top:4px!important;white-space:normal!important;overflow-wrap:anywhere!important}
+      #shade label{box-sizing:border-box!important;max-width:100%!important}
+      #shade #aptServicesSummary{width:100%!important;min-width:0!important;box-sizing:border-box!important}
+      #shade .row:has(#aptDate),#shade .row:has(#aptEnd){display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:12px!important;align-items:start!important}
+      #shade .row:has(#aptDate)>div,#shade .row:has(#aptEnd)>div{min-width:0!important}
+      #shade .action-row:has(#edduSaveAppointment){display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:10px!important;width:100%!important}
+      #shade #edduSaveAppointment,#shade #edduCancelAppointment{box-sizing:border-box!important;width:100%!important;min-width:0!important;min-height:48px!important;white-space:normal!important;overflow-wrap:anywhere!important}
+      @media(max-width:480px){#shade .row:has(#aptDate),#shade .row:has(#aptEnd),#shade .action-row:has(#edduSaveAppointment){grid-template-columns:minmax(0,1fr)!important}}
+    `;document.head.appendChild(polish);
+  }
   refreshLocalAppointments();
   window.EDDU_AGENDA_RUNTIME_READY = true;
 })();

@@ -15,10 +15,12 @@ function open(route){return typeof window.openSheet==='function'?window.openShee
 function persist(p){try{localStorage.setItem('eddu_gateway_checkout_pending',JSON.stringify(p))}catch(_){}}
 function providerLabel(g){return g}
 async function sessionHeaders(){
- try{const result=await window.EDDU_NEON_GET_SESSION?.();const session=result?.data?.session||result?.session||result;
-  const token=session?.token||session?.accessToken||session?.access_token;
-  return token?{'Authorization':'Bearer '+token}:{};
- }catch(_){return {}}
+ const refreshed=await window.EDDU_NEON_REFRESH_SESSION?.();
+ const result=refreshed||await window.EDDU_NEON_GET_SESSION?.();
+ const session=result?.data?.session||result?.session||result;
+ const token=session?.token||session?.accessToken||session?.access_token;
+ if(!token)throw new Error('Sessão autenticada do Neon indisponível. Entre novamente.');
+ return {'Authorization':'Bearer '+token};
 }
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 function byIdOrName(list,id,name){return (Array.isArray(list)?list:[]).find(x=>(id&&x.id===id)||(!id&&name&&String(x.name||'').trim().toLowerCase()===String(name).trim().toLowerCase()))||null}
@@ -41,7 +43,7 @@ async function persistCommandBeforeCheckout(command){
  c.subtotal=Number(c.subtotal??c.grossAmount??amount);
  c.total=amount;
  c.discount=Number(c.discount||0);
- if(!['paid','closed','cancelled','refunded'].includes(String(c.status||'').toLowerCase()))c.status='awaiting_payment';
+ if(['paid','closed','cancelled','refunded'].includes(String(c.status||'').toLowerCase()))throw new Error('Esta comanda já foi encerrada e não pode ser cobrada novamente.');
  const sourceItems=Array.isArray(c.items)?c.items:(Array.isArray(c.services)?c.services:[]);
  if(!sourceItems.length)throw new Error('A comanda não possui serviços ou produtos vinculados. Adicione ao menos um item antes de enviar para pagamento.');
  c.items=sourceItems.map(item=>{
@@ -58,32 +60,17 @@ async function persistCommandBeforeCheckout(command){
  if(!window.EDDU_NEON_API)throw new Error('A API de gravação do Neon não foi carregada. Recarregue o aplicativo.');
  if(window.__EDDU_NEON_READY!==true||window.__EDDU_NEON_SESSION!==true||window.__EDDU_NEON_CONNECTED!==true)throw new Error('Aguarde a autenticação e a sincronização das comandas no Neon.');
  const api=window.EDDU_NEON_API;
- const commandPayload={client_id:c.client_id,professional_id:c.professional_id||null,status:'open',subtotal:c.subtotal,total:c.total,discount:c.discount};
+ const commandPayload={client_id:c.client_id,professional_id:c.professional_id||null,appointment_id:c.appointment_id||c.appointmentId||null,subtotal:c.subtotal,total:c.total,discount:c.discount,items:itemsToSave.map(item=>({item_type:item.item_type,service_id:item.service_id||null,product_id:item.product_id||null,description:item.description,quantity:item.quantity,unit_price:item.unit_price,total:item.total,unit_cost:Number(item.unit_cost||0),commission_percent:Number(item.commission_percent||0)}))};
+ if(!UUID.test(String(c.professional_id||'')))throw new Error('Selecione um profissional cadastrado no Neon antes de salvar a comanda.');
  const originalCommandId=c.id;
- let savedCommand;
- if(UUID.test(String(c.id||''))){
-  try{savedCommand=await api.update('commands',c.id,commandPayload)}
-  catch(error){if(!/NOT_FOUND/.test(String(error?.message||error)))throw error;savedCommand=await api.insert('commands',commandPayload)}
- }else savedCommand=await api.insert('commands',commandPayload);
- if(!savedCommand?.id||!UUID.test(savedCommand.id))throw new Error('O Neon não confirmou a gravação da comanda.');
- Object.assign(c,savedCommand);
- const priorItems=Array.isArray(data.commandItems)?data.commandItems.filter(x=>x.command_id===c.id||x.command_id===originalCommandId):[];
- const savedItems=[];
- for(let index=0;index<itemsToSave.length;index++){
-  const item=itemsToSave[index], prior=priorItems.find(x=>x.id===item.id)||priorItems[index]||null;
-  const itemPayload={command_id:c.id,item_type:item.item_type,service_id:item.service_id||null,product_id:item.product_id||null,description:item.description,quantity:item.quantity,unit_price:item.unit_price,total:item.total,professional_id:item.professional_id||c.professional_id||null,unit_cost:Number(item.unit_cost||0),commission_percent:Number(item.commission_percent||0)};
-  const itemId=item.id||prior?.id;
-  let savedItem;
-  if(UUID.test(String(itemId||''))){
-   try{savedItem=await api.update('command_items',itemId,itemPayload)}
-   catch(error){if(!/NOT_FOUND/.test(String(error?.message||error)))throw error;savedItem=await api.insert('command_items',itemPayload)}
-  }else savedItem=await api.insert('command_items',itemPayload);
-  if(!savedItem?.id)throw new Error('O Neon não confirmou um dos itens da comanda.');
-  savedItems.push(savedItem);
- }
- const confirmed=await api.update('commands',c.id,{status:'awaiting_payment',subtotal:c.subtotal,total:c.total,discount:c.discount});
- if(!confirmed?.id)throw new Error('O Neon não confirmou a preparação da comanda para pagamento.');
- Object.assign(c,confirmed,{items:savedItems});
+ const headers=await sessionHeaders();
+ const response=await fetch('/api/commands',{method:UUID.test(String(c.id||''))?'PATCH':'POST',credentials:'include',cache:'no-store',headers:{Accept:'application/json','Content-Type':'application/json',...headers},body:JSON.stringify({...commandPayload,...(UUID.test(String(c.id||''))?{id:c.id}:{})})});
+ const result=await response.json().catch(()=>({}));
+ if(!response.ok||!result.ok)throw new Error(result.message||result.error||'Falha ao salvar a comanda no Neon ('+response.status+').');
+ const savedCommand=result.command,savedItems=result.items;
+ if(!savedCommand?.id||!Array.isArray(savedItems)||savedItems.length!==itemsToSave.length)throw new Error('O Neon não confirmou a comanda e todos os seus itens.');
+ Object.assign(c,savedCommand,{items:savedItems});
+ const confirmed=savedCommand;
  data.commands=[c,...(Array.isArray(data.commands)?data.commands.filter(x=>x.id!==c.id):[])];
  data.commandItems=[...(Array.isArray(data.commandItems)?data.commandItems.filter(x=>x.command_id!==c.id):[]),...savedItems];
  window.state=window.state||{};window.state.commands=data.commands;window.state.activeCommandId=c.id;
@@ -131,7 +118,10 @@ window.__edduSelectGateway=function(gateway,method,installments){
    persist(record);window.__edduPendingPayment=record;
    const localCommand=window.state?.commands?.find(x=>x.id===p.commandId);if(localCommand){localCommand.status='payment_pending';localCommand.payment_link=d.checkoutUrl||null;}
    if(window.data){window.data.payments=[d.payment,...(Array.isArray(window.data.payments)?window.data.payments.filter(x=>x.id!==d.payment?.id):[])];}
-   window.dispatchEvent(new CustomEvent('eddu-neon-data-changed',{detail:{operation:'update',entity:'commands',row:localCommand||null}}));
+   try{await window.EDDU_NEON_SYNC?.();}catch(syncError){console.error('[EDDU] checkout post-create sync failed',syncError);}
+   const confirmedCommand=window.state?.commands?.find(x=>x.id===p.commandId)||window.data?.commands?.find(x=>x.id===p.commandId);
+   if(!confirmedCommand||String(confirmedCommand.status||'').toLowerCase()!=='payment_pending')throw new Error('O gateway criou a cobrança, mas a comanda não confirmou o status de pagamento pendente no Neon.');
+   window.dispatchEvent(new CustomEvent('eddu-neon-data-changed',{detail:{operation:'update',entity:'commands',row:confirmedCommand}}));
    if(d.checkoutUrl){
     const info=document.getElementById('v52CheckoutInfo');if(info)info.textContent='Cobrança criada. O cliente já pode abrir o checkout pelo aplicativo ED & DU. Aguardando confirmação do pagamento.';
     toast('Cobrança criada e disponibilizada para o cliente no aplicativo.');
