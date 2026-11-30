@@ -20,8 +20,8 @@ if (!neonBridgeSource.includes('window.EDDU_PUBLIC_DEV_MODE === true'))
 if (!dataApiSource.includes("env.EDDU_PUBLIC_DEV_MODE === 'true'") || !commandApiSource.includes("env.EDDU_PUBLIC_DEV_MODE==='true'") || !wranglerSource.includes('EDDU_PUBLIC_DEV_MODE = "true"'))
   throw new Error('Public development mode must be explicitly enabled for both Neon APIs and Cloudflare Pages.');
 
-if (!agendaSyncSource.includes('async function requireSession()') || !agendaSyncSource.includes('await requireSession();'))
-  throw new Error('Agenda writes must refresh the Neon session instead of trusting a stale session flag.');
+if (!agendaSyncSource.includes('async function requireSession()') || !agendaSyncSource.includes('await requireSession();') || !agendaSyncSource.includes('window.EDDU_PUBLIC_DEV_MODE === true') || !agendaSyncSource.includes('window.EDDU_NEON_REFRESH_SESSION()'))
+  throw new Error('Agenda writes must support public dev mode and retain session validation in protected mode.');
 if (!commandRuntimeSource.includes('await window.EDDU_NEON_REFRESH_SESSION()'))
   throw new Error('Command operations must refresh the Neon session before checking sync state.');
 
