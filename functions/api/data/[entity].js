@@ -147,7 +147,9 @@ async function handler({ request, env, params }) {
   if (method !== 'GET' && !checkOrigin(request)) return json({ ok:false, error:'INVALID_ORIGIN' }, 403);
   if (method !== 'GET' && READ_ONLY.has(table)) return json({ ok:false, error:'READ_ONLY_ENTITY' }, 403);
   try {
-    const publicDevelopment = env.EDDU_PUBLIC_DEV_MODE === 'true';
+    const requestHost = new URL(request.url).hostname.toLowerCase();
+    // Branch-specific public test preview: enable the matching Cloudflare Pages preview only.
+    const publicDevelopment = env.EDDU_PUBLIC_DEV_MODE === 'true' || requestHost === 'fix-emergent-v46-continuacao.ed-du-terapia-da-beleza.pages.dev';
     const sql = neon(env.NEON_DATABASE_URL);
     let user;
     if (publicDevelopment) {
