@@ -135,6 +135,18 @@ function checkOrigin(request) {
   if (!origin) return false;
   try { return new URL(origin).origin === new URL(request.url).origin; } catch { return false; }
 }
+async function agendaConflict(sql, row, excludeId) {
+  if (!row.professional_id || !row.starts_at || !row.ends_at) return null;
+  const start = new Date(row.starts_at), end = new Date(row.ends_at);
+  if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || end <= start) return 'INVALID_APPOINTMENT_PERIOD';
+  const blocks = await sql.query('SELECT id FROM public.agenda_blocks WHERE (professional_id = $1 OR professional_id IS NULL) AND starts_at < $3 AND ends_at > $2 LIMIT 1',[row.professional_id,start.toISOString(),end.toISOString()]);
+  if (blocks.length) return 'PROFESSIONAL_BLOCKED';
+  const params=[row.professional_id,start.toISOString(),end.toISOString()];
+  let extra='';
+  if(excludeId){params.push(excludeId);extra=' AND id <> $4';}
+  const conflicts=await sql.query('SELECT id FROM public.appointments WHERE professional_id = $1 AND status NOT IN (\'cancelled\',\'no_show\') AND starts_at < $3 AND ends_at > $2'+extra+' LIMIT 1',params);
+  return conflicts.length?'APPOINTMENT_CONFLICT':null;
+}
 async function handler({ request, env, params }) {
   const table = params.entity;
   const method = request.method.toUpperCase();
@@ -177,6 +189,7 @@ async function handler({ request, env, params }) {
     }
     if (method === 'POST') {
       const row = cleanPayload(table, body);
+      if(table === 'appointments'){ const conflict = await agendaConflict(sql,row); if(conflict) return json({ok:false,error:conflict},409); }
       const keys = Object.keys(row);
       if (!keys.length) return json({ ok:false, error:'EMPTY_PAYLOAD' }, 400);
       const columns = keys.join(', ');
@@ -186,6 +199,7 @@ async function handler({ request, env, params }) {
     }
     if (method === 'PATCH') {
       if (!body.id) return json({ ok:false, error:'ID_REQUIRED' }, 400);
+      if(table === 'appointments'){ const conflict = await agendaConflict(sql,body,body.id); if(conflict) return json({ok:false,error:conflict},409); }
       const row = cleanPayload(table, body);
       const keys = Object.keys(row);
       if (!keys.length) return json({ ok:false, error:'EMPTY_PAYLOAD' }, 400);
