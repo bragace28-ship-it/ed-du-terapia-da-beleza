@@ -206,12 +206,16 @@ async function handler({ request, env, params }) {
       if (!existingRows.length) return json({ok:false,error:'NOT_FOUND'},404);
       const merged = {...existingRows[0],...body};
       if(table === 'appointments'){ const conflict = await agendaConflict(sql,merged,body.id); if(conflict) return json({ok:false,error:conflict},409); }
-      if(table === 'agenda_blocks' && new Date(merged.ends_at)<=new Date(merged.starts_at)) return json({ok:false,error:'INVALID_BLOCK_PERIOD'},400);
+      if(table === 'agenda_blocks' && (!merged.starts_at || !merged.ends_at || new Date(merged.ends_at)<=new Date(merged.starts_at))) return json({ok:false,error:'INVALID_BLOCK_PERIOD'},400);
       const row = cleanPayload(table, merged);
       const keys = Object.keys(row);
       if (!keys.length) return json({ ok:false, error:'EMPTY_PAYLOAD' }, 400);
       const hasUpdatedAt = await sql`SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name=${table} AND column_name='updated_at' LIMIT 1`;
-      const assignments = keys.map((key, index) => key + ' = 
+      const assignments = keys.map((key, index) => key + ' = $' + (index + 1));
+      if (hasUpdatedAt.length) assignments.push('updated_at = now()');
+      const rows = await sql.query(`UPDATE public.${table} SET ${assignments.join(', ')} WHERE id = $${keys.length + 1} RETURNING *`, [...keys.map(key => row[key]), body.id]);
+      return rows.length ? json({ ok:true, entity:table, data:rows[0] }) : json({ ok:false,error:'NOT_FOUND' },404);
+    }
     const id = body?.id || new URL(request.url).searchParams.get('id');
     if (!id) return json({ ok:false, error:'ID_REQUIRED' }, 400);
     const rows = await sql.query(`DELETE FROM public.${table} WHERE id = $1 RETURNING id`, [id]);
