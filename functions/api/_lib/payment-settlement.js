@@ -25,7 +25,7 @@ export async function settlePayment({env,provider,eventId,eventType,payload,exte
   FROM pay p WHERE f.metadata->>'payment_id'=p.id::text RETURNING f.id
  ), fin_ins AS (
   INSERT INTO public.financial_transactions(type,direction,command_id,client_id,description,amount,status,category,paid_at,metadata)
-  SELECT 'receivable','in',p.command_id,p.client_id,'Pagamento '+$1+' — '+p.id::text,p.amount,
+  SELECT 'receivable','in',p.command_id,p.client_id,'Pagamento '||$1||' — '||p.id::text,p.amount,
    CASE WHEN $6 THEN 'paid' ELSE 'pending' END,'service_payment',
    CASE WHEN $6 THEN now() ELSE NULL END,jsonb_build_object('payment_id',p.id,'gateway',$1)
   FROM pay p WHERE NOT EXISTS(SELECT 1 FROM public.financial_transactions f WHERE f.metadata->>'payment_id'=p.id::text)

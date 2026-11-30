@@ -82,6 +82,12 @@
       row.command_id = row.command_id || row.commandId;
       row.direction = row.direction || (row.type === 'expense' ? 'out' : row.type === 'income' ? 'in' : undefined);
       row.description = row.description || row.name;
+      // Neon CHECK constraint only accepts these types; map legacy MASTER labels.
+      const allowedTypes = ['receivable','payable','fixed_cost','variable_cost','commission','revenue','fee','refund'];
+      if (row.type && !allowedTypes.includes(row.type)) {
+        row.metadata = { ...(row.metadata && typeof row.metadata === 'object' ? row.metadata : {}), original_type:row.type };
+        row.type = row.direction === 'out' ? 'variable_cost' : 'revenue';
+      }
     } else if (entity === 'payments' || entity === 'payables' || entity === 'receivables') {
       row.client_id = row.client_id || row.clientId;
       row.command_id = row.command_id || row.commandId;

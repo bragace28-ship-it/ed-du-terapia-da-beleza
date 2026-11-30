@@ -106,7 +106,7 @@ async function applicationUser(sql, authUser) {
   }
   return user;
 }
-function cleanPayload(table, body) {
+function cleanPayload(table, body, partial = false) {
   const allowedFields = new Set(TABLES[table] || []);
   const row = {};
   for (const [key, value] of Object.entries(body || {})) if (allowedFields.has(key)) row[key] = value;
@@ -115,19 +115,22 @@ function cleanPayload(table, body) {
     if (row.metadata == null && body?.payload != null) row.metadata = body.payload;
   }
   const required = { clients:['name'], professionals:['name'], services:['name'], products:['name'], appointments:['starts_at','ends_at'], appointment_services:['appointment_id','service_id'], financial_transactions:['type','direction','amount','description'] };
-  for (const field of required[table] || []) if (row[field] == null || row[field] === '') throw new Error(field + '_required');
-  if (table === 'financial_transactions' && !['in','out'].includes(row.direction)) throw new Error('INVALID_TRANSACTION_DIRECTION');
+  for (const field of required[table] || []) if (partial ? (field in row && (row[field] == null || row[field] === '')) : (row[field] == null || row[field] === '')) throw new Error(field + '_required');
+  if (table === 'financial_transactions' && (!partial || 'direction' in row) && !['in','out'].includes(row.direction)) throw new Error('INVALID_TRANSACTION_DIRECTION');
   if (table === 'appointment_services') {
     if (row.price != null && Number(row.price) < 0) throw new Error('INVALID_AMOUNT');
     if (row.duration_minutes != null && Number(row.duration_minutes) <= 0) throw new Error('INVALID_DURATION');
   }
   if (table === 'appointments') {
     if (row.status != null && !['requested','confirmed','rescheduled','in_progress','completed','cancelled','no_show'].includes(String(row.status))) throw new Error('INVALID_APPOINTMENT_STATUS');
-    const start = new Date(row.starts_at).getTime(), end = new Date(row.ends_at).getTime();
-    if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) throw new Error('INVALID_APPOINTMENT_PERIOD');
+    if (!partial || 'starts_at' in row || 'ends_at' in row) {
+      if (partial && !('starts_at' in row && 'ends_at' in row)) throw new Error('INVALID_APPOINTMENT_PERIOD');
+      const start = new Date(row.starts_at).getTime(), end = new Date(row.ends_at).getTime();
+      if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) throw new Error('INVALID_APPOINTMENT_PERIOD');
+    }
   }
   if (['payments','payables'].includes(table) && row.amount != null && (!Number.isFinite(Number(row.amount)) || Number(row.amount) < 0)) throw new Error('INVALID_AMOUNT');
-  if (table === 'commands' && row.total == null) row.total = 0;
+  if (table === 'commands' && !partial && row.total == null) row.total = 0;
   return row;
 }
 function checkOrigin(request) {
@@ -186,7 +189,7 @@ async function handler({ request, env, params }) {
     }
     if (method === 'PATCH') {
       if (!body.id) return json({ ok:false, error:'ID_REQUIRED' }, 400);
-      const row = cleanPayload(table, body);
+      const row = cleanPayload(table, body, true);
       const keys = Object.keys(row);
       if (!keys.length) return json({ ok:false, error:'EMPTY_PAYLOAD' }, 400);
       const hasUpdatedAt = await sql`SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name=${table} AND column_name='updated_at' LIMIT 1`;
@@ -203,8 +206,11 @@ async function handler({ request, env, params }) {
     if (error?.name === 'AbortError') return json({ ok:false, error:'AUTH_TIMEOUT' }, 504);
     const message = String(error?.message || '');
     if (message.endsWith('_required') || ['EMPTY_PAYLOAD','INVALID_TRANSACTION_DIRECTION','INVALID_APPOINTMENT_PERIOD','INVALID_APPOINTMENT_STATUS','INVALID_AMOUNT','INVALID_DURATION'].includes(message)) return json({ ok:false, error:message }, 400);
-    console.error('EDDU_DATA_API_ERROR', { entity:table, method, error:message });
-    return json({ ok:false, error:'DATABASE_OPERATION_FAILED' }, 500);
+    console.error('EDDU_DATA_API_ERROR', { entity:table, method, code:error?.code, error:message });
+    const pg = String(error?.code || '');
+    if (pg === '23505') return json({ ok:false, error:'CONFLICT', detail:error?.constraint || null }, 409);
+    const details = { '42703':'coluna inexistente na tabela '+table, '42P01':'tabela '+table+' inexistente', '23502':'campo obrigatório ausente'+(error?.column ? ' ('+error.column+')' : ''), '23503':'registro relacionado não encontrado', '22P02':'formato de dado inválido', '22007':'data/hora inválida', '23514':'valor fora das regras da tabela' };
+    return json({ ok:false, error:'DATABASE_OPERATION_FAILED', db_code:pg || null, detail:details[pg] || null }, pg.startsWith('22') || pg.startsWith('23') ? 400 : 500);
   }
 }
 export const onRequest = handler;

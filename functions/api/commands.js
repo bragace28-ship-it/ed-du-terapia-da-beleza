@@ -32,7 +32,7 @@ function validate(body){
  const items=body.items.map((x)=>{
   if(!['service','product'].includes(x.item_type))throw new Error('Tipo de item inválido.');
   if(!String(x.description||'').trim())throw new Error('Descrição do item obrigatória.');
-  const quantity=Number(x.quantity),unit_price=Number(x.unit_price),total=Number(x.total);
+  const quantity=Number(x.quantity),unit_price=Number(x.unit_price),total=Math.round(quantity*unit_price*100)/100;
   if(!Number.isFinite(quantity)||quantity<=0||!Number.isFinite(unit_price)||unit_price<0||!Number.isFinite(total)||total<0)throw new Error('Confira quantidades e preços dos itens.');
   if(x.service_id&&!validUuid(x.service_id))throw new Error('Serviço inválido.');
   if(x.product_id&&!validUuid(x.product_id))throw new Error('Produto inválido.');
@@ -60,8 +60,8 @@ export async function onRequest({request,env}){
      VALUES(${body.client_id},${body.professional_id},${body.appointment_id||null},'open',${v.subtotal},${v.discount},${v.discount_reason},${v.total},${auth.id})
      RETURNING *
     ), new_items AS (
-     INSERT INTO public.command_items(command_id,item_type,service_id,product_id,description,quantity,unit_price,total,professional_id,unit_cost,commission_percent)
-     SELECT c.id,x.item_type,x.service_id,x.product_id,x.description,x.quantity,x.unit_price,x.total,x.professional_id,x.unit_cost,x.commission_percent
+     INSERT INTO public.command_items(command_id,item_type,service_id,product_id,description,quantity,unit_price,professional_id,unit_cost,commission_percent)
+     SELECT c.id,x.item_type,x.service_id,x.product_id,x.description,x.quantity,x.unit_price,x.professional_id,x.unit_cost,x.commission_percent
      FROM new_command c CROSS JOIN jsonb_to_recordset(${JSON.stringify(v.items)}::jsonb) AS x(item_type text,service_id uuid,product_id uuid,description text,quantity numeric,unit_price numeric,total numeric,professional_id uuid,unit_cost numeric,commission_percent numeric)
      RETURNING *
     )
@@ -78,8 +78,8 @@ export async function onRequest({request,env}){
    ), deleted_items AS (
     DELETE FROM public.command_items WHERE command_id IN (SELECT id FROM changed_command) RETURNING id
    ), new_items AS (
-    INSERT INTO public.command_items(command_id,item_type,service_id,product_id,description,quantity,unit_price,total,professional_id,unit_cost,commission_percent)
-    SELECT c.id,x.item_type,x.service_id,x.product_id,x.description,x.quantity,x.unit_price,x.total,x.professional_id,x.unit_cost,x.commission_percent
+    INSERT INTO public.command_items(command_id,item_type,service_id,product_id,description,quantity,unit_price,professional_id,unit_cost,commission_percent)
+    SELECT c.id,x.item_type,x.service_id,x.product_id,x.description,x.quantity,x.unit_price,x.professional_id,x.unit_cost,x.commission_percent
     FROM changed_command c CROSS JOIN (SELECT count(*) FROM deleted_items) gone CROSS JOIN jsonb_to_recordset(${JSON.stringify(v.items)}::jsonb) AS x(item_type text,service_id uuid,product_id uuid,description text,quantity numeric,unit_price numeric,total numeric,professional_id uuid,unit_cost numeric,commission_percent numeric)
     RETURNING *
    )

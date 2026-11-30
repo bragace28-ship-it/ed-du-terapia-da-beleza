@@ -5,10 +5,15 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      confirm_production:
+        description: 'Digite PUBLICAR-PRODUCAO para autorizar o deploy'
+        required: true
+        type: string
 
 concurrency:
-  group: eddu-master-production-deploy
-  cancel-in-progress: true
+  group: eddu-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -25,16 +30,16 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Install production build dependencies
+      - name: Install build dependencies
         run: npm install --no-audit --no-fund
 
       - name: Validate canonical Master
         run: npm run master:check
 
-      - name: Build production bundle
+      - name: Build
         run: npm run build
 
-      - name: Canonical Master build QA
+      - name: Canonical Master QA
         run: node scripts/qa.mjs
 
       - name: Runtime surface inventory
@@ -76,7 +81,35 @@ jobs:
       - name: Release identity
         run: cat dist/version.json
 
-      - name: Verify Cloudflare production credentials
+  deploy-production:
+    needs: qa
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.confirm_production == 'PUBLICAR-PRODUCAO'
+    runs-on: ubuntu-latest
+    environment: Production
+    concurrency:
+      group: eddu-master-production-deploy
+      cancel-in-progress: false
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install build dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Validate canonical Master
+        run: npm run master:check
+
+      - name: Build
+        run: npm run build
+
+      - name: Verify production credentials
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -85,85 +118,14 @@ jobs:
           test -n "$CLOUDFLARE_API_TOKEN"
           test -n "$CLOUDFLARE_ACCOUNT_ID"
 
-      - name: Inspect canonical Cloudflare production target
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          set -euo pipefail
-          npx --yes wrangler@3.90.0 pages project list
-          npx --yes wrangler@3.90.0 pages deployment list --project-name=ed-du-terapia-da-beleza
-          status="$(curl --silent --output /tmp/beleza-project.json --write-out '%{http_code}' "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/pages/projects/beleza" -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}")"
-          if [ "$status" = "404" ]; then
-            echo "Creating the missing beleza.pages.dev alias project."
-            npx --yes wrangler@3.90.0 pages project create beleza --production-branch=main
-          elif [ "$status" = "200" ]; then
-            python3 -c 'import json; x=json.load(open("/tmp/beleza-project.json")); assert x.get("success") is True, x'
-          else
-            cat /tmp/beleza-project.json
-            exit 1
-          fi
-          npx --yes wrangler@3.90.0 pages deployment list --project-name=beleza
-
-      - name: Set Cloudflare production branch to main
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          set -euo pipefail
-          response="$(curl --fail --silent --show-error -X PATCH "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/pages/projects/ed-du-terapia-da-beleza" \
-            -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
-            -H "Content-Type: application/json" \
-            --data '{"production_branch":"main","preview_deployment_setting":"none","production_deployments_enabled":true}')"
-          echo "$response" | python3 -c 'import json,sys; x=json.load(sys.stdin); assert x.get("success") is True, x'
-          beleza_response="$(curl --fail --silent --show-error -X PATCH "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/pages/projects/beleza" \
-            -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
-            -H "Content-Type: application/json" \
-            --data '{"production_branch":"main","preview_deployment_setting":"none","production_deployments_enabled":true}')"
-          echo "$beleza_response" | python3 -c 'import json,sys; x=json.load(sys.stdin); assert x.get("success") is True, x'
-
-      - name: Inventory Cloudflare account secret bindings (names only)
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          set -euo pipefail
-          projects=$(curl --fail --silent --show-error "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/pages/projects" -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" | python3 -c 'import json,sys; print("\n".join(p["name"] for p in (json.load(sys.stdin).get("result") or [])))')
-          while IFS= read -r project; do
-            [ -z "$project" ] && continue
-            echo "=== PROJECT: $project ==="
-            npx --yes wrangler@3.90.0 pages secret list --project-name="$project" || true
-          done <<< "$projects"
-
-      - name: Inspect Cloudflare production secret bindings
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          set -euo pipefail
-          npx --yes wrangler@3.90.0 pages secret list --project-name=ed-du-terapia-da-beleza
-
-      - name: Preserve existing Cloudflare production runtime secrets
-        run: |
-          set -euo pipefail
-          echo "Production secret bindings were inspected in the preceding step."
-          echo "Do not rewrite secrets during an application deployment; Pages consumes the existing bindings at runtime."
-
-      - name: Preserve Cloudflare production runtime secrets
-        run: |
-          set -euo pipefail
-          echo "Cloudflare production secrets are managed in the Pages project."
-          echo "This pipeline deliberately does not overwrite them from GitHub Actions."
-          echo "They are consumed by Pages Functions through context.env at runtime."
-
       - name: Deploy canonical Master to Cloudflare production
         uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           command: pages deploy dist --project-name=ed-du-terapia-da-beleza --commit-hash=${{ github.sha }} --commit-message="Canonical Master production"
-      
-      - name: Redirect the old salon URL to the canonical production app
+
+      - name: Redirect legacy salon URL to canonical production
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -197,68 +159,3 @@ jobs:
           echo "payment_rank_http=$rank_status body=$rank"
           test "$rank_status" = "401"
           python3 -c 'import json,sys; x=json.loads(sys.argv[1]); assert x.get("error") == "UNAUTHORIZED", x; print("Production payment ranking authentication gate: PASS")' "$rank"
-          alias_base="https://beleza-14z.pages.dev"
-          alias_status="$(curl --silent --show-error --max-time 20 -o /dev/null -w '%{http_code}' "$alias_base/version.json")"
-          alias_location="$(curl --silent --show-error --max-time 20 -o /dev/null -w '%{redirect_url}' "$alias_base/version.json")"
-          echo "legacy_alias_http=$alias_status redirect=$alias_location"
-          test "$alias_status" = "302"
-          test "$alias_location" = "https://ed-du-terapia-da-beleza.pages.dev/version.json"
-          alias_version="$(curl --fail --silent --show-error --max-time 20 -L "$alias_base/version.json")"
-          python3 -c 'import json,sys; x=json.loads(sys.argv[1]); assert x.get("version") == "46.0.0", x; print("Legacy URL redirect to canonical Master 46.0.0: PASS")' "$alias_version"
-          alias_health="$(curl --fail --silent --show-error --max-time 20 -L "$alias_base/api/health")"
-          python3 -c 'import json,sys; x=json.loads(sys.argv[1]); assert x.get("ok") is True and x.get("reachable") is True, x; print("Legacy URL redirects to healthy Neon API: PASS")' "$alias_health"
-
-      - name: Delete legacy Cloudflare preview deployments
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          import json, os, subprocess, urllib.request
-          account=os.environ['CLOUDFLARE_ACCOUNT_ID']
-          token=os.environ['CLOUDFLARE_API_TOKEN']
-          base=f'https://api.cloudflare.com/client/v4/accounts/{account}/pages/projects/ed-du-terapia-da-beleza/deployments'
-          headers={'Authorization':f'Bearer {token}','Content-Type':'application/json'}
-          page=1
-          deleted=0
-          while True:
-              req=urllib.request.Request(f'{base}?page={page}',headers=headers)
-              with urllib.request.urlopen(req) as resp:
-                  data=json.load(resp)
-              items=data.get('result') or []
-              for item in items:
-                  if str(item.get('environment','')).lower()!='preview':
-                      continue
-                  dep=item.get('id')
-                  if not dep:
-                      continue
-                  req=urllib.request.Request(f'{base}/{dep}?force=true',method='DELETE',headers=headers)
-                  try:
-                      with urllib.request.urlopen(req) as resp:
-                          result=json.load(resp)
-                      if result.get('success'):
-                          deleted+=1
-                          print('deleted preview',dep)
-                      else:
-                          print('skipped preview',dep,result.get('errors'))
-                  except Exception as exc:
-                      print('skipped preview',dep,str(exc))
-              info=data.get('result_info') or {}
-              if not info.get('has_more') or not items:
-                  break
-              page+=1
-          print('preview deployments deleted:',deleted)
-          PY
-
-      - name: Delete obsolete Cloudflare homologation project
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          set -euo pipefail
-          status="$(curl --silent --output /tmp/delete-homologacao.json --write-out '%{http_code}' -X DELETE "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/pages/projects/ed-du-terapia-da-beleza-homologacao" -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}")"
-          if [ "$status" != "200" ] && [ "$status" != "404" ]; then
-            cat /tmp/delete-homologacao.json
-            exit 1
-          fi
