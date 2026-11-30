@@ -1,7 +1,7 @@
 name: ED DU Production QA
 on:
   push:
-    branches: [main, fix/eddu-release-combined]
+    branches: [main]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -16,6 +16,7 @@ permissions:
 jobs:
   qa:
     runs-on: ubuntu-latest
+    environment: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'production' || 'validation' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
