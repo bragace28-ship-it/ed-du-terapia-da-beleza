@@ -20,7 +20,7 @@ async function create(input){
  const duration=services.reduce((sum,s)=>sum+Number(s.duration_minutes||0),0);
  if(duration<=0)throw new Error('Duração inválida dos serviços.');
  const start=new Date(input.starts_at);if(!Number.isFinite(start.getTime()))throw new Error('Data inválida.');
- const end=new Date(start.getTime()+duration*60000);
+ const end=new Date(start.getTime()+duration*60000);\n const st=start.getTime(),en=end.getTime();\n const blocks=(data().blocks||data().agenda_blocks||[]).filter(b=>(!b.professional_id||b.professional_id===input.professional_id)&&new Date(b.starts_at)<end&&new Date(b.ends_at)>start);if(blocks.length)throw new Error('Horário bloqueado para este profissional.');\n const overlaps=(data().appointments||[]).filter(a=>a.professional_id===input.professional_id&&!['cancelled','no_show'].includes(a.status)&&new Date(a.starts_at)<end&&new Date(a.ends_at)>start);if(overlaps.length)throw new Error('Já existe atendimento neste horário.');
  const row=await bridge().insert('appointments',{client_id:input.client_id,professional_id:input.professional_id,starts_at:start.toISOString(),ends_at:end.toISOString(),status:input.status||'confirmed',notes:input.notes||''});
  if(!row?.id)throw new Error('API não confirmou o agendamento.');
  try{
