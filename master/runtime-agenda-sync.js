@@ -233,25 +233,25 @@
       const saved = await api().insert('appointments', payload);
       if (!saved?.id) throw new Error('O Neon não retornou o identificador do agendamento.');
       const serviceLinks = [];
-      try {
-        for (const selected of selectedServices) {
+      let serviceLinkWarning = '';
+      for (const selected of selectedServices) {
+        try {
           const link = await api().insert('appointment_services', { appointment_id:saved.id, service_id:selected.id, price:Number(selected.price_base ?? selected.price ?? 0), duration_minutes:Number(selected.duration_minutes || 60) });
-          if (!link?.id) throw new Error('O Neon não confirmou o vínculo do serviço: '+selected.name+'.');
+          if (!link?.id) throw new Error('Resposta sem identificador.');
           serviceLinks.push(link);
+        } catch (linkError) {
+          console.error('[EDDU] service link save failed; appointment retained', linkError);
+          serviceLinkWarning = ' (serviço pendente de sincronização: '+selected.name+')';
         }
-      } catch (linkError) {
-        for (const link of serviceLinks) { try { await api().delete('appointment_services', link.id); } catch (rollbackError) { console.error('[EDDU] service link rollback failed', rollbackError); } }
-        try { await api().delete('appointments', saved.id); } catch (rollbackError) { console.error('[EDDU] appointment rollback failed', rollbackError); }
-        throw linkError;
       }
       window.data.appointmentServices = [...serviceLinks, ...rows('appointmentServices').filter(x => x.appointment_id !== saved.id)];
-      const hydrated = hydrateAppointment({ ...saved, service:serviceName, client:clientName, professional:professionalName });
+      const hydrated = hydrateAppointment({ ...saved, service:serviceName, service_name:serviceName, service_names:selectedServices.map(x=>x.name), service_ids:selectedServices.map(x=>x.id), client:clientName, professional:professionalName });
       window.data.appointments = [hydrated, ...rows('appointments').filter(x => x.id !== saved.id)];
       try { if (typeof window.syncAgendaCalendarM === 'function') window.syncAgendaCalendarM(); } catch (_) {}
-      try { if (typeof window.EDDU_NEON_SYNC === 'function') await window.EDDU_NEON_SYNC(); } catch (syncError) { console.error('[EDDU] post-appointment refresh failed', syncError); }
-      refreshLocalAppointments();
+      // Do not reload immediately: preserve the just-saved appointment's local service display if link sync is delayed.
+      try { if (typeof window.syncAgendaCalendarM === 'function') window.syncAgendaCalendarM(); } catch (_) {}
       window.selectedDayM = date;
-      toast('Agendamento salvo no Neon e sincronizado com a agenda do cliente.');
+      toast('Agendamento salvo no Neon.'+serviceLinkWarning);
       window.closeSheet();
       if (typeof window.render === 'function') window.render('agenda');
       else window.openSheet('agenda');
