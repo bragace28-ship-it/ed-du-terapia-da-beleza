@@ -43,6 +43,7 @@
         if(result?.error)throw new Error(result.error.message||'Falha ao sair.');
         window.__EDDU_NEON_SESSION=false;
         window.__EDDU_USER_ROLE=null;
+        lastSessionKey=null;
         dispatch('eddu-neon-session-changed',{authenticated:false});
         return result;
       };
@@ -58,16 +59,30 @@
         window.__EDDU_CLIENT_PROFILE=payload.clientId?{id:payload.clientId}:null;
         return payload;
       }
+      let lastSessionKey=null;
       async function sessionState(){
         const result=await client.auth.getSession();
         if(result?.error)throw new Error(result.error.message||'Não foi possível validar a sessão.');
         const session=result?.data?.session||null;
+        const user=session?.user||{};
+        const nextKey=session?String(user.id||'')+':'+String(user.emailVerified===true):null;
+        const previousRole=window.__EDDU_USER_ROLE||null;
         window.__EDDU_NEON_SESSION=!!session;
         window.__EDDU_NEON_SESSION_DATA=session;
-        const profile=await classifySession(session);
-        dispatch('eddu-neon-session-changed',{authenticated:!!session,role:profile?.role||null});
-        if(profile?.role==='client')dispatch('eddu-neon-client-authenticated',{clientId:profile.clientId});
-        else if(profile&&['admin','owner','super_admin','administrator','professional'].includes(String(profile.role).toLowerCase()))dispatch('eddu-neon-authenticated',{authenticated:true,role:profile.role});
+        let profile=null;
+        if(nextKey&&nextKey===lastSessionKey&&window.__EDDU_USER_ROLE) {
+          profile={role:window.__EDDU_USER_ROLE,clientId:window.__EDDU_CLIENT_PROFILE?.id||null};
+        } else {
+          profile=await classifySession(session);
+        }
+        const role=profile?.role||null;
+        const changed=nextKey!==lastSessionKey||role!==previousRole;
+        lastSessionKey=nextKey;
+        if(changed) {
+          dispatch('eddu-neon-session-changed',{authenticated:!!session,role});
+          if(role==='client')dispatch('eddu-neon-client-authenticated',{clientId:profile?.clientId||window.__EDDU_CLIENT_PROFILE?.id||null});
+          else if(profile&&['admin','owner','super_admin','administrator','professional'].includes(String(role).toLowerCase()))dispatch('eddu-neon-authenticated',{authenticated:true,role});
+        }
         return session;
       }
       window.EDDU_NEON_REFRESH_SESSION=sessionState;
