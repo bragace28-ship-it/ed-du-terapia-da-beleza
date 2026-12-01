@@ -138,7 +138,7 @@ async function createPayable(sql, auth, body) {
   if (body.attachment) attachment = await attachDocument(sql, rows[0].id, body.attachment, auth.id);
   return { ...rows[0], paid_amount:0, remaining_amount:Number(rows[0].amount), payments:[], documents:attachment?[attachment]:[] };
 }
-async function updatePayable(sql, body) {
+async function updatePayable(sql, auth, body) {
   if (!UUID.test(String(body.id || ''))) throw new Error('ID_REQUIRED');
   const v = validateAccount(body);
   const rows = await sql`
@@ -161,7 +161,7 @@ async function updatePayable(sql, body) {
       INSERT INTO public.financial_transactions(type,direction,description,amount,due_date,status,category,metadata,created_by)
       SELECT 'payable','out',c.description,c.amount-c.paid_amount,c.due_at,'pending',c.category,
         jsonb_build_object('payable_id',c.id::text,'kind','balance'),
-        (SELECT auth_user_id::uuid FROM public.app_users WHERE auth_user_id IS NOT NULL ORDER BY created_at LIMIT 1)
+        ${auth.id}
       FROM changed c
       WHERE c.amount>c.paid_amount AND NOT EXISTS (
         SELECT 1 FROM public.financial_transactions f WHERE f.metadata->>'payable_id'=c.id::text AND f.metadata->>'kind'='balance'
@@ -279,7 +279,7 @@ export async function onRequest({ request, env }) {
       }
       return json({ok:true,payable:await createPayable(sql,auth,body)},201);
     }
-    if(method==='PATCH') return json({ok:true,payable:await updatePayable(sql,body)});
+    if(method==='PATCH') return json({ok:true,payable:await updatePayable(sql,auth,body)});
     if(method==='DELETE') return json({ok:true,deleted:await deleteCancelled(sql,body)});
   } catch(error) {
     const message=String(error?.message||error);
