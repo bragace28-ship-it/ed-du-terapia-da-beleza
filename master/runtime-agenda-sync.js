@@ -72,7 +72,8 @@
       '<option value="'+escapeHtml(item.id)+'" '+(item.id===selected?'selected':'')+'>'+escapeHtml(item.name)+'</option>'
     ).join('');
   }
-  function openAdd(day) {
+  async function openAdd(day) {
+    if (typeof window.EDDU_NEON_SYNC === 'function' && !window.__EDDU_AGENDA_REFRESHING) { window.__EDDU_AGENDA_REFRESHING=true; try { await window.EDDU_NEON_SYNC(); } catch(e) { console.error('[EDDU] agenda refresh failed',e); } finally { window.__EDDU_AGENDA_REFRESHING=false; } }
     const date = day || localDate(new Date());
     const clients = rows('clients').filter(x => x.active !== false && String(x.status || 'Ativo').toLowerCase() !== 'inativo');
     const professionals = rows('professionals').filter(x => x.active !== false && String(x.status || 'Ativo').toLowerCase() !== 'inativo');
@@ -102,6 +103,11 @@
       '<div class="action-row"><button id="edduSaveAppointment" type="button" class="btn primary full">Salvar agendamento</button><button id="edduCancelAppointment" type="button" class="btn full">Cancelar</button></div></div>';
     window.openSheet('agendaAdd');
   }
+  window.openAgendaClientCreateM = function (date) {
+    const returnDate=date||$('aptDate')?.value||window.selectedDayM||localDate(new Date());
+    window.views.agendaClientCreate=()=>'<h2>Novo cliente</h2><p class="sub">Cadastro gravado diretamente no Neon.</p>'+'<label>Nome completo *</label><input id="aptNewClientName" maxlength="160" required placeholder="Nome do cliente">'+'<label>WhatsApp</label><input id="aptNewClientPhone" maxlength="30" placeholder="Telefone">'+'<label>E-mail</label><input id="aptNewClientEmail" type="email" maxlength="254" placeholder="cliente@email.com">'+'<label>CPF</label><input id="aptNewClientCpf" maxlength="20" placeholder="CPF (opcional)"+'><div id="aptClientError" role="alert" style="display:none;color:#b42318;margin:10px 0"></div>'+'<div class="action-row"><button type="button" class="btn primary full" onclick="window.saveAgendaClientM(\''+escapeHtml(returnDate)+'\')">Salvar cliente</button><button type="button" class="btn full" onclick="window.openAgendaAddM(\''+escapeHtml(returnDate)+'\')">Voltar</button></div>';window.openSheet('agendaClientCreate');
+  };
+  window.saveAgendaClientM=async function(date){const name=String($('aptNewClientName')?.value||'').trim().replace(/\\s+/g,' '),phone=String($('aptNewClientPhone')?.value||'').trim(),email=String($('aptNewClientEmail')?.value||'').trim().toLowerCase(),cpf=String($('aptNewClientCpf')?.value||'').trim();const error=$('aptClientError');const fail=m=>{if(error){error.textContent=m;error.style.display='block';}toast(m);};try{if(name.length<2)throw new Error('Informe o nome do cliente.');if(email&&!/^([^\\s@]+)@([^\\s@]+)\\.([^\\s@]+)$/.test(email))throw new Error('Informe um e-mail válido.');await requireSession();const saved=await api().insert('clients',{name,phone:phone||null,email:email||null,cpf:cpf||null,active:true,loyalty_points:0});if(!saved?.id)throw new Error('O Neon não confirmou o cadastro.');window.data.clients=[saved,...rows('clients').filter(x=>x.id!==saved.id)];window.__EDDU_PENDING_CLIENT_ID=saved.id;toast('Cliente cadastrado no Neon.');await openAdd(date);}catch(e){console.error('[EDDU] client create failed',e);fail('Não foi possível cadastrar o cliente: '+String(e?.message||e));}};
   window.openAgendaProfessionalCreateM = function (requestedDate, requestedReturnRoute) {
     const returnRoute = requestedReturnRoute === 'command' ? 'command' : 'agenda';
     window.__EDDU_PROFESSIONAL_RETURN_ROUTE = returnRoute;
@@ -257,6 +263,7 @@
     if (shade) { shade.classList.remove('show'); shade.style.display='none'; }
   }
   document.addEventListener('change', event => {
+    if(event.target?.id==='aptClientId' && event.target.value==='__NEW__'){window.openAgendaClientCreateM($('aptDate')?.value||window.selectedDayM);}
     if (!event.target?.matches?.('.apt-service-checkbox')) return;
     const selected = Array.from(document.querySelectorAll('.apt-service-checkbox:checked'));
     const total = selected.reduce((sum,input)=>sum+Number(input.dataset.price||0),0);
