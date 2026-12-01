@@ -32,6 +32,10 @@ const validationFiles=[
   'functions/api/payments.js',
   'functions/api/commands.js',
   'functions/api/client/commands.js',
+  'functions/api/client/session.js',
+  'functions/api/client/link.js',
+  'functions/api/client/dashboard.js',
+  'functions/api/payables.js',
   'functions/api/_lib/payment-settlement.js',
   'functions/api/webhooks/asaas.js',
   'functions/api/webhooks/pagbank.js',
@@ -88,7 +92,9 @@ const runtimeFiles=[
   'master/runtime-agenda-sync.js',
   'master/runtime-client-registration.js',
   'master/runtime-command-operations.js',
-  'master/runtime-agenda-workflow.js'
+  'master/runtime-agenda-workflow.js',
+  'master/runtime-client-portal.js',
+  'master/runtime-payables-dashboard.js'
 ];
 const runtimeBlocks=[];
 for(const file of runtimeFiles){
