@@ -52,6 +52,17 @@ if (!payablesApiSource.includes('public.payable_payments') || !payablesApiSource
   throw new Error('Payables API must persist partial payments, cancellation and protected hard delete.');
 if (!payablesApiSource.includes('public.financial_transactions'))
   throw new Error('Payables must update the consolidated financial ledger.');
+if (!dataApiSource.includes("'classification','paid_amount','cancelled_at','cancelled_reason','attachment_ref'"))
+  throw new Error('Generic Neon persistence must accept all new payables columns.');
+if (!clientDashboardApiSource.includes('CLIENT_ROLE_REQUIRED') || !clientDashboardApiSource.includes('isLinkedClient(sql,user)'))
+  throw new Error('Client dashboard and notice mutations must require an active linked client role.');
+if (!clientCommandApiSource.includes('CLIENT_ROLE_REQUIRED') || !clientCommandApiSource.includes("lower(role) IN ('client','cliente')"))
+  throw new Error('Client checkout inbox must require the active client application role.');
+if (!neonBridgeSource.includes("['client','client_unlinked','client_unverified'].includes"))
+  throw new Error('All client account states must be excluded from the professional data synchronization.');
+if (!paymentApiSource.includes("INSERT INTO public.notifications") || !paymentApiSource.includes("'payment_request'"))
+  throw new Error('Checkout creation must notify an already-linked customer.');
+
 if (!authRuntimeSource.includes('EDDU_NEON_SIGNUP') || !authRuntimeSource.includes('EDDU_NEON_VERIFY_EMAIL'))
   throw new Error('Client account creation must verify the customer email.');
 if (!clientSessionApiSource.includes('emailVerified') || !clientSessionApiSource.includes('clientLinked'))
