@@ -1,5 +1,5 @@
 import { neon } from '@neondatabase/serverless';
-const DEFAULT_AUTH_URL='https://ep-sweet-meadow-b43jne0i.neonauth.c-6.us-east-2.aws.neonauth.c-6.us-east-2.aws.neon.tech/neondb/auth'.replace('aws.neonauth.c-6.us-east-2.aws.neon.tech','neonauth.c-6.us-east-2.aws.neon.tech');
+const DEFAULT_AUTH_URL='https://ep-sweet-meadow-b43jne0i.neonauth.c-6.us-east-2.aws.neon.tech/neondb/auth';
 const json=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store, private','Vary':'Cookie, Authorization'}});
 async function session(request,env){
  const auth=request.headers.get('Authorization')||'',cookie=request.headers.get('Cookie')||'';
