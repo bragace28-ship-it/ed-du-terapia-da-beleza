@@ -8,10 +8,17 @@ async function auth(request,env){
  if(!r.ok)return null;const p=await r.json();if(!p?.user?.id||!p?.session)return null;
  return {id:String(p.user.id),email:String(p.user.email||'').trim().toLowerCase(),emailVerified:p.user.emailVerified===true};
 }
+async function isLinkedClient(sql,user){
+ const rows=await sql`SELECT id FROM public.app_users
+  WHERE auth_user_id=${user.id} AND lower(role) IN ('client','cliente')
+    AND lower(status) IN ('ativo','active') LIMIT 2`;
+ return rows.length===1;
+}
 export async function onRequestGet({request,env}){
  if(!env.NEON_DATABASE_URL)return json({ok:false,error:'DATABASE_NOT_CONFIGURED'},503);
  const user=await auth(request,env);if(!user)return json({ok:false,error:'UNAUTHORIZED'},401);if(!user.emailVerified)return json({ok:false,error:'EMAIL_NOT_VERIFIED'},403);
  const sql=neon(env.NEON_DATABASE_URL);
+ if(!await isLinkedClient(sql,user))return json({ok:false,error:'CLIENT_ROLE_REQUIRED'},403);
  const clients=await sql`SELECT id,name,email,phone FROM public.clients WHERE user_id=${user.id} LIMIT 2`;
  if(clients.length!==1)return json({ok:false,error:clients.length?'CLIENT_LINK_AMBIGUOUS':'CLIENT_NOT_LINKED'},403);
  const client=clients[0];
@@ -42,6 +49,7 @@ export async function onRequestPatch({request,env}){
  let body;try{body=await request.json()}catch{return json({ok:false,error:'INVALID_BODY'},400);}
  if(!body.id)return json({ok:false,error:'NOTIFICATION_ID_REQUIRED'},400);
  const sql=neon(env.NEON_DATABASE_URL);
+ if(!await isLinkedClient(sql,user))return json({ok:false,error:'CLIENT_ROLE_REQUIRED'},403);
  const rows=await sql`UPDATE public.notifications SET read_at=now() WHERE id=${body.id} AND user_id=${user.id} RETURNING id,read_at`;
  if(!rows.length)return json({ok:false,error:'NOTIFICATION_NOT_FOUND'},404);
  return json({ok:true,notification:rows[0]});
