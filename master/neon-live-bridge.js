@@ -59,6 +59,7 @@
     if (window.__EDDU_NEON_READY !== true) throw new Error(window.__EDDU_NEON_LAST_ERROR || 'Neon indisponível.');
   };
   async function api(entity, method, body, query) {
+    if (window.__EDDU_USER_ROLE === 'client') throw new Error('CLIENT_PROFILE_REQUIRES_SCOPED_API');
     if (!TABLES[entity]) throw new Error('Entidade não autorizada: ' + entity);
     await waitReady();
     const session = await window.EDDU_NEON_REFRESH_SESSION?.();
@@ -148,6 +149,12 @@
   }
   const CORE_ENTITIES = new Set(['clients','professionals','services','products','commands','command_items']);
   async function sync() {
+    if (window.__EDDU_USER_ROLE === 'client') {
+      window.__EDDU_NEON_CONNECTED = false;
+      window.__EDDU_NEON_ENTITY_STATUS = {};
+      window.__EDDU_NEON_SYNC_ERRORS = [];
+      return false;
+    }
     if (window.__EDDU_NEON_SYNCING) return;
     window.__EDDU_NEON_SYNCING = true;
     try {
