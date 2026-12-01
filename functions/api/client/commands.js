@@ -16,6 +16,8 @@ export async function onRequestGet({request,env}){
  if(!auth.email)return json({ok:false,error:'CLIENT_EMAIL_REQUIRED'},403);
  if(!auth.emailVerified)return json({ok:false,error:'EMAIL_NOT_VERIFIED'},403);
  const sql=neon(env.NEON_DATABASE_URL);
+ const roles=await sql`SELECT id FROM public.app_users WHERE auth_user_id=${auth.id} AND lower(role) IN ('client','cliente') AND lower(status) IN ('ativo','active') LIMIT 2`;
+ if(roles.length!==1)return json({ok:false,error:'CLIENT_ROLE_REQUIRED'},403);
  const result=await sql`
   SELECT c.id AS command_id,c.status AS command_status,c.total,c.subtotal,c.discount,c.discount_reason,c.created_at,
    COALESCE((SELECT json_agg(json_build_object('description',ci.description,'quantity',ci.quantity,'unit_price',ci.unit_price,'total',ci.total) ORDER BY ci.created_at)
