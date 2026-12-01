@@ -1,94 +1,186 @@
-/* ED & DU MASTER 46.0.0 — Neon Auth. No local-only access path. */
+/* ED & DU MASTER 46.0.0 — Neon Auth with isolated professional/client profiles. */
 (function () {
   'use strict';
   const AUTH_URL = 'https://ep-sweet-meadow-b43jne0i.neonauth.c-6.us-east-2.aws.neon.tech/neondb/auth';
   const DATA_API_URL = 'https://ep-sweet-meadow-b43jne0i.apirest.c-6.us-east-2.aws.neon.tech/neondb/rest/v1';
   window.EDDU_PUBLIC_DEV_MODE = false;
-
-  const dispatch = (name, detail) => window.dispatchEvent(new CustomEvent(name, { detail }));
-  const waitForBody = () => document.body ? Promise.resolve() : new Promise(resolve => document.addEventListener('DOMContentLoaded', resolve, { once: true }));
-
+  const dispatch = (name, detail) => window.dispatchEvent(new CustomEvent(name,{detail}));
+  const waitForBody = () => document.body ? Promise.resolve() : new Promise(resolve => document.addEventListener('DOMContentLoaded',resolve,{once:true}));
+  const tokenOf = session => session?.token || session?.accessToken || session?.access_token || session?.session?.token || session?.session?.accessToken || null;
   async function start() {
     try {
-      const mod = await import('/neon-auth-sdk.bundle.js');
-      const client = mod.createClient({ auth: { url: AUTH_URL }, dataApi: { url: DATA_API_URL } });
-      window.__EDDU_NEON_CLIENT = client;
-      window.__EDDU_NEON_AUTH_URL = AUTH_URL;
-      window.__EDDU_NEON_DATA_API_URL = DATA_API_URL;
-      window.__EDDU_NEON_READY = true;
-      window.EDDU_NEON_GET_SESSION = () => client.auth.getSession();
-      window.EDDU_NEON_SIGNIN = async (email, password) => {
-        const result = await client.auth.signIn.email({ email: String(email).trim(), password });
-        if (result?.error) throw new Error(result.error.message || 'Falha na autenticação.');
+      const mod=await import('/neon-auth-sdk.bundle.js');
+      const client=mod.createClient({auth:{url:AUTH_URL},dataApi:{url:DATA_API_URL}});
+      window.__EDDU_NEON_CLIENT=client;
+      window.__EDDU_NEON_AUTH_URL=AUTH_URL;
+      window.__EDDU_NEON_DATA_API_URL=DATA_API_URL;
+      window.__EDDU_NEON_READY=true;
+      window.EDDU_NEON_GET_SESSION=()=>client.auth.getSession();
+      window.EDDU_NEON_SIGNIN=async(email,password)=>{
+        const result=await client.auth.signIn.email({email:String(email).trim(),password});
+        if(result?.error)throw new Error(result.error.message||'Falha na autenticação.');
         return result;
       };
-      window.EDDU_NEON_SIGNOUT = async () => {
-        const result = await client.auth.signOut();
-        if (result?.error) throw new Error(result.error.message || 'Falha ao sair.');
-        window.__EDDU_NEON_SESSION = false;
-        dispatch('eddu-neon-session-changed', { authenticated: false });
+      window.EDDU_NEON_SIGNUP=async(name,email,password)=>{
+        const result=await client.auth.signUp.email({email:String(email).trim(),password,name:String(name).trim()});
+        if(result?.error)throw new Error(result.error.message||'Não foi possível criar o acesso.');
+        const sent=await client.auth.emailOtp.sendVerificationOtp({email:String(email).trim(),type:'email-verification'});
+        if(sent?.error)throw new Error(sent.error.message||'A conta foi criada, mas o envio do código de confirmação falhou.');
         return result;
       };
-
-      async function sessionState() {
-        const result = await client.auth.getSession();
-        if (result?.error) throw new Error(result.error.message || 'Não foi possível validar a sessão.');
-        const session = result?.data?.session || null;
-        window.__EDDU_NEON_SESSION = !!session;
-        window.__EDDU_NEON_SESSION_DATA = session;
-        dispatch('eddu-neon-session-changed', { authenticated: !!session });
+      window.EDDU_NEON_SEND_VERIFY=async(email)=>{
+        const result=await client.auth.emailOtp.sendVerificationOtp({email:String(email).trim(),type:'email-verification'});
+        if(result?.error)throw new Error(result.error.message||'Não foi possível enviar o código.');
+        return result;
+      };
+      window.EDDU_NEON_VERIFY_EMAIL=async(email,otp)=>{
+        const result=await client.auth.emailOtp.verifyEmail({email:String(email).trim(),otp:String(otp).trim()});
+        if(result?.error)throw new Error(result.error.message||'Código de confirmação inválido.');
+        return result;
+      };
+      window.EDDU_NEON_SIGNOUT=async()=>{
+        const result=await client.auth.signOut();
+        if(result?.error)throw new Error(result.error.message||'Falha ao sair.');
+        window.__EDDU_NEON_SESSION=false;
+        window.__EDDU_USER_ROLE=null;
+        dispatch('eddu-neon-session-changed',{authenticated:false});
+        return result;
+      };
+      async function classifySession(session){
+        if(!session){window.__EDDU_USER_ROLE=null;window.__EDDU_CLIENT_LINKED=false;return null;}
+        const token=tokenOf(session);
+        if(!token)throw new Error('A sessão Neon não forneceu token de acesso.');
+        const response=await fetch('/api/client/session',{credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json',Authorization:'Bearer '+token}});
+        const payload=await response.json().catch(()=>({}));
+        if(!response.ok||payload.ok===false)throw new Error(payload.error||'Não foi possível identificar o perfil de acesso.');
+        window.__EDDU_USER_ROLE=payload.role||'client_unlinked';
+        window.__EDDU_CLIENT_LINKED=payload.clientLinked===true;
+        window.__EDDU_CLIENT_PROFILE=payload.clientId?{id:payload.clientId}:null;
+        return payload;
+      }
+      async function sessionState(){
+        const result=await client.auth.getSession();
+        if(result?.error)throw new Error(result.error.message||'Não foi possível validar a sessão.');
+        const session=result?.data?.session||null;
+        window.__EDDU_NEON_SESSION=!!session;
+        window.__EDDU_NEON_SESSION_DATA=session;
+        const profile=await classifySession(session);
+        dispatch('eddu-neon-session-changed',{authenticated:!!session,role:profile?.role||null});
+        if(profile?.role==='client')dispatch('eddu-neon-client-authenticated',{clientId:profile.clientId});
+        else if(profile&&['admin','owner','super_admin','administrator','professional'].includes(String(profile.role).toLowerCase()))dispatch('eddu-neon-authenticated',{authenticated:true,role:profile.role});
         return session;
       }
-
-      window.EDDU_NEON_REFRESH_SESSION = sessionState;
-      const session = await sessionState();
-      dispatch('eddu-neon-ready', { authenticated: !!session });
-      if (!session) {
-        await waitForBody();
-        showLogin();
+      window.EDDU_NEON_REFRESH_SESSION=sessionState;
+      const session=await sessionState();
+      dispatch('eddu-neon-ready',{authenticated:!!session,role:window.__EDDU_USER_ROLE||null});
+      if(!session||!['client','admin','owner','super_admin','administrator','professional'].includes(String(window.__EDDU_USER_ROLE||'' ).toLowerCase())){
+        await waitForBody();showLogin();
       }
-    } catch (error) {
-      window.__EDDU_NEON_READY = false;
-      window.__EDDU_NEON_LAST_ERROR = String(error?.message || error);
-      dispatch('eddu-neon-ready', { authenticated: false, error: window.__EDDU_NEON_LAST_ERROR });
-      console.error('[EDDU] Neon Auth initialization failed:', error);
+    } catch(error){
+      window.__EDDU_NEON_READY=false;
+      window.__EDDU_NEON_LAST_ERROR=String(error?.message||error);
+      dispatch('eddu-neon-ready',{authenticated:false,error:window.__EDDU_NEON_LAST_ERROR});
+      console.error('[EDDU] Neon Auth initialization failed:',error);
     }
   }
-
-  function showLogin() {
-    if (document.getElementById('eddu-neon-auth-overlay')) return;
-    const style = document.createElement('style');
-    style.id = 'eddu-neon-auth-style';
-    style.textContent = '#eddu-neon-auth-overlay{position:fixed;inset:0;z-index:2147483000;background:rgba(20,15,24,.68);display:flex;align-items:center;justify-content:center;padding:18px}#eddu-neon-auth-card{width:min(420px,100%);background:#fff;color:#242027;border-radius:20px;padding:26px;box-shadow:0 20px 70px rgba(0,0,0,.3);font-family:inherit}#eddu-neon-auth-card h2{margin:0 0 8px}#eddu-neon-auth-card p{margin:0 0 18px;color:#6d6870}.eddu-auth-field{display:grid;gap:6px;margin:12px 0}.eddu-auth-field input{box-sizing:border-box;width:100%;padding:12px;border:1px solid #d9d4dc;border-radius:10px}.eddu-auth-actions{display:grid;gap:10px;margin-top:18px}.eddu-auth-actions button{padding:13px;border:0;border-radius:10px;background:#6d3a86;color:white;font-weight:700;cursor:pointer}.eddu-auth-actions button:disabled{opacity:.6;cursor:wait}.eddu-auth-error{min-height:20px;color:#b42318;font-size:13px}';
+  function showLogin(){
+    if(document.getElementById('eddu-neon-auth-overlay'))return;
+    const style=document.createElement('style');style.id='eddu-neon-auth-style';
+    style.textContent='#eddu-neon-auth-overlay{position:fixed;inset:0;z-index:2147483000;background:rgba(20,15,24,.72);display:flex;align-items:center;justify-content:center;padding:18px}#eddu-neon-auth-card{width:min(440px,100%);max-height:92vh;overflow:auto;background:#fff;color:#242027;border-radius:20px;padding:24px;box-shadow:0 20px 70px rgba(0,0,0,.3);font-family:inherit}#eddu-neon-auth-card h2{margin:0 0 8px;color:#64229c}#eddu-neon-auth-card p{margin:0 0 16px;color:#6d6870;font-size:13px}.eddu-auth-field{display:grid;gap:6px;margin:10px 0}.eddu-auth-field label{font-size:12px;font-weight:700}.eddu-auth-field input{box-sizing:border-box;width:100%;padding:12px;border:1px solid #d9d4dc;border-radius:10px;min-height:44px}.eddu-auth-actions{display:grid;gap:9px;margin-top:16px}.eddu-auth-actions button{padding:13px;border:0;border-radius:10px;background:#6d3a86;color:white;font-weight:700;cursor:pointer;min-height:44px}.eddu-auth-actions button.secondary{background:#f2ebf6;color:#64229c;border:1px solid #dfd2e8}.eddu-auth-actions button:disabled{opacity:.6;cursor:wait}.eddu-auth-error{min-height:20px;color:#b42318;font-size:13px}.eddu-auth-hidden{display:none!important}';
     document.head.appendChild(style);
-    const overlay = document.createElement('div');
-    overlay.id = 'eddu-neon-auth-overlay';
-    overlay.innerHTML = '<section id="eddu-neon-auth-card" role="dialog" aria-modal="true" aria-labelledby="eddu-neon-auth-title"><h2 id="eddu-neon-auth-title">Entrar no ED & DU</h2><p>Entre com sua conta para acessar os dados sincronizados.</p><form id="eddu-neon-auth-form"><div class="eddu-auth-field"><label for="eddu-neon-email">E-mail</label><input id="eddu-neon-email" type="email" autocomplete="username" required></div><div class="eddu-auth-field"><label for="eddu-neon-password">Senha</label><input id="eddu-neon-password" type="password" autocomplete="current-password" required></div><div id="eddu-neon-auth-error" class="eddu-auth-error" role="alert"></div><div class="eddu-auth-actions"><button id="eddu-neon-login" type="submit">Entrar e sincronizar</button></div></form></section>';
+    const overlay=document.createElement('div');overlay.id='eddu-neon-auth-overlay';
+    overlay.innerHTML='<section id="eddu-neon-auth-card" role="dialog" aria-modal="true" aria-labelledby="eddu-neon-auth-title">'+
+      '<h2 id="eddu-neon-auth-title">Entrar no ED & DU</h2><p id="eddu-neon-auth-description">Entre com sua conta profissional ou cliente. Os dados de cada perfil são separados.</p>'+
+      '<form id="eddu-neon-auth-form">'+
+      '<div class="eddu-auth-field eddu-auth-hidden" id="eddu-neon-name-wrap"><label for="eddu-neon-name">Nome completo</label><input id="eddu-neon-name" autocomplete="name" maxlength="160"></div>'+
+      '<div class="eddu-auth-field eddu-auth-hidden" id="eddu-neon-phone-wrap"><label for="eddu-neon-phone">WhatsApp</label><input id="eddu-neon-phone" autocomplete="tel" maxlength="40"></div>'+
+      '<div class="eddu-auth-field"><label for="eddu-neon-email">E-mail</label><input id="eddu-neon-email" type="email" autocomplete="username" required></div>'+
+      '<div class="eddu-auth-field" id="eddu-neon-password-wrap"><label for="eddu-neon-password">Senha</label><input id="eddu-neon-password" type="password" autocomplete="current-password" minlength="8" required></div>'+
+      '<div class="eddu-auth-field eddu-auth-hidden" id="eddu-neon-otp-wrap"><label for="eddu-neon-otp">Código enviado por e-mail</label><input id="eddu-neon-otp" inputmode="numeric" autocomplete="one-time-code" maxlength="10"></div>'+
+      '<div id="eddu-neon-auth-error" class="eddu-auth-error" role="alert"></div>'+
+      '<div class="eddu-auth-actions"><button id="eddu-neon-login" type="submit">Entrar e sincronizar</button>'+
+      '<button id="eddu-neon-signup-mode" class="secondary" type="button">Criar acesso de cliente</button>'+
+      '<button id="eddu-neon-verify" class="secondary eddu-auth-hidden" type="button">Confirmar e-mail</button>'+
+      '<button id="eddu-neon-back" class="secondary eddu-auth-hidden" type="button">Voltar ao login</button></div></form></section>';
     document.body.appendChild(overlay);
-    overlay.querySelector('#eddu-neon-auth-form').addEventListener('submit', async event => {
-      event.preventDefault();
-      const button = overlay.querySelector('#eddu-neon-login');
-      const errorNode = overlay.querySelector('#eddu-neon-auth-error');
-      const email = overlay.querySelector('#eddu-neon-email').value.trim();
-      const password = overlay.querySelector('#eddu-neon-password').value;
-      button.disabled = true;
-      button.textContent = 'Validando acesso…';
-      errorNode.textContent = '';
-      try {
-        await window.EDDU_NEON_SIGNIN(email, password);
-        const session = await window.EDDU_NEON_REFRESH_SESSION();
-        if (!session) throw new Error('A autenticação não retornou uma sessão válida.');
-        overlay.remove();
-        dispatch('eddu-neon-authenticated', { authenticated: true });
-        if (typeof window.EDDU_NEON_SYNC === 'function') await window.EDDU_NEON_SYNC();
-      } catch (error) {
-        errorNode.textContent = String(error?.message || error);
-        button.disabled = false;
-        button.textContent = 'Entrar e sincronizar';
-      }
+    const $=id=>overlay.querySelector('#'+id);
+    const toggle=(id,on)=>$(id).classList.toggle('eddu-auth-hidden',!on);
+    let mode='login',pendingEmail='',pendingPassword='';
+    function showMode(next){
+      mode=next;
+      $('eddu-neon-auth-title').textContent=next==='signup'?'Criar acesso de cliente':next==='verify'?'Confirmar e-mail':'Entrar no ED & DU';
+      $('eddu-neon-auth-description').textContent=next==='signup'?'Informe seus dados para criar uma conta de cliente. O e-mail será confirmado por código.':next==='verify'?'Digite o código recebido no e-mail para vincular o cadastro do salão.':'Entre com sua conta profissional ou cliente.';
+      toggle('eddu-neon-name-wrap',next==='signup'||next==='verify');
+      toggle('eddu-neon-phone-wrap',next==='signup'||next==='verify');
+      toggle('eddu-neon-password-wrap',next!=='verify');
+      toggle('eddu-neon-otp-wrap',next==='verify');
+      toggle('eddu-neon-signup-mode',next==='login');
+      toggle('eddu-neon-verify',next==='verify');
+      toggle('eddu-neon-back',next!=='login');
+      $('eddu-neon-login').textContent=next==='signup'?'Criar conta e enviar código':'Entrar e sincronizar';
+      $('eddu-neon-email').value=pendingEmail||$('eddu-neon-email').value;
+      $('eddu-neon-password').value=pendingPassword||'';
+    }
+    async function linkClient(){
+      const session=await window.EDDU_NEON_REFRESH_SESSION();
+      const token=tokenOf(session);
+      if(!token)throw new Error('Sessão não encontrada após confirmação.');
+      const response=await fetch('/api/client/link',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({name:$('eddu-neon-name').value.trim(),phone:$('eddu-neon-phone').value.trim()})});
+      const payload=await response.json().catch(()=>({}));
+      if(!response.ok||!payload.ok)throw new Error(payload.error||'Não foi possível vincular o cadastro do cliente.');
+      window.__EDDU_USER_ROLE='client';window.__EDDU_CLIENT_LINKED=true;window.__EDDU_CLIENT_PROFILE=payload.client;
+      overlay.remove();dispatch('eddu-neon-client-authenticated',{clientId:payload.client?.id});
+      await window.EDDU_CLIENT_REFRESH?.();
+    }
+    $('eddu-neon-signup-mode').addEventListener('click',()=>{pendingEmail=$('eddu-neon-email').value;pendingPassword=$('eddu-neon-password').value;showMode('signup');});
+    $('eddu-neon-back').addEventListener('click',()=>{showMode('login');});
+    $('eddu-neon-verify').addEventListener('click',async()=>{
+      const button=$('eddu-neon-verify'),errorNode=$('eddu-neon-auth-error');button.disabled=true;errorNode.textContent='';
+      try{
+        await window.EDDU_NEON_VERIFY_EMAIL(pendingEmail||$('eddu-neon-email').value,$('eddu-neon-otp').value);
+        try{await window.EDDU_NEON_SIGNIN(pendingEmail||$('eddu-neon-email').value,pendingPassword||$('eddu-neon-password').value)}catch(_){}
+        const session=await window.EDDU_NEON_REFRESH_SESSION();
+        if(window.__EDDU_USER_ROLE==='client'){overlay.remove();dispatch('eddu-neon-client-authenticated',{clientId:window.__EDDU_CLIENT_PROFILE?.id});return;}
+        await linkClient();
+      }catch(error){errorNode.textContent=String(error?.message||error);}
+      finally{button.disabled=false;}
     });
+    $('eddu-neon-auth-form').addEventListener('submit',async event=>{
+      event.preventDefault();
+      const button=$('eddu-neon-login'),errorNode=$('eddu-neon-auth-error');
+      const email=$('eddu-neon-email').value.trim(),password=$('eddu-neon-password').value;
+      pendingEmail=email;pendingPassword=password;button.disabled=true;errorNode.textContent='';
+      try{
+        if(mode==='signup'){
+          const name=$('eddu-neon-name').value.trim();if(!name)throw new Error('Informe seu nome completo.');
+          await window.EDDU_NEON_SIGNUP(name,email,password);
+          showMode('verify');return;
+        }
+        await window.EDDU_NEON_SIGNIN(email,password);
+        const session=await window.EDDU_NEON_REFRESH_SESSION();
+        if(!session)throw new Error('A autenticação não retornou uma sessão válida.');
+        const role=window.__EDDU_USER_ROLE;
+        if(['admin','owner','super_admin','administrator','professional'].includes(String(role||'').toLowerCase())){
+          overlay.remove();dispatch('eddu-neon-authenticated',{authenticated:true,role});
+          if(typeof window.EDDU_NEON_SYNC==='function')await window.EDDU_NEON_SYNC();
+          return;
+        }
+        if(role==='client'){
+          overlay.remove();dispatch('eddu-neon-client-authenticated',{clientId:window.__EDDU_CLIENT_PROFILE?.id});
+          await window.EDDU_CLIENT_REFRESH?.();return;
+        }
+        if(role==='client_unverified'){
+          await window.EDDU_NEON_SEND_VERIFY(email);showMode('verify');return;
+        }
+        if(role==='client_unlinked'){
+          await linkClient();return;
+        }
+        throw new Error('Este acesso não possui perfil ativo no ED & DU.');
+      }catch(error){errorNode.textContent=String(error?.message||error);}
+      finally{button.disabled=false;}
+    });
+    showMode('login');
   }
-
-  window.__EDDU_NEON_AUTH_REQUIRED = showLogin;
+  window.__EDDU_NEON_AUTH_REQUIRED=showLogin;
   start();
 })();
