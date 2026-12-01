@@ -16,7 +16,7 @@ const TABLES = {
   payments: ['command_id','client_id','amount','method','gateway','brand','installments','status','external_id','idempotency_key','paid_at','metadata'],
   receivables: ['client_id','command_id','description','total_amount','paid_amount','due_at','status','method','metadata'],
   receivable_installments: ['receivable_id','installment_no','amount','due_at','paid_at','status'],
-  payables: ['description','supplier','amount','due_at','paid_at','status','category','card_invoice','metadata'],
+  payables: ['description','supplier','amount','due_at','paid_at','status','category','card_invoice','metadata','classification','paid_amount','cancelled_at','cancelled_reason','attachment_ref'],
   card_invoices: ['card_name','amount','due_at','category','status','metadata'],
   commissions: ['professional_id','command_id','base_amount','commission_rate','commission_amount','paid_amount','status'],
   quotes: ['client_id','professional_id','total_amount','status','payload'],
