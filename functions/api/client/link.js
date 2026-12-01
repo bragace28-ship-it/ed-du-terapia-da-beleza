@@ -31,8 +31,8 @@ export async function onRequestPost({request,env}){
      if(linked.length!==1)return json({ok:false,error:'CLIENT_LINK_CONFLICT'},409);
      client=linked[0];
    }else{
-     const created=await sql`INSERT INTO public.clients(name,email,phone,user_id,status)
-       VALUES(${name},${auth.email},NULLIF(${phone},''),${auth.id},'Ativo') RETURNING id,name,email,phone,user_id`;
+     const created=await sql`INSERT INTO public.clients(name,email,phone,user_id,active)
+       VALUES(${name},${auth.email},NULLIF(${phone},''),${auth.id},true) RETURNING id,name,email,phone,user_id`;
      client=created[0];
    }
    await sql`INSERT INTO public.app_users(auth_user_id,name,email,role,status,permissions)
