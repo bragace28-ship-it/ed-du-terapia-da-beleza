@@ -85,12 +85,11 @@
     const [from,to]=dateRange();
     if (state.status==='Canceladas') rows=rows.filter(x=>x.status==='Cancelada');
     else {
-      rows=rows.filter(x=>x.status!=='Cancelada');
       rows=rows.filter(x=>x.due_at>=from&&x.due_at<=to);
-      if (state.status==='A vencer') rows=rows.filter(x=>['Aberta','Parcial'].includes(dueStatus(x)));
-      if (state.status==='Vencidas') rows=rows.filter(x=>dueStatus(x)==='Vencida');
-      if (state.status==='Parciais') rows=rows.filter(x=>dueStatus(x)==='Parcial');
-      if (state.status==='Quitadas') rows=rows.filter(x=>dueStatus(x)==='Paga');
+      if (state.status==='A vencer') rows=rows.filter(x=>x.status!=='Cancelada'&&['Aberta','Parcial'].includes(dueStatus(x)));
+      if (state.status==='Vencidas') rows=rows.filter(x=>x.status!=='Cancelada'&&dueStatus(x)==='Vencida');
+      if (state.status==='Parciais') rows=rows.filter(x=>x.status!=='Cancelada'&&dueStatus(x)==='Parcial');
+      if (state.status==='Quitadas') rows=rows.filter(x=>x.status!=='Cancelada'&&dueStatus(x)==='Paga');
     }
     return rows.sort((a,b)=>{
       if (a.status==='Cancelada'&&b.status!=='Cancelada') return 1;
@@ -98,7 +97,7 @@
       return String(a.due_at||'9999-12-31').localeCompare(String(b.due_at||'9999-12-31')) || String(a.description||'').localeCompare(String(b.description||''));
     });
   }
-  async function load() {
+  async function load(refreshView=true) {
     if (state.loading) return;
     state.loading=true; state.error='';
     try {
@@ -110,7 +109,7 @@
       toast('Contas a pagar: '+state.error);
     } finally {
       state.loading=false;
-      if (document.getElementById('shade')?.classList.contains('show') && typeof window.render==='function') window.render('payables');
+      if (refreshView && document.getElementById('shade')?.classList.contains('show') && typeof window.render==='function') window.render(window.__EDDU_PAYABLES_RETURN_VIEW==='finance'?'finance':'payables');
     }
   }
   const metric = (label,value,kind,caption) => '<div class="eddu-pay-metric '+kind+'"><small>'+label+'</small><b>'+money(value)+'</b><span>'+caption+'</span></div>';
@@ -174,9 +173,69 @@
       '<label>Observação<input id="edduPayPaymentNotes" placeholder="Opcional"></label>'+
       '<div class="eddu-pay-form-actions"><button class="btn" data-eddu-pay-action="back">Cancelar</button><button class="btn primary" data-eddu-pay-action="save-payment">Confirmar pagamento</button></div></div>';
   }
-  viewsRef.payables = function () { if(!state.loaded&&!state.loading) setTimeout(load,0); return dashboard(); };
-  viewsRef.payableNew = function () { state.editId=null; state.attachment=null; return formView(); };
+  function detailView() {
+    const row=state.rows.find(x=>x.id===state.paymentId);
+    if(!row) return '<h2>Conta não encontrada</h2>';
+    const payments=Array.isArray(row.payments)?row.payments:[];
+    return '<div class="eddu-pay-form"><h2>Histórico da conta</h2><p>'+esc(row.description)+' · Vencimento '+datePt(row.due_at)+'</p>'+
+      '<div class="eddu-pay-payment-balance"><span>Valor original</span><b>'+money(row.amount)+'</b><span>Total pago</span><b>'+money(paidOf(row))+'</b><span>Saldo restante</span><b>'+money(remaining(row))+'</b></div>'+
+      (payments.length?payments.map(p=>'<article class="eddu-pay-compact"><div class="eddu-pay-compact-main"><div class="eddu-pay-compact-top"><b>'+datePt(p.paid_at)+'</b><strong>'+money(p.amount)+'</strong></div><div class="eddu-pay-compact-bottom"><span>'+esc(p.method||'Forma não informada')+' · '+esc(p.notes||'')+'</span></div></div></article>').join(''):'<p class="eddu-pay-empty">Nenhum pagamento registrado.</p>')+
+      '<div class="eddu-pay-form-actions"><button class="btn" data-eddu-pay-action="back">Voltar</button>'+(remaining(row)>0?'<button class="btn primary" data-eddu-pay-action="pay" data-id="'+esc(row.id)+'">Registrar pagamento</button>':'')+'</div></div>';
+  }
+  viewsRef.payables = function () { window.__EDDU_PAYABLES_RETURN_VIEW='payables'; if(!state.loaded&&!state.loading) setTimeout(()=>load(true),0); return dashboard(); };
+  viewsRef.payableNew = function () { window.__EDDU_PAYABLES_RETURN_VIEW='payables'; if(!state.editId)state.editId=null; state.attachment=null; return formView(); };
   viewsRef.payablePayment = paymentView;
+  viewsRef.payableDetails = detailView;
+
+  const financeFilter=window.__EDDU_FINANCE_FILTER=window.__EDDU_FINANCE_FILTER||{period:'Mês',reference:today()};
+  function financeRange(){
+    const ref=new Date((financeFilter.reference||today())+'T12:00:00');
+    if(financeFilter.period==='Dia')return [financeFilter.reference,financeFilter.reference];
+    if(financeFilter.period==='Semana'){const a=new Date(ref);a.setDate(a.getDate()-((a.getDay()+6)%7));const b=new Date(a);b.setDate(b.getDate()+6);return [a.toISOString().slice(0,10),b.toISOString().slice(0,10)];}
+    return [new Date(ref.getFullYear(),ref.getMonth(),1).toISOString().slice(0,10),new Date(ref.getFullYear(),ref.getMonth()+1,0).toISOString().slice(0,10)];
+  }
+  function financePeriodMarkup(){
+    const [from,to]=financeRange();
+    const tx=Array.isArray(window.data?.financialTransactions)?window.data.financialTransactions:[];
+    const dateOf=x=>String(x.paid_at||x.due_date||x.created_at||'').slice(0,10);
+    const inRows=tx.filter(x=>x.direction==='in'&&['paid','paga','recebido'].includes(String(x.status||'').toLowerCase())&&dateOf(x)>=from&&dateOf(x)<=to);
+    let entries=inRows.reduce((n,x)=>n+Number(x.amount||0),0);
+    if(!inRows.length){
+      const receipts=Array.isArray(window.data?.receivables)?window.data.receivables:[];
+      entries=receipts.filter(x=>String(x.due_at||x.due||'').slice(0,10)>=from&&String(x.due_at||x.due||'').slice(0,10)<=to)
+        .reduce((n,x)=>n+Number(x.paid_amount??x.paid??0),0);
+    }
+    const otherPaid=tx.filter(x=>x.direction==='out'&&x.type!=='payable'&&['paid','paga','pago'].includes(String(x.status||'').toLowerCase())&&dateOf(x)>=from&&dateOf(x)<=to)
+      .reduce((n,x)=>n+Number(x.amount||0),0);
+    const payablePaid=state.rows.reduce((n,x)=>n+(x.payments||[]).filter(p=>String(p.paid_at||'').slice(0,10)>=from&&String(p.paid_at||'').slice(0,10)<=to).reduce((s,p)=>s+Number(p.amount||0),0),0);
+    const pending=state.rows.filter(x=>x.status!=='Cancelada'&&x.due_at>=from&&x.due_at<=to).reduce((n,x)=>n+remaining(x),0);
+    const out=otherPaid+payablePaid, result=entries-out, projected=result-pending;
+    return '<section class="eddu-finance-period"><b>Consultar resultado por período</b><div class="eddu-finance-segments">'+['Dia','Semana','Mês'].map(x=>'<button type="button" data-eddu-fin-period="'+x+'" class="'+(financeFilter.period===x?'active':'')+'">'+x+'</button>').join('')+'</div>'+
+      '<label>Data de referência<input id="edduFinanceReference" type="date" value="'+esc(financeFilter.reference||today())+'"></label>'+
+      '<div class="eddu-finance-results"><div><small>Entradas</small><b>'+money(entries)+'</b></div><div><small>Saídas pagas</small><b>'+money(out)+'</b></div><div><small>Saídas pendentes</small><b>'+money(pending)+'</b></div><div><small>Restante realizado</small><b>'+money(result)+'</b></div></div>'+
+      '<div class="eddu-finance-projected">Saldo projetado após pendências <b>'+money(projected)+'</b></div></section>';
+  }
+  const originalFinance=viewsRef.finance;
+  if(typeof originalFinance==='function'){
+    viewsRef.finance=function(){
+      if(!state.loaded&&!state.loading){window.__EDDU_PAYABLES_RETURN_VIEW='finance';setTimeout(()=>load(false),0);}
+      let base=originalFinance();
+      base=base.replace('<div class="fin33 v8-finance">','<div class="fin33 v8-finance eddu-finance-extended">');
+      base=base.replace('<div class="metric-grid">',financePeriodMarkup()+'<div class="metric-grid">');
+      return base;
+    };
+  }
+  document.addEventListener('click',event=>{
+    const button=event.target?.closest?.('[data-eddu-fin-period]');if(!button)return;
+    financeFilter.period=button.getAttribute('data-eddu-fin-period')||'Mês';
+    if(typeof window.render==='function')window.render('finance');
+  });
+  document.addEventListener('change',event=>{
+    if(event.target?.id==='edduFinanceReference'){
+      financeFilter.reference=event.target.value||today();
+      if(typeof window.render==='function')window.render('finance');
+    }
+  });
 
   window.edduPayablesReload=load;
   window.edduFinancePeriodChange=function(){
@@ -211,7 +270,7 @@
       if(action==='back'){window.openSheet('payables');return;}
       if(action==='edit'){state.editId=id;state.attachment=null;window.openSheet('payableNew');return;}
       if(action==='pay'){state.paymentId=id;window.openSheet('payablePayment');return;}
-      if(action==='details'){state.paymentId=id;window.openSheet('payablePayment');return;}
+      if(action==='details'){state.paymentId=id;window.openSheet('payableDetails');return;}
       if(action==='save'){
         const description=$('edduPayDesc')?.value.trim(),amount=Number($('edduPayAmount')?.value),due_at=$('edduPayDue')?.value;
         if(!description||!(amount>0)||!due_at)throw new Error('Preencha descrição, valor e vencimento.');
