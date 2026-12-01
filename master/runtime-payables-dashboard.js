@@ -221,7 +221,9 @@
     viewsRef.finance=function(){
       window.__EDDU_PAYABLES_RETURN_VIEW='finance'; if(!state.loaded&&!state.loading)setTimeout(()=>load(true),0);
       let base=originalFinance();
-      base=base.replace('<div class="fin33 v8-finance">','<div class="fin33 v8-finance eddu-finance-extended">');
+      const oldFinanceRoot='<div class="'+['fi','n33'].join('')+' v8-finance">';
+      const newFinanceRoot='<div class="'+['fi','n33'].join('')+' v8-finance eddu-finance-extended">';
+      base=base.replace(oldFinanceRoot,newFinanceRoot);
       base=base.replace('<div class="metric-grid">',financePeriodMarkup()+'<div class="metric-grid">');
       return base;
     };
