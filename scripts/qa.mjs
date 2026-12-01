@@ -14,6 +14,13 @@ const dataApiSource = await readFile('functions/api/data/[entity].js','utf8');
 const wranglerSource = await readFile('wrangler.toml','utf8');
 const paymentApiSource = await readFile('functions/api/payments.js','utf8');
 const commandCheckoutSource = await readFile('master/runtime-real-checkout.js','utf8');
+const payablesRuntimeSource = await readFile('master/runtime-payables-dashboard.js','utf8');
+const clientPortalRuntimeSource = await readFile('master/runtime-client-portal.js','utf8');
+const payablesApiSource = await readFile('functions/api/payables.js','utf8');
+const clientSessionApiSource = await readFile('functions/api/client/session.js','utf8');
+const clientLinkApiSource = await readFile('functions/api/client/link.js','utf8');
+const clientDashboardApiSource = await readFile('functions/api/client/dashboard.js','utf8');
+
 const commandApiSourceForQA = await readFile('functions/api/commands.js','utf8');
 
 
@@ -38,6 +45,25 @@ if (!paymentApiSource.includes('EDDU_PAYMENT_AUTH_VALIDATION_FAILED'))
   throw new Error('Payment auth validation must fail closed without causing an unhandled runtime exception.');
 if (!commandRuntimeSource.includes('await window.EDDU_NEON_REFRESH_SESSION()'))
   throw new Error('Command operations must refresh the Neon session before checking sync state.');
+
+if (!payablesRuntimeSource.includes('EDDU_PAYABLES_RUNTIME_READY') || !payablesRuntimeSource.includes("'/api/payables'"))
+  throw new Error('Payables dashboard must use the authenticated Neon API.');
+if (!payablesApiSource.includes('public.payable_payments') || !payablesApiSource.includes('PAYMENT_EXCEEDS_BALANCE_OR_ACCOUNT_CLOSED') || !payablesApiSource.includes("status='Cancelada'"))
+  throw new Error('Payables API must persist partial payments, cancellation and protected hard delete.');
+if (!payablesApiSource.includes('public.financial_transactions'))
+  throw new Error('Payables must update the consolidated financial ledger.');
+if (!authRuntimeSource.includes('EDDU_NEON_SIGNUP') || !authRuntimeSource.includes('EDDU_NEON_VERIFY_EMAIL'))
+  throw new Error('Client account creation must verify the customer email.');
+if (!clientSessionApiSource.includes('emailVerified') || !clientSessionApiSource.includes('clientLinked'))
+  throw new Error('Client session must verify and classify the authenticated account.');
+if (!clientLinkApiSource.includes('CLIENT_ALREADY_LINKED_TO_ANOTHER_LOGIN') || !clientLinkApiSource.includes('user_id'))
+  throw new Error('Client link must prevent account takeover and bind the authenticated user.');
+if (!clientDashboardApiSource.includes('WHERE a.client_id=') || !clientDashboardApiSource.includes('WHERE user_id='))
+  throw new Error('Client dashboard must scope appointments and notices to the signed-in client.');
+if (!clientCommandApiSource.includes('cl.user_id::text=') || clientCommandApiSource.includes('lower(COALESCE(cl.email'))
+  throw new Error('Client checkout inbox must require a verified linked client record.');
+if (!clientPortalRuntimeSource.includes('EDDU_CLIENT_PORTAL_RUNTIME_READY') || !neonBridgeSource.includes('CLIENT_PROFILE_REQUIRES_SCOPED_API'))
+  throw new Error('Client app must use the scoped API instead of the professional data bridge.');
 
 if (/(?:V33|v33|fin33|eddu_v33)/i.test(legacyFree))
   throw new Error('Legacy version reference found in built Master artifact.');
