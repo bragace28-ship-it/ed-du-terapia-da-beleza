@@ -1,0 +1,48 @@
+import { neon } from '@neondatabase/serverless';
+const DEFAULT_AUTH_URL='https://ep-sweet-meadow-b43jne0i.neonauth.c-6.us-east-2.aws.neon.tech/neondb/auth';
+const json=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store, private','Vary':'Cookie, Authorization'}});
+async function auth(request,env){
+ const a=request.headers.get('Authorization')||'',c=request.headers.get('Cookie')||'';if(!a&&!c)return null;
+ const h=new Headers({Accept:'application/json'});if(a)h.set('Authorization',a);if(c)h.set('Cookie',c);
+ const r=await fetch(String(env.NEON_AUTH_URL||DEFAULT_AUTH_URL).replace(/\/+$/,'')+'/get-session',{headers:h,signal:AbortSignal.timeout(8000),redirect:'error'});
+ if(!r.ok)return null;const p=await r.json();if(!p?.user?.id||!p?.session)return null;
+ return {id:String(p.user.id),email:String(p.user.email||'').trim().toLowerCase(),emailVerified:p.user.emailVerified===true};
+}
+export async function onRequestGet({request,env}){
+ if(!env.NEON_DATABASE_URL)return json({ok:false,error:'DATABASE_NOT_CONFIGURED'},503);
+ const user=await auth(request,env);if(!user)return json({ok:false,error:'UNAUTHORIZED'},401);if(!user.emailVerified)return json({ok:false,error:'EMAIL_NOT_VERIFIED'},403);
+ const sql=neon(env.NEON_DATABASE_URL);
+ const clients=await sql`SELECT id,name,email,phone FROM public.clients WHERE user_id=${user.id} LIMIT 2`;
+ if(clients.length!==1)return json({ok:false,error:clients.length?'CLIENT_LINK_AMBIGUOUS':'CLIENT_NOT_LINKED'},403);
+ const client=clients[0];
+ const appointments=await sql`
+  SELECT a.id,a.starts_at,a.ends_at,a.status,a.notes,
+   COALESCE((SELECT json_agg(json_build_object('id',s.id,'name',s.name) ORDER BY s.name)
+    FROM public.appointment_services aps JOIN public.services s ON s.id=aps.service_id WHERE aps.appointment_id=a.id),'[]'::json) AS services,
+   p.name AS professional
+  FROM public.appointments a LEFT JOIN public.professionals p ON p.id=a.professional_id
+  WHERE a.client_id=${client.id}
+  ORDER BY a.starts_at DESC LIMIT 100
+ `;
+ const commands=await sql`
+  SELECT c.id,c.status,c.total,c.subtotal,c.discount,c.created_at,
+   COALESCE((SELECT json_agg(json_build_object('description',i.description,'quantity',i.quantity,'total',i.total) ORDER BY i.created_at)
+    FROM public.command_items i WHERE i.command_id=c.id),'[]'::json) AS items
+  FROM public.commands c WHERE c.client_id=${client.id}
+  ORDER BY c.created_at DESC LIMIT 50
+ `;
+ const notifications=await sql`SELECT id,type,title,message,metadata,read_at,created_at
+   FROM public.notifications WHERE user_id=${user.id} ORDER BY created_at DESC LIMIT 50`;
+ return json({ok:true,client,appointments,commands,notifications});
+}
+export async function onRequestPatch({request,env}){
+ if(!env.NEON_DATABASE_URL)return json({ok:false,error:'DATABASE_NOT_CONFIGURED'},503);
+ const user=await auth(request,env);if(!user)return json({ok:false,error:'UNAUTHORIZED'},401);if(!user.emailVerified)return json({ok:false,error:'EMAIL_NOT_VERIFIED'},403);
+ const origin=request.headers.get('Origin');try{if(!origin||new URL(origin).origin!==new URL(request.url).origin)return json({ok:false,error:'INVALID_ORIGIN'},403);}catch{return json({ok:false,error:'INVALID_ORIGIN'},403);}
+ let body;try{body=await request.json()}catch{return json({ok:false,error:'INVALID_BODY'},400);}
+ if(!body.id)return json({ok:false,error:'NOTIFICATION_ID_REQUIRED'},400);
+ const sql=neon(env.NEON_DATABASE_URL);
+ const rows=await sql`UPDATE public.notifications SET read_at=now() WHERE id=${body.id} AND user_id=${user.id} RETURNING id,read_at`;
+ if(!rows.length)return json({ok:false,error:'NOTIFICATION_NOT_FOUND'},404);
+ return json({ok:true,notification:rows[0]});
+}
