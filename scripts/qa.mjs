@@ -88,10 +88,11 @@ if (!agendaSyncSource.includes('function timeOptions(') ||
 if (!agendaSyncSource.includes('services:selectedServices.map(selected=>({service_id:selected.id,price:Number(selected.price_base ?? selected.price ?? 0),duration_minutes:Number(selected.duration_minutes||60)}))') ||
     !appointmentApiSource.includes('INSERT INTO public.appointment_services'))
   throw new Error('Agenda must persist each selected service in the atomic Neon appointment transaction.');
-if (!agendaRebuildSource.includes('edduServiceSelect') ||
+if (!agendaRebuildSource.includes('data-eddu-agenda-service') ||
     !agendaRebuildSource.includes('apt-service-checkbox') ||
+    !agendaRebuildSource.includes('edduAgendaServiceSummary') ||
     !agendaRebuildSource.includes('edduAddServiceFromAgenda'))
-  throw new Error('Multi-service dropdown must preserve selected service inputs and Add Service action.');
+  throw new Error('Multi-service checklist must preserve selected service inputs, show totals, and retain Add Service action.');
 if (!agendaDataGuardSource.includes('window.EDDU_AGENDA_DATA_GUARD_READY=true') || !agendaDataGuardSource.includes('if(Array.isArray(value))') || !html.includes('EDDU_AGENDA_DATA_GUARD_READY'))
   throw new Error('Agenda collection guard must normalize arrays before navigation and rendering.');
 if (!dataApiSource.includes('function cleanPayload(table, body, partial = false)') ||
@@ -178,7 +179,7 @@ if (!paymentApiSource.includes("createRemoteJWKSet, jwtVerify") ||
     !paymentApiSource.includes("paymentJwks(authUrlForRequest(request,env))") ||
     !agendaRebuildSource.includes("edduAgendaServiceOptions") ||
     !agendaRebuildSource.includes("edduAgendaServiceSummary") ||
-    !commandOperationsSource.includes("Nenhum profissional ativo foi carregado do Neon.") ||
+    !commandRuntimeSource.includes("Nenhum profissional ativo foi carregado do Neon.") ||
     !legacyCheckoutGuardSource.includes('#inst option[value="12"]'))
   throw new Error('Runtime regression: payment JWT auth, readable multi-service agenda picker, command catalog pre-sync, and legacy 12x removal must be present.');
 if (!paymentApiSource.includes("method==='debit_card'?['PagBank']") ||
