@@ -1,4 +1,5 @@
 import { neon } from '@neondatabase/serverless';
+import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { authUrlForRequest } from './_lib/auth.js';
 const json=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store, private','Vary':'Cookie, Authorization'}});
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -6,16 +7,36 @@ const clean=v=>String(v??'').trim();
 const digits=v=>clean(v).replace(/\D/g,'');
 const money=v=>Math.round(Number(v||0)*100)/100;
 const DEFAULT_AUTH_URL='https://ep-royal-tooth-b42x1lhg.neonauth.c-6.us-east-2.aws.neon.tech/neondb/auth';
+const paymentJwksCache=new Map();
+function paymentJwks(base){
+ const url=String(base||DEFAULT_AUTH_URL).replace(/\/+$/,'');
+ if(!paymentJwksCache.has(url))paymentJwksCache.set(url,createRemoteJWKSet(new URL(url+'/.well-known/jwks.json')));
+ return {resolver:paymentJwksCache.get(url),issuer:new URL(url).origin};
+}
 async function validateSession(request,env){
- const cookie=request.headers.get('Cookie')||'',authorization=request.headers.get('Authorization')||'';
- if(!cookie&&!/^Bearer\s+\S+/i.test(authorization))return null;
- const headers=new Headers({Accept:'application/json'});if(cookie)headers.set('Cookie',cookie);if(authorization)headers.set('Authorization',authorization);
- try {
-  const r=await fetch(authUrlForRequest(request,env)+'/get-session',{headers,signal:AbortSignal.timeout(8000),redirect:'error'});
-  if(!r.ok)return null;const p=await r.json();if(!p?.user?.id||!p?.session)return null;
+ const authorization=request.headers.get('Authorization')||'';
+ const match=authorization.match(/^Bearer\s+(.+)$/i);
+ if(match){
+  try{
+   const {resolver,issuer}=paymentJwks(authUrlForRequest(request,env));
+   const {payload}=await jwtVerify(match[1],resolver,{issuer});
+   if(!payload?.sub)return null;
+   return {id:String(payload.sub),email:String(payload.email||'').trim().toLowerCase()};
+  }catch(error){
+   console.warn('EDDU_PAYMENT_AUTH_REJECTED',String(error?.code||error?.message||'JWT_INVALID'));
+   return null;
+  }
+ }
+ const cookie=request.headers.get('Cookie')||'';
+ if(!cookie)return null;
+ try{
+  const r=await fetch(authUrlForRequest(request,env)+'/get-session',{headers:{Accept:'application/json',Cookie:cookie},signal:AbortSignal.timeout(8000),redirect:'error'});
+  if(!r.ok)return null;
+  const p=await r.json();
+  if(!p?.user?.id||!p?.session)return null;
   if(p.session.expiresAt&&new Date(p.session.expiresAt).getTime()<=Date.now())return null;
   return {id:String(p.user.id),email:String(p.user.email||'').trim().toLowerCase()};
- } catch(error) {
+ }catch(error){
   console.error('EDDU_PAYMENT_AUTH_VALIDATION_FAILED',String(error?.message||error));
   return null;
  }
