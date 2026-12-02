@@ -34,6 +34,8 @@ const clientDashboardApiSource = await readFile('functions/api/client/dashboard.
 const e2eReleaseGateSource = await readFile('scripts/e2e-release-gate.mjs','utf8');
 
 const commandApiSourceForQA = await readFile('functions/api/commands.js','utf8');
+if ((commandApiSourceForQA.match(/INSERT INTO public\\.command_items\\(/g)||[]).length!==2 || /INSERT INTO public\\.command_items\\([^)]*\\btotal\\b/.test(commandApiSourceForQA))
+  throw new Error('Command item writes must omit the database-generated total column for both create and update.');
 const safeModalSource = await readFile('master/runtime-safe-modal.js','utf8');
 const navigationHardeningSource = await readFile('master/runtime-navigation-hardening.js','utf8');
 
