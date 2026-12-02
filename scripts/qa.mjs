@@ -29,6 +29,8 @@ if (commandRuntimeSource.includes('EDDU_PUBLIC_DEV_MODE') || !commandRuntimeSour
 
 if (!agendaSyncSource.includes('async function requireSession()') || !agendaSyncSource.includes('await requireSession();'))
   throw new Error('Agenda writes must refresh the Neon session instead of trusting a stale session flag.');
+if (!agendaSyncSource.includes('async function ensureAgendaCatalogReady()') || !agendaSyncSource.includes('await ensureAgendaCatalogReady();') || !agendaSyncSource.includes('O Neon não confirmou o carregamento do catálogo.'))
+  throw new Error('Agenda form must not show an empty catalog when Neon synchronization has failed.');
 if (!authRuntimeSource.includes('client.auth.signIn.email') || !authRuntimeSource.includes('showLogin();'))
   throw new Error('Neon Auth login must remain enabled for staff access.');
 if (!paymentApiSource.includes('EDDU_PAYMENT_AUTH_VALIDATION_FAILED'))
