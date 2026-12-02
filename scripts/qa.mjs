@@ -74,6 +74,17 @@ if (!payablesApiSource.includes('public.financial_transactions'))
   throw new Error('Payables must update the consolidated financial ledger.');
 if (!dataApiSource.includes("'classification','paid_amount','cancelled_at','cancelled_reason','attachment_ref'"))
   throw new Error('Generic Neon persistence must accept all new payables columns.');
+const gatewayRuntimeSource = await readFile('master/runtime-gateway-settings.js','utf8');
+if (!gatewayRuntimeSource.includes("client.update('payment_gateway_configs'") ||
+    !gatewayRuntimeSource.includes("client.insert('payment_gateway_configs'") ||
+    !gatewayRuntimeSource.includes('data-eddu-gateway-action="save"'))
+  throw new Error('Smart Gateway settings must persist through the authenticated Neon API.');
+if (!payablesApiSource.includes("gatewayConfigAllows(config,method)") ||
+    !payablesApiSource.includes("gatewayConfigAllows(gatewayConfig,method)") ||
+    !payablesApiSource.includes("neon_gateway_config"))
+  throw new Error('Checkout ranking and payment creation must enforce persisted gateway rules and rates.');
+if (!dataApiSource.includes("payment_gateway_configs: ['gateway','active','pix_enabled','credit_card_enabled','fee_config']"))
+  throw new Error('Generic Neon API must support persisted gateway settings.');
 if (!payablesApiSource.includes("const FINANCE_ADMIN_EMAILS = new Set") ||
     !payablesApiSource.includes("canManageFinance(user, auth)") ||
     !payablesApiSource.includes("String(user?.auth_user_id || '') === String(auth.id)"))
