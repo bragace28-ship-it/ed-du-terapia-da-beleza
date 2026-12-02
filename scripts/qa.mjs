@@ -11,6 +11,7 @@ const commandRuntimeSource = await readFile('master/runtime-command-operations.j
 const authRuntimeSource = await readFile('master/neon-auth-client.js','utf8');
 const neonBridgeSource = await readFile('master/neon-live-bridge.js','utf8');
 const dataApiSource = await readFile('functions/api/data/[entity].js','utf8');
+const payablesRlsMigrationSource = await readFile('db/006_car5_payable_payments_rls.sql','utf8');
 const wranglerSource = await readFile('wrangler.toml','utf8');
 const paymentApiSource = await readFile('functions/api/payments.js','utf8');
 const commandCheckoutSource = await readFile('master/runtime-real-checkout.js','utf8');
@@ -33,6 +34,11 @@ if (!safeModalSource.includes('EDDU_SAFE_MODAL_RUNTIME_READY') || !safeModalSour
 if (/panel\.addEventListener\(['"]click['"][^\n]*stopPropagation/.test(safeModalSource) ||
     /sheet\.addEventListener\(['"]click['"][^\n]*stopPropagation/.test(safeModalSource))
   throw new Error('Modal content must preserve bubbling to document-level save/cancel/delete handlers.');
+if (!safeModalSource.includes("event.stopImmediatePropagation()") ||
+    !safeModalSource.includes("window.closeSheet?.()") ||
+    !safeModalSource.includes("event.key === 'Escape'") ||
+    !safeModalSource.includes("normalizeButtons"))
+  throw new Error('Modal close and Escape actions must work without blocking internal save handlers.');
 if (!html.includes('EDDU_SAFE_MODAL_RUNTIME_READY'))
   throw new Error('Safe modal runtime is missing from the built Master artifact.');
 if (/<form\\b/i.test(html) || /\\bonsubmit\\s*=/i.test(html))
@@ -79,6 +85,10 @@ if (!payablesApiSource.includes('public.financial_transactions'))
 if (!dataApiSource.includes("'classification','paid_amount','cancelled_at','cancelled_reason','attachment_ref'"))
   throw new Error('Generic Neon persistence must accept all new payables columns.');
 const gatewayRuntimeSource = await readFile('master/runtime-gateway-settings.js','utf8');
+if (!payablesRlsMigrationSource.includes("eddu_two_admins_only_card_invoices") ||
+    !payablesRlsMigrationSource.includes("AS RESTRICTIVE") ||
+    !payablesRlsMigrationSource.includes("eddu_restrict_payable_ledger_to_two_admins"))
+  throw new Error('RLS migration must restrict card invoices and payable ledger rows to the two admins.');
 if (!cardInvoiceRuntimeSource.includes("action:'card_invoice'") ||
     !cardInvoiceRuntimeSource.includes("payload.invoice?.payable?.id") ||
     !dataApiSource.includes("table === 'payables' || table === 'card_invoices'") ||
