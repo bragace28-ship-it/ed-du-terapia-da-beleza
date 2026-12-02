@@ -22,6 +22,14 @@ const clientLinkApiSource = await readFile('functions/api/client/link.js','utf8'
 const clientDashboardApiSource = await readFile('functions/api/client/dashboard.js','utf8');
 
 const commandApiSourceForQA = await readFile('functions/api/commands.js','utf8');
+const safeModalSource = await readFile('master/runtime-safe-modal.js','utf8');
+
+if (!safeModalSource.includes('EDDU_SAFE_MODAL_RUNTIME_READY') || !safeModalSource.includes("event.key === 'Escape'") || !safeModalSource.includes("querySelectorAll('button:not([type])')"))
+  throw new Error('Safe modal runtime must normalize button types and close with Escape.');
+if (!html.includes('EDDU_SAFE_MODAL_RUNTIME_READY'))
+  throw new Error('Safe modal runtime is missing from the built Master artifact.');
+if (/<form\\b/i.test(html) || /\\bonsubmit\\s*=/i.test(html))
+  throw new Error('Unexpected native form/onsubmit found; review submit semantics before release.');
 
 
 if (!authRuntimeSource.includes('window.EDDU_PUBLIC_DEV_MODE = false;') || authRuntimeSource.includes('PUBLIC_DEV_MODE = true') || authRuntimeSource.includes('publicDevelopment:true'))
