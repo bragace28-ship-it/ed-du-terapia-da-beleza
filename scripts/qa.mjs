@@ -73,8 +73,8 @@ if (!agendaSyncSource.includes('async function requireSession()') || !agendaSync
   throw new Error('Agenda writes must refresh the Neon session instead of trusting a stale session flag.');
 if (!agendaDataGuardSource.includes('window.EDDU_AGENDA_DATA_GUARD_READY=true') || !agendaDataGuardSource.includes('if(Array.isArray(value))') || !html.includes('EDDU_AGENDA_DATA_GUARD_READY'))
   throw new Error('Agenda collection guard must normalize arrays before navigation and rendering.');
-if (!authRuntimeSource.includes('ep-royal-tooth-b42x1lhg.neonauth') || authRuntimeSource.includes('ep-sweet-meadow-b43jne0i') || !clientSessionApiSource.includes('ep-royal-tooth-b42x1lhg.neonauth'))
-  throw new Error('QA Preview must authenticate against its own Neon Auth branch, not the production endpoint.');
+if (!clientSessionApiSource.includes('ep-sweet-meadow-b43jne0i.neonauth') || !appConfigSource.includes('env?.NEON_AUTH_URL'))
+  throw new Error('Server Auth must default to production while allowing an isolated preview endpoint override.');
 if (!authRuntimeSource.includes("fetch('/api/app-config'") || !authRuntimeSource.includes('AUTH_URL=String(config.authUrl)') || !authRuntimeSource.includes('DATA_API_URL=String(config.dataApiUrl)'))
   throw new Error('Browser Neon Auth must load the active deployment URLs instead of hardcoding the QA branch.');
 if (!appConfigSource.includes('env?.NEON_AUTH_URL') || !appConfigSource.includes('env?.NEON_DATA_API_URL') || !appConfigSource.includes('ep-sweet-meadow-b43jne0i'))
