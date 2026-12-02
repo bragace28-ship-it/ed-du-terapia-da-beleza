@@ -18,7 +18,8 @@
   const data=window.data||(window.data={});
   data.clients=[payload.client];
   const services=new Map(), appointmentServices=[];
-  data.appointments=(payload.appointments||[]).map(a=>{
+  const sourceAppointments=Array.isArray(payload.appointments)?payload.appointments:(Array.isArray(payload.appointments?.data)?payload.appointments.data:(Array.isArray(payload.appointments?.rows)?payload.appointments.rows:[]));
+  data.appointments=sourceAppointments.map(a=>{
    const list=Array.isArray(a.services)?a.services:[];
    for(const service of list){services.set(service.id,service);appointmentServices.push({appointment_id:a.id,service_id:service.id});}
    return {...a,client_id:payload.client.id,client:payload.client.name,service_names:list.map(x=>x.name),service:list.map(x=>x.name).join(' + '),service_name:list.map(x=>x.name).join(' + '),professional:a.professional||'Profissional'};
