@@ -46,11 +46,22 @@ async function applicationUser(sql, auth) {
   }
   return user;
 }
-function canManageFinance(user) {
-  if (['admin','owner','super_admin','administrator'].includes(String(user?.role || '').toLowerCase())) return true;
-  const p = user?.permissions;
-  if (Array.isArray(p)) return p.includes('*') || p.includes('finance') || p.includes('finance.*') || p.includes('payables');
-  return !!(p && typeof p === 'object' && (p['*'] === true || p.finance === true || p['finance.*'] === true || p.payables === true || p.finance?.create === true || p.finance?.read === true || p.finance?.update === true));
+const FINANCE_ADMIN_EMAILS = new Set([
+  'bragace28@gmail.com',
+  'fedgard67@gmail.com'
+]);
+function canManageFinance(user, auth) {
+  const email = clean(user?.email).toLowerCase();
+  const authEmail = clean(auth?.email).toLowerCase();
+  return Boolean(
+    auth?.id &&
+    String(user?.auth_user_id || '') === String(auth.id) &&
+    email &&
+    email === authEmail &&
+    FINANCE_ADMIN_EMAILS.has(email) &&
+    String(user?.role || '').toLowerCase() === 'admin' &&
+    ['active','ativo'].includes(String(user?.status || '').toLowerCase())
+  );
 }
 function validOrigin(request) {
   const origin = request.headers.get('Origin');
@@ -62,7 +73,7 @@ async function context(request, env) {
   if (!auth) throw Object.assign(new Error('UNAUTHORIZED'), { status:401 });
   const sql = neon(env.NEON_DATABASE_URL);
   const user = await applicationUser(sql, auth);
-  if (!user || !canManageFinance(user)) throw Object.assign(new Error('FORBIDDEN'), { status:403 });
+  if (!user || !canManageFinance(user, auth)) throw Object.assign(new Error('FORBIDDEN'), { status:403 });
   return { sql, auth, user };
 }
 function validateAccount(body) {
