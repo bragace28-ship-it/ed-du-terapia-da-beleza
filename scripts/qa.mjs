@@ -278,8 +278,10 @@ if (!agendaWorkflowSource.includes("button.closest('.option,.card,article")) thr
 if (!agendaWorkflowSource.includes('window.__EDDU_SELECTED_DAY')) throw new Error('Agenda lifecycle does not track the selected calendar day.');
 console.log('Persistent command authentication and per-appointment lifecycle regression QA: PASS');
 const clientAgendaSource = agendaSyncSource.slice(agendaSyncSource.indexOf('function clientAppointmentsView'),agendaSyncSource.indexOf("window.addEventListener('eddu-neon-data-loaded'"));
-for (const token of ['apt-service-checkbox','aptServicesSummary','for (const selected of selectedServices)','appointment_services','price_base','service_names'])
+for (const token of ['apt-service-checkbox','aptServicesSummary','selectedServices.map(selected=>({service_id:selected.id','price_base'])
   if (!agendaSyncSource.includes(token)) throw new Error('Professional multi-service booking or pricing is missing: '+token);
+if (!appointmentApiSource.includes('INSERT INTO public.appointment_services') || !appointmentApiSource.includes('jsonb_to_recordset') || !appointmentApiSource.includes('INSERT INTO public.appointments'))
+  throw new Error('Multi-service appointments must be saved atomically with every appointment_services row in Neon.');
 if (/money\(|unit_price|price_base|R\$/i.test(clientAgendaSource))
   throw new Error('Professional service prices leaked into the client appointment view.');
 if (!agendaWorkflowSource.includes('await window.edduCreateCommandFromAppointment') || !agendaWorkflowSource.includes('await window.edduSaveCommandDraft()') || !agendaWorkflowSource.includes('window.edduOpenCommandForEdit') || !agendaWorkflowSource.includes('const existing=rows(\'commands\')'))
