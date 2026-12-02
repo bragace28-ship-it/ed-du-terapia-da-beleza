@@ -41,7 +41,7 @@
       // Better Auth's password-recovery endpoints are used instead of
       // writing credentials or password hashes directly to Postgres.
       window.EDDU_NEON_REQUEST_PASSWORD_RESET=async(email,redirectTo)=>{
-        const response=await fetch(AUTH_URL.replace(/\\/+$/,'')+'/request-password-reset',{
+        const response=await fetch(AUTH_URL.replace(/\/+$/,'')+'/request-password-reset',{
           method:'POST',headers:{Accept:'application/json','Content-Type':'application/json'},
           body:JSON.stringify({email:String(email).trim(),redirectTo:String(redirectTo)})
         });
@@ -50,7 +50,7 @@
         return payload;
       };
       window.EDDU_NEON_RESET_PASSWORD=async(token,newPassword)=>{
-        const response=await fetch(AUTH_URL.replace(/\\/+$/,'')+'/reset-password',{
+        const response=await fetch(AUTH_URL.replace(/\/+$/,'')+'/reset-password',{
           method:'POST',headers:{Accept:'application/json','Content-Type':'application/json'},
           body:JSON.stringify({token:String(token),newPassword:String(newPassword)})
         });
