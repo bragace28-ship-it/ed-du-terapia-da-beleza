@@ -44,11 +44,8 @@
       });
     }
 
-    const panel = sheet();
-    if (panel && !panel.dataset.edduSafeModalBound) {
-      panel.dataset.edduSafeModalBound = 'true';
-      panel.addEventListener('click', event => event.stopPropagation());
-    }
+    // Do not stop propagation inside the sheet. Module action handlers are
+    // delegated from document and must receive save/cancel/delete button clicks.
 
     const close = shade.querySelector('.close');
     if (close) {
