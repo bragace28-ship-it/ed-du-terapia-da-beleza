@@ -94,6 +94,9 @@ if (!agendaDataGuardSource.includes('window.EDDU_AGENDA_DATA_GUARD_READY=true') 
 const serverAuthSources = [appointmentApiSource,dataApiSource,paymentApiSource,commandApiSourceForQA,payablesApiSource,receivablesApiSource,clientSessionApiSource,clientLinkApiSource,clientDashboardApiSource,clientCommandApiSource];
 if (!authRoutingSource.includes('QA_PREVIEW_HOST') || !authRoutingSource.includes('QA_AUTH_URL') || !authRoutingSource.includes('DEFAULT_AUTH_URL') || serverAuthSources.some(source=>!source.includes('authUrlForRequest')))
   throw new Error('Every server API must validate Neon sessions against the active deployment auth issuer (isolated QA or production).');
+const healthApiSource = await readFile('functions/api/health.js','utf8');
+if (!healthApiSource.includes("current_setting('neon.branch_id',true)") || !healthApiSource.includes("QA_BRANCH_ID='br-square-term-b4stibgs'") || !healthApiSource.includes("PRODUCTION_BRANCH_ID='br-late-darkness-b4d18yt1'") || !healthApiSource.includes("databaseTarget:'mismatch'"))
+  throw new Error('Health check must fail closed when Preview and production connect to the wrong Neon branch.');
 if (!authRuntimeSource.includes("fetch('/api/app-config'") || !authRuntimeSource.includes('AUTH_URL=String(config.authUrl)') || !authRuntimeSource.includes('DATA_API_URL=String(config.dataApiUrl)'))
   throw new Error('Browser Neon Auth must load the active deployment URLs instead of hardcoding the QA branch.');
 if (!appConfigSource.includes('env?.NEON_AUTH_URL') || !appConfigSource.includes('env?.NEON_DATA_API_URL') || !appConfigSource.includes('ep-sweet-meadow-b43jne0i'))
