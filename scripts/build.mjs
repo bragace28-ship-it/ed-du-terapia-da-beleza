@@ -21,6 +21,7 @@ const validationFiles=[
   'master/runtime-navigation-hardening.js',
   'master/runtime-safe-modal.js',
   'master/runtime-gateway-settings.js',
+  'master/runtime-receivables.js',
   'master/runtime-real-checkout.js',
   'master/runtime-production-guard.js',
   'master/neon-live-bridge.js',
@@ -38,6 +39,7 @@ const validationFiles=[
   'functions/api/client/link.js',
   'functions/api/client/dashboard.js',
   'functions/api/payables.js',
+  'functions/api/receivables.js',
   'functions/api/_lib/payment-settlement.js',
   'functions/api/webhooks/asaas.js',
   'functions/api/webhooks/pagbank.js',
@@ -98,7 +100,8 @@ const runtimeFiles=[
   'master/runtime-client-portal.js',
   'master/runtime-payables-dashboard.js',
   'master/runtime-safe-modal.js',
-  'master/runtime-gateway-settings.js'
+  'master/runtime-gateway-settings.js',
+  'master/runtime-receivables.js'
 ];
 const runtimeBlocks=[];
 for(const file of runtimeFiles){
