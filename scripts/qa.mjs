@@ -174,6 +174,13 @@ if (!receivablesRuntimeSource.includes("window.views.receivables") ||
     !receivablesRuntimeSource.includes("request('POST',{action:'payment'"))
   throw new Error('Receivables module must use real Neon CRUD and payment actions.');
 
+if (!paymentApiSource.includes("createRemoteJWKSet, jwtVerify") ||
+    !paymentApiSource.includes("paymentJwks(authUrlForRequest(request,env))") ||
+    !agendaRebuildSource.includes("edduAgendaServiceOptions") ||
+    !agendaRebuildSource.includes("edduAgendaServiceSummary") ||
+    !commandOperationsSource.includes("Nenhum profissional ativo foi carregado do Neon.") ||
+    !legacyCheckoutGuardSource.includes('#inst option[value="12"]'))
+  throw new Error('Runtime regression: payment JWT auth, readable multi-service agenda picker, command catalog pre-sync, and legacy 12x removal must be present.');
 if (!paymentApiSource.includes("method==='debit_card'?['PagBank']") ||
     !paymentApiSource.includes("config.debit_enabled===true") ||
     !paymentApiSource.includes("SELECT gateway,active,pix_enabled,debit_enabled,credit_card_enabled,fee_config FROM public.payment_gateway_configs") ||
