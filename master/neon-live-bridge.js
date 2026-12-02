@@ -27,6 +27,8 @@
     anamneses: 'anamneses',
     before_after_gallery: 'before_after_gallery',
     open_finance_connections: 'open_finance_connections',
+    payment_gateway_configs: 'payment_gateway_configs',
+    bank_transactions: 'bank_transactions',
     loyalty_accounts: 'loyalty_accounts',
     loyalty_transactions: 'loyalty_transactions',
     credit_accounts: 'credit_accounts',
@@ -46,7 +48,10 @@
     loyalty_transactions: 'loyaltyTransactions', credit_accounts: 'creditAccounts',
     credit_alerts: 'creditAlerts', recurring_payments: 'recurringPayments',
     ocr_documents: 'ocrDocuments', before_after_gallery: 'beforeAfterGallery',
-    open_finance_connections: 'openFinanceConnections', account_actions: 'accountActions'
+    open_finance_connections: 'openFinanceConnections',
+    payment_gateway_configs: 'paymentGatewayConfigs',
+    bank_transactions: 'bankTransactions',
+    account_actions: 'accountActions'
   };
   const state = () => window.data && typeof window.data === 'object' ? window.data : (window.data = {});
   const waitReady = async () => {
