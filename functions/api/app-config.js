@@ -12,11 +12,17 @@ function endpoint(value,fallback,suffix){
     return url.toString().replace(/\/+$/,'');
   }catch{return fallback;}
 }
+const QA_PREVIEW_SUFFIX='.ed-du-terapia-da-beleza-master-v46-qa.pages.dev';
+const QA_AUTH_URL='https://ep-royal-tooth-b42x1lhg.neonauth.c-6.us-east-2.aws.neon.tech/neondb/auth';
+const QA_DATA_API_URL='https://ep-royal-tooth-b42x1lhg.apirest.c-6.us-east-2.aws.neon.tech/neondb/rest/v1';
 export async function onRequest({request,env}){
   if(request.method!=='GET') return json({ok:false,error:'METHOD_NOT_ALLOWED'},405);
+  const host=new URL(request.url).hostname.toLowerCase();
+  const isQaPreview=host==='ed-du-terapia-da-beleza-master-v46-qa.pages.dev'||host.endsWith(QA_PREVIEW_SUFFIX);
   return json({
     ok:true,
-    authUrl:endpoint(env?.NEON_AUTH_URL,DEFAULT_AUTH_URL,'/neondb/auth'),
-    dataApiUrl:endpoint(env?.NEON_DATA_API_URL,DEFAULT_DATA_API_URL,'/neondb/rest/v1')
+    environment:isQaPreview?'qa-preview':'production',
+    authUrl:isQaPreview?QA_AUTH_URL:endpoint(env?.NEON_AUTH_URL,DEFAULT_AUTH_URL,'/neondb/auth'),
+    dataApiUrl:isQaPreview?QA_DATA_API_URL:endpoint(env?.NEON_DATA_API_URL,DEFAULT_DATA_API_URL,'/neondb/rest/v1')
   });
 }
