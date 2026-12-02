@@ -62,6 +62,18 @@ if (!payablesApiSource.includes('public.financial_transactions'))
   throw new Error('Payables must update the consolidated financial ledger.');
 if (!dataApiSource.includes("'classification','paid_amount','cancelled_at','cancelled_reason','attachment_ref'"))
   throw new Error('Generic Neon persistence must accept all new payables columns.');
+if (!payablesApiSource.includes("const FINANCE_ADMIN_EMAILS = new Set") ||
+    !payablesApiSource.includes("canManageFinance(user, auth)") ||
+    !payablesApiSource.includes("String(user?.auth_user_id || '') === String(auth.id)"))
+  throw new Error('Dedicated payables API must require one of the two linked admin identities.');
+if (!dataApiSource.includes("const EXCLUSIVE_PAYABLE_ADMIN_EMAILS = new Set") ||
+    !dataApiSource.includes("if (table === 'payables')") ||
+    !dataApiSource.includes("allowed(user, table, method, authUser)"))
+  throw new Error('Generic data API must not expose payables to broad finance/admin permissions.');
+for (const email of ['bragace28@gmail.com','fedgard67@gmail.com']) {
+  if (!payablesApiSource.includes(email) || !dataApiSource.includes(email))
+    throw new Error('Both authorized payables administrators must remain in both API allowlists.');
+}
 if (!clientDashboardApiSource.includes('CLIENT_ROLE_REQUIRED') || !clientDashboardApiSource.includes('isLinkedClient(sql,user)'))
   throw new Error('Client dashboard and notice mutations must require an active linked client role.');
 if (!clientCommandApiSource.includes('CLIENT_ROLE_REQUIRED') || !clientCommandApiSource.includes("lower(role) IN ('client','cliente')"))
