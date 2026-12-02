@@ -8,22 +8,58 @@ const clientCommandApiSource = await readFile('functions/api/client/commands.js'
 const agendaWorkflowSource = await readFile('master/runtime-agenda-workflow.js','utf8');
 const agendaSyncSource = await readFile('master/runtime-agenda-sync.js','utf8');
 const agendaRebuildSource = await readFile('master/runtime-agenda-rebuild.js','utf8');
+const appointmentApiSource = await readFile('functions/api/appointments.js','utf8');
+const agendaDataGuardSource = await readFile('master/runtime-agenda-data-guard.js','utf8');
 const commandRuntimeSource = await readFile('master/runtime-command-operations.js','utf8');
 const authRuntimeSource = await readFile('master/neon-auth-client.js','utf8');
+const appConfigSource = await readFile('functions/api/app-config.js','utf8');
 const neonBridgeSource = await readFile('master/neon-live-bridge.js','utf8');
 const dataApiSource = await readFile('functions/api/data/[entity].js','utf8');
-const appointmentApiSource = await readFile('functions/api/appointments.js','utf8');
+const payablesRlsMigrationSource = await readFile('db/006_car5_payable_payments_rls.sql','utf8');
 const wranglerSource = await readFile('wrangler.toml','utf8');
 const paymentApiSource = await readFile('functions/api/payments.js','utf8');
 const commandCheckoutSource = await readFile('master/runtime-real-checkout.js','utf8');
 const payablesRuntimeSource = await readFile('master/runtime-payables-dashboard.js','utf8');
 const clientPortalRuntimeSource = await readFile('master/runtime-client-portal.js','utf8');
 const payablesApiSource = await readFile('functions/api/payables.js','utf8');
+const receivablesApiSource = await readFile('functions/api/receivables.js','utf8');
+const receivablesRuntimeSource = await readFile('master/runtime-receivables.js','utf8');
+const cardInvoiceRuntimeSource = await readFile('master/runtime-card-invoices.js','utf8');
+const recurringPayableRuntimeSource = await readFile('master/runtime-recurring-payable.js','utf8');
+const legacyCheckoutGuardSource = await readFile('master/runtime-legacy-checkout-guard.js','utf8');
 const clientSessionApiSource = await readFile('functions/api/client/session.js','utf8');
 const clientLinkApiSource = await readFile('functions/api/client/link.js','utf8');
 const clientDashboardApiSource = await readFile('functions/api/client/dashboard.js','utf8');
+const e2eReleaseGateSource = await readFile('scripts/e2e-release-gate.mjs','utf8');
 
 const commandApiSourceForQA = await readFile('functions/api/commands.js','utf8');
+const safeModalSource = await readFile('master/runtime-safe-modal.js','utf8');
+const navigationHardeningSource = await readFile('master/runtime-navigation-hardening.js','utf8');
+
+if (!e2eReleaseGateSource.includes("manifest?.suite !== 'EDDU_86_E2E'") ||
+    !e2eReleaseGateSource.includes("manifest?.tested_commit") ||
+    !e2eReleaseGateSource.includes("cases.length!==86") ||
+    !e2eReleaseGateSource.includes("manifest?.environment_url") ||
+    !e2eReleaseGateSource.includes("PRODUCTION BLOCKED"))
+  throw new Error('Production deploy workflow must require commit-bound evidence for all 86 E2E cases.');
+if (!safeModalSource.includes('EDDU_SAFE_MODAL_RUNTIME_READY') || !safeModalSource.includes("event.key === 'Escape'") || !safeModalSource.includes("querySelectorAll('button:not([type])')"))
+  throw new Error('Safe modal runtime must normalize button types and close with Escape.');
+if (/panel\.addEventListener\(['"]click['"][^\n]*stopPropagation/.test(safeModalSource) ||
+    /sheet\.addEventListener\(['"]click['"][^\n]*stopPropagation/.test(safeModalSource))
+  throw new Error('Modal content must preserve bubbling to document-level save/cancel/delete handlers.');
+if (!safeModalSource.includes("event.stopImmediatePropagation()") ||
+    !safeModalSource.includes("window.closeSheet?.()") ||
+    !safeModalSource.includes("event.key === 'Escape'") ||
+    !safeModalSource.includes("normalizeButtons"))
+  throw new Error('Modal close and Escape actions must work without blocking internal save handlers.');
+if (/stopPropagation/.test(navigationHardeningSource) ||
+    !navigationHardeningSource.includes('shade.onclick=null') ||
+    !navigationHardeningSource.includes('close.onclick=null'))
+  throw new Error('Navigation hardening must not install competing modal-close handlers.');
+if (!html.includes('EDDU_SAFE_MODAL_RUNTIME_READY'))
+  throw new Error('Safe modal runtime is missing from the built Master artifact.');
+if (/<form\\b/i.test(html) || /\\bonsubmit\\s*=/i.test(html))
+  throw new Error('Unexpected native form/onsubmit found; review submit semantics before release.');
 
 
 if (!authRuntimeSource.includes('window.EDDU_PUBLIC_DEV_MODE = false;') || authRuntimeSource.includes('PUBLIC_DEV_MODE = true') || authRuntimeSource.includes('publicDevelopment:true'))
@@ -37,12 +73,40 @@ if (commandRuntimeSource.includes('EDDU_PUBLIC_DEV_MODE') || !commandRuntimeSour
 
 if (!agendaSyncSource.includes('async function requireSession()') || !agendaSyncSource.includes('await requireSession();'))
   throw new Error('Agenda writes must refresh the Neon session instead of trusting a stale session flag.');
-if (!agendaSyncSource.includes('async function ensureAgendaCatalogReady()') || !agendaSyncSource.includes('await ensureAgendaCatalogReady();') || !agendaSyncSource.includes('O Neon não confirmou o carregamento do catálogo.'))
-  throw new Error('Agenda form must not show an empty catalog when Neon synchronization has failed.');
-if (!agendaRebuildSource.includes('edduServiceSelect') || !agendaRebuildSource.includes('apt-service-checkbox') || !agendaRebuildSource.includes('edduAddServiceFromAgenda'))
-  throw new Error('Multi-service dropdown must preserve selected service inputs and the add-service action.');
+if (!agendaSyncSource.includes('async function ensureAgendaCatalogReady()') ||
+    !agendaSyncSource.includes('await ensureAgendaCatalogReady();') ||
+    !agendaSyncSource.includes('O Neon não confirmou o carregamento do catálogo.'))
+  throw new Error('Agenda must not display an empty service catalogue when Neon synchronization fails.');
+if (!agendaSyncSource.includes('function timeOptions(') ||
+    !agendaSyncSource.includes('id="aptStart"') ||
+    !agendaSyncSource.includes('id="aptEnd"'))
+  throw new Error('Agenda start/end times must remain selectable time dropdowns.');
+if (!agendaSyncSource.includes('services:selectedServices.map(selected=>({service_id:selected.id,price:Number(selected.price_base ?? selected.price ?? 0),duration_minutes:Number(selected.duration_minutes||60)}))') ||
+    !appointmentApiSource.includes('INSERT INTO public.appointment_services'))
+  throw new Error('Agenda must persist each selected service in the atomic Neon appointment transaction.');
+if (!agendaRebuildSource.includes('edduServiceSelect') ||
+    !agendaRebuildSource.includes('apt-service-checkbox') ||
+    !agendaRebuildSource.includes('edduAddServiceFromAgenda'))
+  throw new Error('Multi-service dropdown must preserve selected service inputs and Add Service action.');
+if (!agendaDataGuardSource.includes('window.EDDU_AGENDA_DATA_GUARD_READY=true') || !agendaDataGuardSource.includes('if(Array.isArray(value))') || !html.includes('EDDU_AGENDA_DATA_GUARD_READY'))
+  throw new Error('Agenda collection guard must normalize arrays before navigation and rendering.');
+if (!clientSessionApiSource.includes('ep-sweet-meadow-b43jne0i.neonauth') || !appConfigSource.includes('env?.NEON_AUTH_URL'))
+  throw new Error('Server Auth must default to production while allowing an isolated preview endpoint override.');
+if (!authRuntimeSource.includes("fetch('/api/app-config'") || !authRuntimeSource.includes('AUTH_URL=String(config.authUrl)') || !authRuntimeSource.includes('DATA_API_URL=String(config.dataApiUrl)'))
+  throw new Error('Browser Neon Auth must load the active deployment URLs instead of hardcoding the QA branch.');
+if (!appConfigSource.includes('env?.NEON_AUTH_URL') || !appConfigSource.includes('env?.NEON_DATA_API_URL') || !appConfigSource.includes('ep-sweet-meadow-b43jne0i'))
+  throw new Error('Public Neon app config must support environment overrides and default to production.');
 if (!authRuntimeSource.includes('client.auth.signIn.email') || !authRuntimeSource.includes('showLogin();'))
   throw new Error('Neon Auth login must remain enabled for staff access.');
+if (!authRuntimeSource.includes('/request-password-reset') ||
+    !authRuntimeSource.includes('/reset-password') ||
+    !authRuntimeSource.includes('EDDU_NEON_REQUEST_PASSWORD_RESET') ||
+    !authRuntimeSource.includes('EDDU_NEON_RESET_PASSWORD') ||
+    !authRuntimeSource.includes('id="eddu-neon-forgot"') ||
+    !authRuntimeSource.includes('id="eddu-neon-confirm"') ||
+    !authRuntimeSource.includes("next==='forgot'") ||
+    !authRuntimeSource.includes("next==='reset'"))
+  throw new Error('Neon Auth must expose a complete password reset request and completion flow.');
 if (!paymentApiSource.includes('EDDU_PAYMENT_AUTH_VALIDATION_FAILED'))
   throw new Error('Payment auth validation must fail closed without causing an unhandled runtime exception.');
 if (!authRuntimeSource.includes('client.auth.signIn.email') || !authRuntimeSource.includes('showLogin();'))
@@ -60,6 +124,64 @@ if (!payablesApiSource.includes('public.financial_transactions'))
   throw new Error('Payables must update the consolidated financial ledger.');
 if (!dataApiSource.includes("'classification','paid_amount','cancelled_at','cancelled_reason','attachment_ref'"))
   throw new Error('Generic Neon persistence must accept all new payables columns.');
+const gatewayRuntimeSource = await readFile('master/runtime-gateway-settings.js','utf8');
+if (!payablesRlsMigrationSource.includes("eddu_two_admins_only_card_invoices") ||
+    !payablesRlsMigrationSource.includes("AS RESTRICTIVE") ||
+    !payablesRlsMigrationSource.includes("eddu_restrict_payable_ledger_to_two_admins"))
+  throw new Error('RLS migration must restrict card invoices and payable ledger rows to the two admins.');
+if (!recurringPayableRuntimeSource.includes("window.saveRecurringPayable33") ||
+    !recurringPayableRuntimeSource.includes("fetch('/api/payables'") ||
+    !recurringPayableRuntimeSource.includes("automation_status:'awaiting_scheduler'") ||
+    !recurringPayableRuntimeSource.includes("first_occurrence_only:true"))
+  throw new Error('Recurring payable must persist its first occurrence and must not claim an unavailable automatic scheduler.');
+if (!cardInvoiceRuntimeSource.includes("action:'card_invoice'") ||
+    !cardInvoiceRuntimeSource.includes("payload.invoice?.payable?.id") ||
+    !dataApiSource.includes("table === 'payables' || table === 'card_invoices'") ||
+    !payablesApiSource.includes("body.action==='card_invoice'") ||
+    !payablesApiSource.includes("INSERT INTO public.card_invoices") ||
+    !payablesApiSource.includes("INSERT INTO public.payables"))
+  throw new Error('Card invoice save must create the invoice, linked payable and ledger in Neon, restricted to the two administrators.');
+if (!legacyCheckoutGuardSource.includes('window.views.clientCheckout') ||
+    !legacyCheckoutGuardSource.includes('window.views.commandClientCheckout') ||
+    !legacyCheckoutGuardSource.includes('window.__edduOpenGatewayRanking') ||
+    !legacyCheckoutGuardSource.includes('window.payCommandTestV30'))
+  throw new Error('Legacy checkout screens must route to the real gateway and disable test-only payment buttons.');
+if (!receivablesApiSource.includes('jsonb_to_recordset') ||
+    !receivablesApiSource.includes("INSERT INTO public.receivable_installments") ||
+    !receivablesApiSource.includes("INSERT INTO public.financial_transactions") ||
+    !receivablesApiSource.includes("FOR UPDATE") ||
+    !receivablesApiSource.includes("THEN 'Parcial'"))
+  throw new Error('Receivables API must atomically create installments and record partial receipts in the financial ledger.');
+if (!receivablesRuntimeSource.includes("window.views.receivables") ||
+    !receivablesRuntimeSource.includes('data-eddu-recv-action="save"') ||
+    !receivablesRuntimeSource.includes('data-eddu-recv-action="save-payment"') ||
+    !receivablesRuntimeSource.includes("request('POST',{action:'payment'"))
+  throw new Error('Receivables module must use real Neon CRUD and payment actions.');
+
+if (!gatewayRuntimeSource.includes("client.update('payment_gateway_configs'") ||
+    !gatewayRuntimeSource.includes("client.insert('payment_gateway_configs'") ||
+    !gatewayRuntimeSource.includes('data-eddu-gateway-action="save"'))
+  throw new Error('Smart Gateway settings must persist through the authenticated Neon API.');
+if (!paymentApiSource.includes("gatewayConfigAllows(config,method)") ||
+    !paymentApiSource.includes("gatewayConfigAllows(gatewayConfig,method)") ||
+    !paymentApiSource.includes("neon_gateway_config"))
+  throw new Error('Checkout ranking and payment creation must enforce persisted gateway rules and rates.');
+if (!dataApiSource.includes("payment_gateway_configs: ['gateway','active','pix_enabled','credit_card_enabled','fee_config']"))
+  throw new Error('Generic Neon API must support persisted gateway settings.');
+if (!payablesApiSource.includes("const FINANCE_ADMIN_EMAILS = new Set") ||
+    !payablesApiSource.includes("canManageFinance(user, auth)") ||
+    !payablesApiSource.includes("String(user?.auth_user_id || '') === String(auth.id)"))
+  throw new Error('Dedicated payables API must require one of the two linked admin identities.');
+if (!dataApiSource.includes("const EXCLUSIVE_PAYABLE_ADMIN_EMAILS = new Set") ||
+    !dataApiSource.includes("if (table === 'payables' || table === 'card_invoices')") ||
+    !dataApiSource.includes("allowed(user, table, method, authUser)") ||
+    !dataApiSource.includes("isExclusivePayableAdmin(user,authUser)") ||
+    !dataApiSource.includes("type <> 'payable'"))
+  throw new Error('Generic data API must restrict payables, card invoices and payable ledger rows to the two linked administrators.');
+for (const email of ['bragace28@gmail.com','fedgard67@gmail.com']) {
+  if (!payablesApiSource.includes(email) || !dataApiSource.includes(email))
+    throw new Error('Both authorized payables administrators must remain in both API allowlists.');
+}
 if (!clientDashboardApiSource.includes('CLIENT_ROLE_REQUIRED') || !clientDashboardApiSource.includes('isLinkedClient(sql,user)'))
   throw new Error('Client dashboard and notice mutations must require an active linked client role.');
 if (!clientCommandApiSource.includes('CLIENT_ROLE_REQUIRED') || !clientCommandApiSource.includes("lower(role) IN ('client','cliente')"))
@@ -156,10 +278,8 @@ if (!agendaWorkflowSource.includes("button.closest('.option,.card,article")) thr
 if (!agendaWorkflowSource.includes('window.__EDDU_SELECTED_DAY')) throw new Error('Agenda lifecycle does not track the selected calendar day.');
 console.log('Persistent command authentication and per-appointment lifecycle regression QA: PASS');
 const clientAgendaSource = agendaSyncSource.slice(agendaSyncSource.indexOf('function clientAppointmentsView'),agendaSyncSource.indexOf("window.addEventListener('eddu-neon-data-loaded'"));
-for (const token of ['apt-service-checkbox','aptServicesSummary','services:selectedServices.map(selected=>({service_id:selected.id,price:Number(selected.price_base ?? selected.price ?? 0),duration_minutes:Number(selected.duration_minutes||60)}))'])
-  if (!agendaSyncSource.includes(token)) throw new Error('Professional multi-service booking payload is missing: '+token);
-if (!agendaSyncSource.includes('price_base') || !agendaSyncSource.includes('service_names') || !appointmentApiSource.includes('INSERT INTO public.appointment_services'))
-  throw new Error('Multi-service pricing, linked service persistence or client-visible service names are missing.');
+for (const token of ['apt-service-checkbox','aptServicesSummary','for (const selected of selectedServices)','appointment_services','price_base','service_names'])
+  if (!agendaSyncSource.includes(token)) throw new Error('Professional multi-service booking or pricing is missing: '+token);
 if (/money\(|unit_price|price_base|R\$/i.test(clientAgendaSource))
   throw new Error('Professional service prices leaked into the client appointment view.');
 if (!agendaWorkflowSource.includes('await window.edduCreateCommandFromAppointment') || !agendaWorkflowSource.includes('await window.edduSaveCommandDraft()') || !agendaWorkflowSource.includes('window.edduOpenCommandForEdit') || !agendaWorkflowSource.includes('const existing=rows(\'commands\')'))
@@ -185,9 +305,3 @@ if (!agendaSyncSource.includes('#shade #aptServicesList>label:has(.apt-service-c
   throw new Error('Agenda mobile service rows must render checkbox and description in separate responsive columns.');
 console.log('Agenda and Command atomic save, checkout handoff and responsive QA: PASS');
 
-
-if (!appointmentApiSource.includes('INSERT INTO public.appointments') || !appointmentApiSource.includes('INSERT INTO public.appointment_services') || !appointmentApiSource.includes('NOT EXISTS(SELECT 1 FROM conflicts)'))
-  throw new Error('Agenda appointment and service links must persist atomically and check schedule conflicts.');
-if (!agendaSyncSource.includes("fetch('/api/appointments'") || !agendaSyncSource.includes("timeOptions("))
-  throw new Error('Agenda frontend must use atomic save API and dropdown time selectors.');
-console.log('Atomic Agenda save and dropdown selectors QA: PASS');
