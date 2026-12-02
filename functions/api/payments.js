@@ -132,7 +132,7 @@ export async function onRequestGet({request,env}){
  const amount=money(u.searchParams.get('amount')),method=clean(u.searchParams.get('method')||'pix').toLowerCase(),installments=Math.max(1,Math.min(6,Number(u.searchParams.get('installments'))||1));
  if(!(amount>0)||!['pix','debit_card','card'].includes(method))return json({ok:false,error:'amount/method inválido'},400);
  const candidates=method==='debit_card'?['PagBank']:method==='pix'?['PagBank','Asaas']:installments>1?['PagBank','Asaas']:['PagBank','Asaas','Stripe'];
- const savedConfigs=await sql`SELECT gateway,active,pix_enabled,credit_card_enabled,fee_config FROM public.payment_gateway_configs WHERE gateway IN ('pagbank','asaas','stripe')`;
+ const savedConfigs=await sql`SELECT gateway,active,pix_enabled,debit_enabled,credit_card_enabled,fee_config FROM public.payment_gateway_configs WHERE gateway IN ('pagbank','asaas','stripe')`;
  const configs=Object.fromEntries(savedConfigs.map(x=>[String(x.gateway).toLowerCase(),x]));
  const ranking=candidates.map(g=>{
    const config=configs[g.toLowerCase()]||null;
