@@ -90,19 +90,21 @@ const EXCLUSIVE_PAYABLE_ADMIN_EMAILS = new Set([
   'bragace28@gmail.com',
   'fedgard67@gmail.com'
 ]);
+function isExclusivePayableAdmin(user,authUser){
+  const email=String(user?.email||'').trim().toLowerCase();
+  const authEmail=String(authUser?.email||'').trim().toLowerCase();
+  return Boolean(
+    authUser?.id &&
+    String(user?.auth_user_id||'')===String(authUser.id) &&
+    email && email===authEmail &&
+    EXCLUSIVE_PAYABLE_ADMIN_EMAILS.has(email) &&
+    String(user?.role||'').toLowerCase()==='admin' &&
+    ['active','ativo'].includes(String(user?.status||'').toLowerCase())
+  );
+}
 function allowed(user, table, method, authUser) {
   if (table === 'payables' || table === 'card_invoices') {
-    const email = String(user?.email || '').trim().toLowerCase();
-    const authEmail = String(authUser?.email || '').trim().toLowerCase();
-    return Boolean(
-      authUser?.id &&
-      String(user?.auth_user_id || '') === String(authUser.id) &&
-      email &&
-      email === authEmail &&
-      EXCLUSIVE_PAYABLE_ADMIN_EMAILS.has(email) &&
-      String(user?.role || '').toLowerCase() === 'admin' &&
-      ['active','ativo'].includes(String(user?.status || '').toLowerCase())
-    );
+    return isExclusivePayableAdmin(user,authUser);
   }
   if (['admin','owner','super_admin','administrator'].includes(String(user.role || '').toLowerCase())) return true;
   const key = PERMISSIONS[table];
@@ -177,9 +179,11 @@ async function handler({ request, env, params }) {
       const limit = Math.min(Math.max(Number(url.searchParams.get('limit') || 100), 1), MAX_LIMIT);
       const hasCreatedAt = await sql`SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name=${table} AND column_name='created_at' LIMIT 1`;
       const order = hasCreatedAt.length ? 'created_at DESC NULLS LAST' : 'id';
+      const hidePayableLedger = table === 'financial_transactions' && !isExclusivePayableAdmin(user,authUser);
+      const scope = hidePayableLedger ? " AND type <> 'payable'" : '';
       const rows = id
-        ? await sql.query(`SELECT * FROM public.${table} WHERE id = $1 LIMIT 1`, [id])
-        : await sql.query(`SELECT * FROM public.${table} ORDER BY ${order} LIMIT ${limit}`, []);
+        ? await sql.query(`SELECT * FROM public.${table} WHERE id = $1${scope} LIMIT 1`, [id])
+        : await sql.query(`SELECT * FROM public.${table} WHERE 1=1${scope} ORDER BY ${order} LIMIT ${limit}`, []);
       return json({ ok:true, entity:table, data:rows });
     }
     let body = {};
@@ -191,6 +195,8 @@ async function handler({ request, env, params }) {
     }
     if (method === 'POST') {
       const row = cleanPayload(table, body);
+      if (table === 'financial_transactions' && row.type === 'payable' && !isExclusivePayableAdmin(user,authUser))
+        return json({ ok:false, error:'FORBIDDEN_PAYABLE_LEDGER' },403);
       const keys = Object.keys(row);
       if (!keys.length) return json({ ok:false, error:'EMPTY_PAYLOAD' }, 400);
       const columns = keys.join(', ');
@@ -201,17 +207,22 @@ async function handler({ request, env, params }) {
     if (method === 'PATCH') {
       if (!body.id) return json({ ok:false, error:'ID_REQUIRED' }, 400);
       const row = cleanPayload(table, body);
+      const exclusiveFinanceAdmin=isExclusivePayableAdmin(user,authUser);
+      if (table === 'financial_transactions' && !exclusiveFinanceAdmin && row.type === 'payable')
+        return json({ ok:false, error:'FORBIDDEN_PAYABLE_LEDGER' },403);
       const keys = Object.keys(row);
       if (!keys.length) return json({ ok:false, error:'EMPTY_PAYLOAD' }, 400);
       const hasUpdatedAt = await sql`SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name=${table} AND column_name='updated_at' LIMIT 1`;
       const assignments = keys.map((key, index) => key + ' = $' + (index + 1));
       if (hasUpdatedAt.length) assignments.push('updated_at = now()');
-      const rows = await sql.query(`UPDATE public.${table} SET ${assignments.join(', ')} WHERE id = $${keys.length + 1} RETURNING *`, [...keys.map(key => row[key]), body.id]);
+      const scope = table === 'financial_transactions' && !exclusiveFinanceAdmin ? " AND type <> 'payable'" : '';
+      const rows = await sql.query(`UPDATE public.${table} SET ${assignments.join(', ')} WHERE id = ${keys.length + 1}${scope} RETURNING *`, [...keys.map(key => row[key]), body.id]);
       return rows.length ? json({ ok:true, entity:table, data:rows[0] }) : json({ ok:false, error:'NOT_FOUND' }, 404);
     }
     const id = body?.id || new URL(request.url).searchParams.get('id');
     if (!id) return json({ ok:false, error:'ID_REQUIRED' }, 400);
-    const rows = await sql.query(`DELETE FROM public.${table} WHERE id = $1 RETURNING id`, [id]);
+    const deleteScope = table === 'financial_transactions' && !isExclusivePayableAdmin(user,authUser) ? " AND type <> 'payable'" : '';
+    const rows = await sql.query(`DELETE FROM public.${table} WHERE id = $1${deleteScope} RETURNING id`, [id]);
     return rows.length ? json({ ok:true, entity:table, id:rows[0].id }) : json({ ok:false, error:'NOT_FOUND' }, 404);
   } catch (error) {
     if (error?.name === 'AbortError') return json({ ok:false, error:'AUTH_TIMEOUT' }, 504);
