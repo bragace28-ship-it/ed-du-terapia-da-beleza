@@ -7,6 +7,7 @@ const commandApiSource = await readFile('functions/api/commands.js','utf8');
 const clientCommandApiSource = await readFile('functions/api/client/commands.js','utf8');
 const agendaWorkflowSource = await readFile('master/runtime-agenda-workflow.js','utf8');
 const agendaSyncSource = await readFile('master/runtime-agenda-sync.js','utf8');
+const agendaRebuildSource = await readFile('master/runtime-agenda-rebuild.js','utf8');
 const commandRuntimeSource = await readFile('master/runtime-command-operations.js','utf8');
 const authRuntimeSource = await readFile('master/neon-auth-client.js','utf8');
 const neonBridgeSource = await readFile('master/neon-live-bridge.js','utf8');
@@ -38,6 +39,8 @@ if (!agendaSyncSource.includes('async function requireSession()') || !agendaSync
   throw new Error('Agenda writes must refresh the Neon session instead of trusting a stale session flag.');
 if (!agendaSyncSource.includes('async function ensureAgendaCatalogReady()') || !agendaSyncSource.includes('await ensureAgendaCatalogReady();') || !agendaSyncSource.includes('O Neon não confirmou o carregamento do catálogo.'))
   throw new Error('Agenda form must not show an empty catalog when Neon synchronization has failed.');
+if (!agendaRebuildSource.includes('edduServiceSelect') || !agendaRebuildSource.includes('apt-service-checkbox') || !agendaRebuildSource.includes('edduAddServiceFromAgenda'))
+  throw new Error('Multi-service dropdown must preserve selected service inputs and the add-service action.');
 if (!authRuntimeSource.includes('client.auth.signIn.email') || !authRuntimeSource.includes('showLogin();'))
   throw new Error('Neon Auth login must remain enabled for staff access.');
 if (!paymentApiSource.includes('EDDU_PAYMENT_AUTH_VALIDATION_FAILED'))
