@@ -64,8 +64,24 @@
       '<option value="'+escapeHtml(item.id)+'" '+(item.id===selected?'selected':'')+'>'+escapeHtml(item.name)+'</option>'
     ).join('');
   }
-  function openAdd(day) {
+  async function openAdd(day) {
     const date = day || localDate(new Date());
+    try {
+      await requireSession();
+      const [clientRows, professionalRows, serviceRows] = await Promise.all([
+        api().get('clients', { limit:500 }),
+        api().get('professionals', { limit:500 }),
+        api().get('services', { limit:500 })
+      ]);
+      window.data = window.data || {};
+      window.data.clients = Array.isArray(clientRows) ? clientRows : [];
+      window.data.professionals = Array.isArray(professionalRows) ? professionalRows : [];
+      window.data.services = Array.isArray(serviceRows) ? serviceRows : [];
+    } catch (error) {
+      console.error('[EDDU] fresh agenda catalog load failed', error);
+      toast('Não foi possível carregar clientes, profissionais e serviços do Neon: ' + String(error?.message || error));
+      return;
+    }
     const clients = rows('clients').filter(x => x.active !== false && String(x.status || 'Ativo').toLowerCase() !== 'inativo');
     const professionals = rows('professionals').filter(x => x.active !== false && String(x.status || 'Ativo').toLowerCase() !== 'inativo');
     const services = rows('services').filter(x => x.active !== false && String(x.status || 'Ativo').toLowerCase() !== 'inativo');
