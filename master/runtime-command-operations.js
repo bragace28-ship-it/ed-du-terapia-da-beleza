@@ -207,7 +207,16 @@
     event.preventDefault();event.stopPropagation();if(b.dataset.busy==='1')return;b.dataset.busy='1';
     const action=b.dataset.edduCommandAction,id=b.dataset.commandId;
     try{
-      if(action==='new'){window.__EDDU_COMMAND_LIST_VIEW='hub';draftNew();}
+      if(action==='new'){
+        await api();
+        await window.EDDU_NEON_SYNC?.();
+        const catalogStatus=window.__EDDU_NEON_ENTITY_STATUS||{};
+        if(catalogStatus.professionals?.ok===false)throw new Error('Não foi possível carregar os profissionais do Neon: '+catalogStatus.professionals.error);
+        if(!rows('professionals').some(x=>x.active!==false))throw new Error('Nenhum profissional ativo foi carregado do Neon.');
+        if(!rows('clients').some(x=>x.active!==false))throw new Error('Nenhum cliente ativo foi carregado do Neon.');
+        if(!rows('services').some(x=>x.active!==false))throw new Error('Nenhum serviço ativo foi carregado do Neon.');
+        window.__EDDU_COMMAND_LIST_VIEW='hub';draftNew();
+      }
       else if(action==='ongoing'){window.__EDDU_COMMAND_LIST_VIEW='ongoing';window.__EDDU_COMMAND_MODE='list';refresh();}
       else if(action==='awaiting'){window.__EDDU_COMMAND_LIST_VIEW='awaiting';window.__EDDU_COMMAND_MODE='list';refresh();}
       else if(action==='hub'){window.__EDDU_COMMAND_LIST_VIEW='hub';window.__EDDU_COMMAND_MODE='list';refresh();}
