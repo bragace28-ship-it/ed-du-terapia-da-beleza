@@ -59,12 +59,59 @@
     const needle = String(name || '').trim().toLocaleLowerCase('pt-BR');
     return list.find(x => String(x.name || '').trim().toLocaleLowerCase('pt-BR') === needle) || null;
   }
+  function timeOptions(selected, step=15) {
+    const options=['<option value="">Selecione</option>'];
+    for(let minutes=0;minutes<24*60;minutes+=step){
+      const h=String(Math.floor(minutes/60)).padStart(2,'0'),m=String(minutes%60).padStart(2,'0'),v=h+':'+m;
+      options.push('<option value="'+v+'" '+(v===selected?'selected':'')+'>'+v+'</option>');
+    }
+    return options.join('');
+  }
   function selectOptions(list, selected, placeholder) {
     return '<option value="">'+escapeHtml(placeholder)+'</option>'+list.map(item =>
       '<option value="'+escapeHtml(item.id)+'" '+(item.id===selected?'selected':'')+'>'+escapeHtml(item.name)+'</option>'
     ).join('');
   }
-  function openAdd(day) {
+  async function ensureAgendaCatalogReady() {
+    if (typeof window.EDDU_NEON_SYNC !== 'function') {
+      throw new Error('O serviço de sincronização do Neon não foi inicializado.');
+    }
+    if (window.__EDDU_NEON_SYNCING) {
+      const connected = await new Promise(resolve => {
+        let timeout = null;
+        let finished = false;
+        const finish = value => {
+          if (finished) return;
+          finished = true;
+          if (timeout) clearTimeout(timeout);
+          window.removeEventListener('eddu-neon-sync-complete', onComplete);
+          resolve(value);
+        };
+        const onComplete = event => finish(event.detail?.connected === true);
+        window.addEventListener('eddu-neon-sync-complete', onComplete, { once:true });
+        timeout = setTimeout(() => finish(false), 15000);
+        if (!window.__EDDU_NEON_SYNCING) finish(window.__EDDU_NEON_CONNECTED === true);
+      });
+      if (!connected || window.__EDDU_NEON_CONNECTED !== true) {
+        throw new Error(window.__EDDU_NEON_LAST_ERROR || 'O Neon não confirmou o carregamento do catálogo.');
+      }
+      return true;
+    }
+    const connected = await window.EDDU_NEON_SYNC();
+    if (connected !== true || window.__EDDU_NEON_CONNECTED !== true) {
+      throw new Error(window.__EDDU_NEON_LAST_ERROR || 'O Neon não confirmou o carregamento do catálogo.');
+    }
+    return true;
+  }
+
+  async function openAdd(day) {
+    try {
+      await ensureAgendaCatalogReady();
+    } catch (error) {
+      console.error('[EDDU] appointment catalog sync failed', error);
+      toast('Não foi possível carregar clientes, profissionais e serviços do Neon. '+String(error?.message || error));
+      return;
+    }
     const date = day || localDate(new Date());
     const clients = rows('clients').filter(x => x.active !== false && String(x.status || 'Ativo').toLowerCase() !== 'inativo');
     const professionals = rows('professionals').filter(x => x.active !== false && String(x.status || 'Ativo').toLowerCase() !== 'inativo');
@@ -89,11 +136,16 @@
       '<div class="card"><label>Cliente</label>'+clientField+
       '<label>Profissional</label>'+professionalField+
       '<label>Serviços do atendimento</label><p class="sub">Selecione quantos procedimentos forem necessários. Os valores aparecem somente nesta tela profissional.</p>'+serviceField+
-      '<div class="row"><div><label>Data</label><input id="aptDate" type="date" value="'+escapeHtml(date)+'" required></div><div><label>Início</label><input id="aptStart" type="time" value="10:00" required></div></div>'+
-      '<div class="row"><div><label>Término</label><input id="aptEnd" type="time" value="11:00" required></div><div><label>Status</label><select id="aptStatus"><option value="Confirmado">Confirmado</option><option value="Pendente">Pendente</option></select></div></div>'+
+      '<div class="row"><div><label>Data</label><input id="aptDate" type="date" value="'+escapeHtml(date)+'" required></div><div><label>Início</label><select id="aptStart" required>'+timeOptions("10:00")+'</select></div></div>'+
+      '<div class="row"><div><label>Término</label><select id="aptEnd" required>'+timeOptions("11:00")+'</select></div><div><label>Status</label><select id="aptStatus"><option value="Confirmado">Confirmado</option><option value="Pendente">Pendente</option></select></div></div>'+
       '<div class="action-row"><button id="edduSaveAppointment" type="button" class="btn primary full">Salvar agendamento</button><button id="edduCancelAppointment" type="button" class="btn full">Cancelar</button></div></div>';
     window.openSheet('agendaAdd');
   }
+  window.openAgendaClientCreateM = function (date) {
+    const returnDate=date||$('aptDate')?.value||window.selectedDayM||localDate(new Date());
+    window.views.agendaClientCreate=()=>'<h2>Novo cliente</h2><p class="sub">Cadastro gravado diretamente no Neon.</p>'+'<label>Nome completo *</label><input id="aptNewClientName" maxlength="160" required placeholder="Nome do cliente">'+'<label>WhatsApp</label><input id="aptNewClientPhone" maxlength="30" placeholder="Telefone">'+'<label>E-mail</label><input id="aptNewClientEmail" type="email" maxlength="254" placeholder="cliente@email.com">'+'<label>CPF</label><input id="aptNewClientCpf" maxlength="20" placeholder="CPF (opcional)">'+ '<div id="aptClientError" role="alert" style="display:none;color:#b42318;margin:10px 0"></div>'+'<div class="action-row"><button type="button" class="btn primary full" onclick="window.saveAgendaClientM(\''+escapeHtml(returnDate)+'\')">Salvar cliente</button><button type="button" class="btn full" onclick="window.openAgendaAddM(\''+escapeHtml(returnDate)+'\')">Voltar</button></div>';window.openSheet('agendaClientCreate');
+  };
+  window.saveAgendaClientM=async function(date){const name=String($('aptNewClientName')?.value||'').trim().replace(/\\s+/g,' '),phone=String($('aptNewClientPhone')?.value||'').trim(),email=String($('aptNewClientEmail')?.value||'').trim().toLowerCase(),cpf=String($('aptNewClientCpf')?.value||'').trim();const error=$('aptClientError');const fail=m=>{if(error){error.textContent=m;error.style.display='block';}toast(m);};try{if(name.length<2)throw new Error('Informe o nome do cliente.');if(email&&!/^([^\\s@]+)@([^\\s@]+)\\.([^\\s@]+)$/.test(email))throw new Error('Informe um e-mail válido.');await requireSession();const saved=await api().insert('clients',{name,phone:phone||null,email:email||null,cpf:cpf||null,active:true,loyalty_points:0});if(!saved?.id)throw new Error('O Neon não confirmou o cadastro.');window.data.clients=[saved,...rows('clients').filter(x=>x.id!==saved.id)];window.__EDDU_PENDING_CLIENT_ID=saved.id;toast('Cliente cadastrado no Neon.');await openAdd(date);}catch(e){console.error('[EDDU] client create failed',e);fail('Não foi possível cadastrar o cliente: '+String(e?.message||e));}};
   window.openAgendaProfessionalCreateM = function (requestedDate, requestedReturnRoute) {
     const returnRoute = requestedReturnRoute === 'command' ? 'command' : 'agenda';
     window.__EDDU_PROFESSIONAL_RETURN_ROUTE = returnRoute;
@@ -210,20 +262,18 @@
         status: $('aptStatus')?.value === 'Pendente' ? 'requested' : 'confirmed',
         notes: null
       };
-      const saved = await api().insert('appointments', payload);
-      if (!saved?.id) throw new Error('O Neon não retornou o identificador do agendamento.');
-      const serviceLinks = [];
-      try {
-        for (const selected of selectedServices) {
-          const link = await api().insert('appointment_services', { appointment_id:saved.id, service_id:selected.id, price:Number(selected.price_base ?? selected.price ?? 0), duration_minutes:Number(selected.duration_minutes || 60) });
-          if (!link?.id) throw new Error('O Neon não confirmou o vínculo do serviço: '+selected.name+'.');
-          serviceLinks.push(link);
-        }
-      } catch (linkError) {
-        for (const link of serviceLinks) { try { await api().delete('appointment_services', link.id); } catch (rollbackError) { console.error('[EDDU] service link rollback failed', rollbackError); } }
-        try { await api().delete('appointments', saved.id); } catch (rollbackError) { console.error('[EDDU] appointment rollback failed', rollbackError); }
-        throw linkError;
-      }
+      const session = await window.EDDU_NEON_REFRESH_SESSION();
+      const authToken = session?.session?.token || session?.token || session?.accessToken || session?.session?.accessToken;
+      if (!authToken) throw new Error('Sessão autenticada inválida. Entre novamente.');
+      const response = await fetch('/api/appointments', {
+        method:'POST', credentials:'same-origin', cache:'no-store',
+        headers:{'Content-Type':'application/json','Accept':'application/json','Authorization':'Bearer '+authToken},
+        body:JSON.stringify({...payload, services:selectedServices.map(selected=>({service_id:selected.id,price:Number(selected.price_base ?? selected.price ?? 0),duration_minutes:Number(selected.duration_minutes||60)}))})
+      });
+      const result = await response.json().catch(()=>({}));
+      if (!response.ok || result.ok===false) throw new Error(result.message||result.error||('Falha na API ('+response.status+').'));
+      const saved=result.appointment, serviceLinks=result.services||[];
+      if (!saved?.id || !serviceLinks.length) throw new Error('O Neon não confirmou o agendamento e seus serviços.');
       window.data.appointmentServices = [...serviceLinks, ...rows('appointmentServices').filter(x => x.appointment_id !== saved.id)];
       const hydrated = hydrateAppointment({ ...saved, service:serviceName, client:clientName, professional:professionalName });
       window.data.appointments = [hydrated, ...rows('appointments').filter(x => x.id !== saved.id)];
@@ -251,6 +301,7 @@
     if (shade) { shade.classList.remove('show'); shade.style.display='none'; }
   }
   document.addEventListener('change', event => {
+    if(event.target?.id==='aptClientId' && event.target.value==='__NEW__'){window.openAgendaClientCreateM($('aptDate')?.value||window.selectedDayM);}
     if (!event.target?.matches?.('.apt-service-checkbox')) return;
     const selected = Array.from(document.querySelectorAll('.apt-service-checkbox:checked'));
     const total = selected.reduce((sum,input)=>sum+Number(input.dataset.price||0),0);

@@ -11,6 +11,7 @@ const commandRuntimeSource = await readFile('master/runtime-command-operations.j
 const authRuntimeSource = await readFile('master/neon-auth-client.js','utf8');
 const neonBridgeSource = await readFile('master/neon-live-bridge.js','utf8');
 const dataApiSource = await readFile('functions/api/data/[entity].js','utf8');
+const appointmentApiSource = await readFile('functions/api/appointments.js','utf8');
 const wranglerSource = await readFile('wrangler.toml','utf8');
 const paymentApiSource = await readFile('functions/api/payments.js','utf8');
 const commandCheckoutSource = await readFile('master/runtime-real-checkout.js','utf8');
@@ -35,6 +36,8 @@ if (commandRuntimeSource.includes('EDDU_PUBLIC_DEV_MODE') || !commandRuntimeSour
 
 if (!agendaSyncSource.includes('async function requireSession()') || !agendaSyncSource.includes('await requireSession();'))
   throw new Error('Agenda writes must refresh the Neon session instead of trusting a stale session flag.');
+if (!agendaSyncSource.includes('async function ensureAgendaCatalogReady()') || !agendaSyncSource.includes('await ensureAgendaCatalogReady();') || !agendaSyncSource.includes('O Neon não confirmou o carregamento do catálogo.'))
+  throw new Error('Agenda form must not show an empty catalog when Neon synchronization has failed.');
 if (!authRuntimeSource.includes('client.auth.signIn.email') || !authRuntimeSource.includes('showLogin();'))
   throw new Error('Neon Auth login must remain enabled for staff access.');
 if (!paymentApiSource.includes('EDDU_PAYMENT_AUTH_VALIDATION_FAILED'))
@@ -150,8 +153,10 @@ if (!agendaWorkflowSource.includes("button.closest('.option,.card,article")) thr
 if (!agendaWorkflowSource.includes('window.__EDDU_SELECTED_DAY')) throw new Error('Agenda lifecycle does not track the selected calendar day.');
 console.log('Persistent command authentication and per-appointment lifecycle regression QA: PASS');
 const clientAgendaSource = agendaSyncSource.slice(agendaSyncSource.indexOf('function clientAppointmentsView'),agendaSyncSource.indexOf("window.addEventListener('eddu-neon-data-loaded'"));
-for (const token of ['apt-service-checkbox','aptServicesSummary','for (const selected of selectedServices)','appointment_services','price_base','service_names'])
-  if (!agendaSyncSource.includes(token)) throw new Error('Professional multi-service booking or pricing is missing: '+token);
+for (const token of ['apt-service-checkbox','aptServicesSummary','services:selectedServices.map(selected=>({service_id:selected.id,price:Number(selected.price_base ?? selected.price ?? 0),duration_minutes:Number(selected.duration_minutes||60)}))'])
+  if (!agendaSyncSource.includes(token)) throw new Error('Professional multi-service booking payload is missing: '+token);
+if (!agendaSyncSource.includes('price_base') || !agendaSyncSource.includes('service_names') || !appointmentApiSource.includes('INSERT INTO public.appointment_services'))
+  throw new Error('Multi-service pricing, linked service persistence or client-visible service names are missing.');
 if (/money\(|unit_price|price_base|R\$/i.test(clientAgendaSource))
   throw new Error('Professional service prices leaked into the client appointment view.');
 if (!agendaWorkflowSource.includes('await window.edduCreateCommandFromAppointment') || !agendaWorkflowSource.includes('await window.edduSaveCommandDraft()') || !agendaWorkflowSource.includes('window.edduOpenCommandForEdit') || !agendaWorkflowSource.includes('const existing=rows(\'commands\')'))
@@ -177,3 +182,9 @@ if (!agendaSyncSource.includes('#shade #aptServicesList>label:has(.apt-service-c
   throw new Error('Agenda mobile service rows must render checkbox and description in separate responsive columns.');
 console.log('Agenda and Command atomic save, checkout handoff and responsive QA: PASS');
 
+
+if (!appointmentApiSource.includes('INSERT INTO public.appointments') || !appointmentApiSource.includes('INSERT INTO public.appointment_services') || !appointmentApiSource.includes('NOT EXISTS(SELECT 1 FROM conflicts)'))
+  throw new Error('Agenda appointment and service links must persist atomically and check schedule conflicts.');
+if (!agendaSyncSource.includes("fetch('/api/appointments'") || !agendaSyncSource.includes("timeOptions("))
+  throw new Error('Agenda frontend must use atomic save API and dropdown time selectors.');
+console.log('Atomic Agenda save and dropdown selectors QA: PASS');

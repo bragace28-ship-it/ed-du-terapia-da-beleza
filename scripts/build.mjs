@@ -29,6 +29,7 @@ const validationFiles=[
   'master/runtime-agenda-workflow.js',
   'master/neon-auth-sdk-entry.js',
   'functions/api/data/[entity].js',
+  'functions/api/appointments.js',
   'functions/api/payments.js',
   'functions/api/commands.js',
   'functions/api/client/commands.js',
