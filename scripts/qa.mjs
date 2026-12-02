@@ -20,6 +20,7 @@ const payablesApiSource = await readFile('functions/api/payables.js','utf8');
 const clientSessionApiSource = await readFile('functions/api/client/session.js','utf8');
 const clientLinkApiSource = await readFile('functions/api/client/link.js','utf8');
 const clientDashboardApiSource = await readFile('functions/api/client/dashboard.js','utf8');
+const modalHardeningSource = await readFile('master/runtime-modal-hardening.js','utf8');
 
 const commandApiSourceForQA = await readFile('functions/api/commands.js','utf8');
 
@@ -177,3 +178,19 @@ if (!agendaSyncSource.includes('#shade #aptServicesList>label:has(.apt-service-c
   throw new Error('Agenda mobile service rows must render checkbox and description in separate responsive columns.');
 console.log('Agenda and Command atomic save, checkout handoff and responsive QA: PASS');
 
+
+if (!modalHardeningSource.includes("event.key === 'Escape'") ||
+    !modalHardeningSource.includes('event.target === shade') ||
+    !modalHardeningSource.includes("button.setAttribute('type', 'button')") ||
+    !modalHardeningSource.includes("sheet.setAttribute('aria-modal', 'true')") ||
+    !modalHardeningSource.includes('MutationObserver') ||
+    !modalHardeningSource.includes('restoreFocus')) {
+  throw new Error('Safe modal must support Escape, backdrop-only close, explicit button types, ARIA dialog, dynamic views and focus restoration.');
+}
+if (!html.includes('window.__EDDU_SAFE_MODAL_V1') || !html.includes('Safe modal hardening ready.')) {
+  throw new Error('The hardened modal runtime was not injected into the canonical production artifact.');
+}
+if (!html.includes("shade.addEventListener('submit'")) {
+  throw new Error('Modal form submit guard is missing from the production artifact.');
+}
+console.log('Accessible modal, dynamic button types and form submit guard QA: PASS');
