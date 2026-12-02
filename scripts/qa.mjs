@@ -26,6 +26,9 @@ const safeModalSource = await readFile('master/runtime-safe-modal.js','utf8');
 
 if (!safeModalSource.includes('EDDU_SAFE_MODAL_RUNTIME_READY') || !safeModalSource.includes("event.key === 'Escape'") || !safeModalSource.includes("querySelectorAll('button:not([type])')"))
   throw new Error('Safe modal runtime must normalize button types and close with Escape.');
+if (/panel\.addEventListener\(['"]click['"][^\n]*stopPropagation/.test(safeModalSource) ||
+    /sheet\.addEventListener\(['"]click['"][^\n]*stopPropagation/.test(safeModalSource))
+  throw new Error('Modal content must preserve bubbling to document-level save/cancel/delete handlers.');
 if (!html.includes('EDDU_SAFE_MODAL_RUNTIME_READY'))
   throw new Error('Safe modal runtime is missing from the built Master artifact.');
 if (/<form\\b/i.test(html) || /\\bonsubmit\\s*=/i.test(html))
@@ -45,6 +48,15 @@ if (!agendaSyncSource.includes('async function requireSession()') || !agendaSync
   throw new Error('Agenda writes must refresh the Neon session instead of trusting a stale session flag.');
 if (!authRuntimeSource.includes('client.auth.signIn.email') || !authRuntimeSource.includes('showLogin();'))
   throw new Error('Neon Auth login must remain enabled for staff access.');
+if (!authRuntimeSource.includes('/request-password-reset') ||
+    !authRuntimeSource.includes('/reset-password') ||
+    !authRuntimeSource.includes('EDDU_NEON_REQUEST_PASSWORD_RESET') ||
+    !authRuntimeSource.includes('EDDU_NEON_RESET_PASSWORD') ||
+    !authRuntimeSource.includes('id="eddu-neon-forgot"') ||
+    !authRuntimeSource.includes('id="eddu-neon-confirm"') ||
+    !authRuntimeSource.includes("next==='forgot'") ||
+    !authRuntimeSource.includes("next==='reset'"))
+  throw new Error('Neon Auth must expose a complete password reset request and completion flow.');
 if (!paymentApiSource.includes('EDDU_PAYMENT_AUTH_VALIDATION_FAILED'))
   throw new Error('Payment auth validation must fail closed without causing an unhandled runtime exception.');
 if (!authRuntimeSource.includes('client.auth.signIn.email') || !authRuntimeSource.includes('showLogin();'))
