@@ -7,6 +7,7 @@ const commandApiSource = await readFile('functions/api/commands.js','utf8');
 const clientCommandApiSource = await readFile('functions/api/client/commands.js','utf8');
 const agendaWorkflowSource = await readFile('master/runtime-agenda-workflow.js','utf8');
 const agendaSyncSource = await readFile('master/runtime-agenda-sync.js','utf8');
+const agendaDataGuardSource = await readFile('master/runtime-agenda-data-guard.js','utf8');
 const commandRuntimeSource = await readFile('master/runtime-command-operations.js','utf8');
 const authRuntimeSource = await readFile('master/neon-auth-client.js','utf8');
 const neonBridgeSource = await readFile('master/neon-live-bridge.js','utf8');
@@ -69,6 +70,8 @@ if (commandRuntimeSource.includes('EDDU_PUBLIC_DEV_MODE') || !commandRuntimeSour
 
 if (!agendaSyncSource.includes('async function requireSession()') || !agendaSyncSource.includes('await requireSession();'))
   throw new Error('Agenda writes must refresh the Neon session instead of trusting a stale session flag.');
+if (!agendaDataGuardSource.includes('window.EDDU_AGENDA_DATA_GUARD_READY=true') || !agendaDataGuardSource.includes('Array.isArray(data[key])') || !html.includes('EDDU_AGENDA_DATA_GUARD_READY'))
+  throw new Error('Agenda collection guard must normalize arrays before navigation and rendering.');
 if (!authRuntimeSource.includes('client.auth.signIn.email') || !authRuntimeSource.includes('showLogin();'))
   throw new Error('Neon Auth login must remain enabled for staff access.');
 if (!authRuntimeSource.includes('/request-password-reset') ||
