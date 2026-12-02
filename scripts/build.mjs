@@ -28,6 +28,7 @@ const validationFiles=[
   'master/runtime-command-operations.js',
   'master/runtime-agenda-workflow.js',
   'master/neon-auth-sdk-entry.js',
+  'master/runtime-modal-hardening.js',
   'functions/api/data/[entity].js',
   'functions/api/payments.js',
   'functions/api/commands.js',
@@ -94,7 +95,8 @@ const runtimeFiles=[
   'master/runtime-command-operations.js',
   'master/runtime-agenda-workflow.js',
   'master/runtime-client-portal.js',
-  'master/runtime-payables-dashboard.js'
+  'master/runtime-payables-dashboard.js',
+  'master/runtime-modal-hardening.js'
 ];
 const runtimeBlocks=[];
 for(const file of runtimeFiles){
