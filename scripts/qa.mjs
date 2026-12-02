@@ -70,8 +70,10 @@ if (commandRuntimeSource.includes('EDDU_PUBLIC_DEV_MODE') || !commandRuntimeSour
 
 if (!agendaSyncSource.includes('async function requireSession()') || !agendaSyncSource.includes('await requireSession();'))
   throw new Error('Agenda writes must refresh the Neon session instead of trusting a stale session flag.');
-if (!agendaDataGuardSource.includes('window.EDDU_AGENDA_DATA_GUARD_READY=true') || !agendaDataGuardSource.includes('Array.isArray(data[key])') || !html.includes('EDDU_AGENDA_DATA_GUARD_READY'))
+if (!agendaDataGuardSource.includes('window.EDDU_AGENDA_DATA_GUARD_READY=true') || !agendaDataGuardSource.includes('if(Array.isArray(value))') || !html.includes('EDDU_AGENDA_DATA_GUARD_READY'))
   throw new Error('Agenda collection guard must normalize arrays before navigation and rendering.');
+if (!authRuntimeSource.includes('ep-royal-tooth-b42x1lhg.neonauth') || authRuntimeSource.includes('ep-sweet-meadow-b43jne0i') || !clientSessionApiSource.includes('ep-royal-tooth-b42x1lhg.neonauth'))
+  throw new Error('QA Preview must authenticate against its own Neon Auth branch, not the production endpoint.');
 if (!authRuntimeSource.includes('client.auth.signIn.email') || !authRuntimeSource.includes('showLogin();'))
   throw new Error('Neon Auth login must remain enabled for staff access.');
 if (!authRuntimeSource.includes('/request-password-reset') ||
