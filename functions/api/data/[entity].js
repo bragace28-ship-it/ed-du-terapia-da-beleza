@@ -83,7 +83,24 @@ async function validateSession(request, env) {
     return null;
   }
 }
-function allowed(user, table, method) {
+const EXCLUSIVE_PAYABLE_ADMIN_EMAILS = new Set([
+  'bragace28@gmail.com',
+  'fedgard67@gmail.com'
+]);
+function allowed(user, table, method, authUser) {
+  if (table === 'payables') {
+    const email = String(user?.email || '').trim().toLowerCase();
+    const authEmail = String(authUser?.email || '').trim().toLowerCase();
+    return Boolean(
+      authUser?.id &&
+      String(user?.auth_user_id || '') === String(authUser.id) &&
+      email &&
+      email === authEmail &&
+      EXCLUSIVE_PAYABLE_ADMIN_EMAILS.has(email) &&
+      String(user?.role || '').toLowerCase() === 'admin' &&
+      ['active','ativo'].includes(String(user?.status || '').toLowerCase())
+    );
+  }
   if (['admin','owner','super_admin','administrator'].includes(String(user.role || '').toLowerCase())) return true;
   const key = PERMISSIONS[table];
   if (!key) return false;
@@ -149,7 +166,7 @@ async function handler({ request, env, params }) {
     if (!authUser) return json({ ok:false, error:'UNAUTHORIZED' }, 401);
     const user = await applicationUser(sql, authUser);
     if (!user) return json({ ok:false, error:'APPLICATION_USER_NOT_ACTIVE' }, 403);
-    if (!allowed(user, table, method)) return json({ ok:false, error:'FORBIDDEN' }, 403);
+    if (!allowed(user, table, method, authUser)) return json({ ok:false, error:'FORBIDDEN' }, 403);
 
     if (method === 'GET') {
       const url = new URL(request.url);
