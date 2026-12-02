@@ -26,11 +26,18 @@ const legacyCheckoutGuardSource = await readFile('master/runtime-legacy-checkout
 const clientSessionApiSource = await readFile('functions/api/client/session.js','utf8');
 const clientLinkApiSource = await readFile('functions/api/client/link.js','utf8');
 const clientDashboardApiSource = await readFile('functions/api/client/dashboard.js','utf8');
+const e2eReleaseGateSource = await readFile('scripts/e2e-release-gate.mjs','utf8');
 
 const commandApiSourceForQA = await readFile('functions/api/commands.js','utf8');
 const safeModalSource = await readFile('master/runtime-safe-modal.js','utf8');
 const navigationHardeningSource = await readFile('master/runtime-navigation-hardening.js','utf8');
 
+if (!e2eReleaseGateSource.includes("manifest?.suite !== 'EDDU_86_E2E'") ||
+    !e2eReleaseGateSource.includes("manifest?.tested_commit") ||
+    !e2eReleaseGateSource.includes("cases.length!==86") ||
+    !e2eReleaseGateSource.includes("manifest?.environment_url") ||
+    !e2eReleaseGateSource.includes("PRODUCTION BLOCKED"))
+  throw new Error('Production deploy workflow must require commit-bound evidence for all 86 E2E cases.');
 if (!safeModalSource.includes('EDDU_SAFE_MODAL_RUNTIME_READY') || !safeModalSource.includes("event.key === 'Escape'") || !safeModalSource.includes("querySelectorAll('button:not([type])')"))
   throw new Error('Safe modal runtime must normalize button types and close with Escape.');
 if (/panel\.addEventListener\(['"]click['"][^\n]*stopPropagation/.test(safeModalSource) ||
