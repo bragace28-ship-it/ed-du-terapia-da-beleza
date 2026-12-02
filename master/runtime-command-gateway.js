@@ -18,7 +18,7 @@
  window.closeCommandAndOpenGateway=function(command){return window.__edduOpenGatewayRanking(command||currentCommand());};
  document.addEventListener('click',function(e){
   const el=e.target?.closest?.('button,a,[role="button"],[onclick]');
-  if(!isClose(el)||el.closest('.gateway-choice')||el.id==='v52Checkout'||el.id==='v51ConfirmPayment')return;
+  if(!isClose(el)||el.closest('[data-eddu-command-action="close"]')||el.closest('.gateway-choice')||el.id==='v52Checkout'||el.id==='v51ConfirmPayment')return;
   e.preventDefault();e.stopImmediatePropagation();
   window.__edduOpenGatewayRanking(currentCommand());
  },true);
