@@ -176,6 +176,7 @@ if (!receivablesRuntimeSource.includes("window.views.receivables") ||
 
 if (!paymentApiSource.includes("method==='debit_card'?['PagBank']") ||
     !paymentApiSource.includes("config.debit_enabled===true") ||
+    !paymentApiSource.includes("SELECT gateway,active,pix_enabled,debit_enabled,credit_card_enabled,fee_config FROM public.payment_gateway_configs") ||
     !paymentApiSource.includes("Number(b.net_amount)-Number(a.net_amount)") ||
     !commandCheckoutSource.includes('<option value="debit_card">') ||
     !commandCheckoutSource.includes('<option value="6">6x</option>') ||
