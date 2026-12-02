@@ -91,7 +91,7 @@ const EXCLUSIVE_PAYABLE_ADMIN_EMAILS = new Set([
   'fedgard67@gmail.com'
 ]);
 function allowed(user, table, method, authUser) {
-  if (table === 'payables') {
+  if (table === 'payables' || table === 'card_invoices') {
     const email = String(user?.email || '').trim().toLowerCase();
     const authEmail = String(authUser?.email || '').trim().toLowerCase();
     return Boolean(
