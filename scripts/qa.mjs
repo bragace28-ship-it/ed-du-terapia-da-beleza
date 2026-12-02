@@ -21,6 +21,7 @@ const payablesApiSource = await readFile('functions/api/payables.js','utf8');
 const receivablesApiSource = await readFile('functions/api/receivables.js','utf8');
 const receivablesRuntimeSource = await readFile('master/runtime-receivables.js','utf8');
 const cardInvoiceRuntimeSource = await readFile('master/runtime-card-invoices.js','utf8');
+const recurringPayableRuntimeSource = await readFile('master/runtime-recurring-payable.js','utf8');
 const legacyCheckoutGuardSource = await readFile('master/runtime-legacy-checkout-guard.js','utf8');
 const clientSessionApiSource = await readFile('functions/api/client/session.js','utf8');
 const clientLinkApiSource = await readFile('functions/api/client/link.js','utf8');
@@ -94,6 +95,11 @@ if (!payablesRlsMigrationSource.includes("eddu_two_admins_only_card_invoices") |
     !payablesRlsMigrationSource.includes("AS RESTRICTIVE") ||
     !payablesRlsMigrationSource.includes("eddu_restrict_payable_ledger_to_two_admins"))
   throw new Error('RLS migration must restrict card invoices and payable ledger rows to the two admins.');
+if (!recurringPayableRuntimeSource.includes("window.saveRecurringPayable33") ||
+    !recurringPayableRuntimeSource.includes("fetch('/api/payables'") ||
+    !recurringPayableRuntimeSource.includes("automation_status:'awaiting_scheduler'") ||
+    !recurringPayableRuntimeSource.includes("first_occurrence_only:true"))
+  throw new Error('Recurring payable must persist its first occurrence and must not claim an unavailable automatic scheduler.');
 if (!cardInvoiceRuntimeSource.includes("action:'card_invoice'") ||
     !cardInvoiceRuntimeSource.includes("payload.invoice?.payable?.id") ||
     !dataApiSource.includes("table === 'payables' || table === 'card_invoices'") ||
