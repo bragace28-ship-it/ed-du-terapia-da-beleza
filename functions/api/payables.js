@@ -136,7 +136,7 @@ async function createCardInvoice(sql,auth,body){
   const classification=clean(body.classification||'Salão');
   if(!cardName)throw new Error('Informe o cartão utilizado.');
   if(!(amount>0)||!Number.isFinite(amount))throw new Error('Informe um valor de fatura maior que zero.');
-  if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(dueAt)||!Number.isFinite(new Date(dueAt+'T12:00:00').getTime()))throw new Error('Informe um vencimento válido.');
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(dueAt)||!Number.isFinite(new Date(dueAt+'T12:00:00').getTime()))throw new Error('Informe um vencimento válido.');
   if(!['Salão','Casa','Híbrida'].includes(classification))throw new Error('Classificação inválida.');
   const meta=body.metadata&&typeof body.metadata==='object'?body.metadata:{};
   const rows=await sql`
@@ -147,7 +147,7 @@ async function createCardInvoice(sql,auth,body){
       RETURNING *
     ), payable AS (
       INSERT INTO public.payables(description,supplier,amount,due_at,status,category,card_invoice,metadata,classification,paid_amount)
-      SELECT 'Fatura '+i.card_name,i.card_name,i.amount,i.due_at,'Aberta',i.category,true,
+      SELECT 'Fatura '||i.card_name,i.card_name,i.amount,i.due_at,'Aberta',i.category,true,
         jsonb_build_object('card_invoice_id',i.id::text,'created_by',${auth.id}),${classification},0
       FROM invoice i RETURNING *
     ), ledger AS (
