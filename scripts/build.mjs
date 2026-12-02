@@ -27,6 +27,7 @@ const validationFiles=[
   'master/runtime-agenda-sync.js',
   'master/runtime-command-operations.js',
   'master/runtime-agenda-workflow.js',
+  'master/runtime-agenda-rebuild.js',
   'master/neon-auth-sdk-entry.js',
   'functions/api/data/[entity].js',
   'functions/api/appointments.js',
@@ -94,6 +95,7 @@ const runtimeFiles=[
   'master/runtime-client-registration.js',
   'master/runtime-command-operations.js',
   'master/runtime-agenda-workflow.js',
+  'master/runtime-agenda-rebuild.js',
   'master/runtime-client-portal.js',
   'master/runtime-payables-dashboard.js'
 ];
