@@ -77,6 +77,15 @@ jobs:
       - name: Release identity
         run: cat dist/version.json
 
+      # Fail closed: this gate runs only on the production-branch push, before
+      # any Cloudflare production setting or deployment is changed.
+      - name: Require all 86 E2E cases for production promotion
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          E2E_RESULTS_FILE: test-results/e2e/manifest.json
+          GITHUB_SHA: ${{ github.sha }}
+        run: node scripts/e2e-release-gate.mjs
+
       - name: Verify Cloudflare production credentials
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
