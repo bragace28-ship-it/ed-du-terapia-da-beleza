@@ -10,6 +10,14 @@
   if(typeof window.openSheet==='function')window.openSheet('payments');
   else window.toast?.('Abra a área Pagamentos do portal do cliente.');
  }
+ function removeUnsupportedInstallments(){
+  document.querySelectorAll('#inst option[value="12"],#v52RankInstallments option[value="12"]').forEach(option=>option.remove());
+  const select=document.getElementById('inst');
+  if(select&&Number(select.value)>6)select.value='1';
+ }
+ const installmentObserver=new MutationObserver(removeUnsupportedInstallments);
+ if(document.documentElement)installmentObserver.observe(document.documentElement,{childList:true,subtree:true});
+ removeUnsupportedInstallments();
  window.views=window.views||{};
  window.views.clientCheckout=function(){
   if(String(window.__EDDU_USER_ROLE||'').toLowerCase()==='client'){
