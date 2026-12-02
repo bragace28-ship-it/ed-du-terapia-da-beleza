@@ -1,8 +1,8 @@
 /* ED & DU MASTER 46.0.0 — Neon Auth with isolated professional/client profiles. */
 (function () {
   'use strict';
-  const AUTH_URL = 'https://ep-sweet-meadow-b43jne0i.neonauth.c-6.us-east-2.aws.neon.tech/neondb/auth';
-  const DATA_API_URL = 'https://ep-sweet-meadow-b43jne0i.apirest.c-6.us-east-2.aws.neon.tech/neondb/rest/v1';
+  const AUTH_URL = 'https://ep-royal-tooth-b42x1lhg.neonauth.c-6.us-east-2.aws.neon.tech/neondb/auth';
+  const DATA_API_URL = 'https://ep-royal-tooth-b42x1lhg.apirest.c-6.us-east-2.aws.neon.tech/neondb/rest/v1';
   window.EDDU_PUBLIC_DEV_MODE = false;
   const dispatch = (name, detail) => window.dispatchEvent(new CustomEvent(name,{detail}));
   const waitForBody = () => document.body ? Promise.resolve() : new Promise(resolve => document.addEventListener('DOMContentLoaded',resolve,{once:true}));
