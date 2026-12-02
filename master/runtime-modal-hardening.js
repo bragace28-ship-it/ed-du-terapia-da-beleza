@@ -53,6 +53,7 @@
       close.setAttribute('type', 'button');
       close.setAttribute('aria-label', 'Fechar janela');
       close.removeAttribute('onclick');
+      close.onclick = null;
       if (close.dataset.edduSafeCloseBound !== '1') {
         close.dataset.edduSafeCloseBound = '1';
         close.addEventListener('click', event => {
