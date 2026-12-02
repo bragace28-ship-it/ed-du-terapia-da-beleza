@@ -48,7 +48,15 @@ function canManage(user){
   if(!['manager','finance'].includes(role))return false;
   const p=user?.permissions;
   if(Array.isArray(p))return p.includes('*')||p.includes('finance')||p.includes('finance.*')||p.includes('finance.read')||p.includes('finance.create')||p.includes('finance.update');
-  return !!(p&&typeof p==='object'&&(p['*']===true||p.finance===true||p['finance.*']===true||p.finance?.['*']===true||p.finance?.read===true||p.finance?.create===true||p.finance?.update===true);
+  return !!(p && typeof p === 'object' && (
+    p['*'] === true ||
+    p.finance === true ||
+    p['finance.*'] === true ||
+    p.finance?.['*'] === true ||
+    p.finance?.read === true ||
+    p.finance?.create === true ||
+    p.finance?.update === true
+  ));
 }
 function validDate(value){
   const date=String(value||'').slice(0,10);
