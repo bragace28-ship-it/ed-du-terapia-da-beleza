@@ -128,6 +128,43 @@ async function listPayables(sql, url) {
     return { ...row, paid_amount:paid, remaining_amount:Math.max(0,Number(row.amount||0)-paid) };
   }) };
 }
+async function createCardInvoice(sql,auth,body){
+  const cardName=clean(body.card_name||body.card||'');
+  const amount=money(body.amount);
+  const dueAt=clean(body.due_at||body.due||'').slice(0,10);
+  const category=clean(body.category||'Cartão');
+  const classification=clean(body.classification||'Salão');
+  if(!cardName)throw new Error('Informe o cartão utilizado.');
+  if(!(amount>0)||!Number.isFinite(amount))throw new Error('Informe um valor de fatura maior que zero.');
+  if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(dueAt)||!Number.isFinite(new Date(dueAt+'T12:00:00').getTime()))throw new Error('Informe um vencimento válido.');
+  if(!['Salão','Casa','Híbrida'].includes(classification))throw new Error('Classificação inválida.');
+  const meta=body.metadata&&typeof body.metadata==='object'?body.metadata:{};
+  const rows=await sql`
+    WITH invoice AS (
+      INSERT INTO public.card_invoices(card_name,amount,due_at,category,status,metadata)
+      VALUES(${cardName},${amount},${dueAt},${category},'Aberta',
+        ${JSON.stringify({...meta,created_by:auth.id})}::jsonb)
+      RETURNING *
+    ), payable AS (
+      INSERT INTO public.payables(description,supplier,amount,due_at,status,category,card_invoice,metadata,classification,paid_amount)
+      SELECT 'Fatura '+i.card_name,i.card_name,i.amount,i.due_at,'Aberta',i.category,true,
+        jsonb_build_object('card_invoice_id',i.id::text,'created_by',${auth.id}),${classification},0
+      FROM invoice i RETURNING *
+    ), ledger AS (
+      INSERT INTO public.financial_transactions(type,direction,description,amount,due_date,status,category,metadata,created_by)
+      SELECT 'payable','out',p.description,p.amount,p.due_at,'pending',p.category,
+        jsonb_build_object('payable_id',p.id::text,'card_invoice_id',i.id::text,'kind','balance'),${auth.id}
+      FROM payable p CROSS JOIN invoice i
+      WHERE p.amount>0 RETURNING id
+    )
+    SELECT i.*,row_to_json(p) AS payable,
+      (SELECT count(*)::int FROM ledger) AS ledger_rows
+    FROM invoice i CROSS JOIN payable p
+  `;
+  if(!rows.length)throw new Error('Não foi possível gravar a fatura e a conta vinculada no Neon.');
+  return rows[0];
+}
+
 async function createPayable(sql, auth, body) {
   const v = validateAccount(body);
   const rows = await sql`
@@ -280,6 +317,7 @@ export async function onRequest({ request, env }) {
     let body={};
     if(method!=='GET'){try{body=await request.json()}catch{return json({ok:false,error:'INVALID_BODY'},400);}}
     if(method==='POST'){
+      if(body.action==='card_invoice') return json({ok:true,invoice:await createCardInvoice(sql,auth,body)},201);
       if(body.action==='payment') return json({ok:true,payable:await recordPayment(sql,auth,body)});
       if(body.action==='cancel') return json({ok:true,payable:await cancelPayable(sql,body)});
       if(body.action==='attachment'){
