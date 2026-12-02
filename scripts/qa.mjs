@@ -17,6 +17,8 @@ const commandCheckoutSource = await readFile('master/runtime-real-checkout.js','
 const payablesRuntimeSource = await readFile('master/runtime-payables-dashboard.js','utf8');
 const clientPortalRuntimeSource = await readFile('master/runtime-client-portal.js','utf8');
 const payablesApiSource = await readFile('functions/api/payables.js','utf8');
+const receivablesApiSource = await readFile('functions/api/receivables.js','utf8');
+const receivablesRuntimeSource = await readFile('master/runtime-receivables.js','utf8');
 const clientSessionApiSource = await readFile('functions/api/client/session.js','utf8');
 const clientLinkApiSource = await readFile('functions/api/client/link.js','utf8');
 const clientDashboardApiSource = await readFile('functions/api/client/dashboard.js','utf8');
@@ -75,6 +77,18 @@ if (!payablesApiSource.includes('public.financial_transactions'))
 if (!dataApiSource.includes("'classification','paid_amount','cancelled_at','cancelled_reason','attachment_ref'"))
   throw new Error('Generic Neon persistence must accept all new payables columns.');
 const gatewayRuntimeSource = await readFile('master/runtime-gateway-settings.js','utf8');
+if (!receivablesApiSource.includes('jsonb_to_recordset') ||
+    !receivablesApiSource.includes("INSERT INTO public.receivable_installments") ||
+    !receivablesApiSource.includes("INSERT INTO public.financial_transactions") ||
+    !receivablesApiSource.includes("FOR UPDATE") ||
+    !receivablesApiSource.includes("THEN 'Parcial'"))
+  throw new Error('Receivables API must atomically create installments and record partial receipts in the financial ledger.');
+if (!receivablesRuntimeSource.includes("window.views.receivables") ||
+    !receivablesRuntimeSource.includes('data-eddu-recv-action="save"') ||
+    !receivablesRuntimeSource.includes('data-eddu-recv-action="save-payment"') ||
+    !receivablesRuntimeSource.includes("request('POST',{action:'payment'"))
+  throw new Error('Receivables module must use real Neon CRUD and payment actions.');
+
 if (!gatewayRuntimeSource.includes("client.update('payment_gateway_configs'") ||
     !gatewayRuntimeSource.includes("client.insert('payment_gateway_configs'") ||
     !gatewayRuntimeSource.includes('data-eddu-gateway-action="save"'))
