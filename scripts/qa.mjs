@@ -174,6 +174,13 @@ if (!receivablesRuntimeSource.includes("window.views.receivables") ||
     !receivablesRuntimeSource.includes("request('POST',{action:'payment'"))
   throw new Error('Receivables module must use real Neon CRUD and payment actions.');
 
+if (!paymentApiSource.includes("method==='debit_card'?['PagBank']") ||
+    !paymentApiSource.includes("config.debit_enabled===true") ||
+    !paymentApiSource.includes("Number(b.net_amount)-Number(a.net_amount)") ||
+    !commandCheckoutSource.includes('<option value="debit_card">') ||
+    !commandCheckoutSource.includes('<option value="6">6x</option>') ||
+    !gatewayRuntimeSource.includes('data-eddu-gateway-toggle="debit_enabled"'))
+  throw new Error('Checkout must support PagBank debit, credit installments 1x–6x, and rank known net liquidity highest-first.');
 if (!gatewayRuntimeSource.includes("client.update('payment_gateway_configs'") ||
     !gatewayRuntimeSource.includes("client.insert('payment_gateway_configs'") ||
     !gatewayRuntimeSource.includes('data-eddu-gateway-action="save"'))
@@ -182,7 +189,7 @@ if (!paymentApiSource.includes("gatewayConfigAllows(config,method)") ||
     !paymentApiSource.includes("gatewayConfigAllows(gatewayConfig,method)") ||
     !paymentApiSource.includes("neon_gateway_config"))
   throw new Error('Checkout ranking and payment creation must enforce persisted gateway rules and rates.');
-if (!dataApiSource.includes("payment_gateway_configs: ['gateway','active','pix_enabled','credit_card_enabled','fee_config']"))
+if (!dataApiSource.includes("payment_gateway_configs: ['gateway','active','pix_enabled','debit_enabled','credit_card_enabled','fee_config']"))
   throw new Error('Generic Neon API must support persisted gateway settings.');
 if (!payablesApiSource.includes("const FINANCE_ADMIN_EMAILS = new Set") ||
     !payablesApiSource.includes("canManageFinance(user, auth)") ||
