@@ -55,7 +55,7 @@
         close.dataset.edduSafeModalCloseBound = 'true';
         close.addEventListener('click', event => {
           event.preventDefault();
-          event.stopPropagation();
+          event.stopImmediatePropagation();
           window.closeSheet?.();
         }, true);
       }
