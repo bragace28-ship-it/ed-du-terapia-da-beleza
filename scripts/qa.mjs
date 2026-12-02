@@ -107,9 +107,9 @@ if (!gatewayRuntimeSource.includes("client.update('payment_gateway_configs'") ||
     !gatewayRuntimeSource.includes("client.insert('payment_gateway_configs'") ||
     !gatewayRuntimeSource.includes('data-eddu-gateway-action="save"'))
   throw new Error('Smart Gateway settings must persist through the authenticated Neon API.');
-if (!payablesApiSource.includes("gatewayConfigAllows(config,method)") ||
-    !payablesApiSource.includes("gatewayConfigAllows(gatewayConfig,method)") ||
-    !payablesApiSource.includes("neon_gateway_config"))
+if (!paymentApiSource.includes("gatewayConfigAllows(config,method)") ||
+    !paymentApiSource.includes("gatewayConfigAllows(gatewayConfig,method)") ||
+    !paymentApiSource.includes("neon_gateway_config"))
   throw new Error('Checkout ranking and payment creation must enforce persisted gateway rules and rates.');
 if (!dataApiSource.includes("payment_gateway_configs: ['gateway','active','pix_enabled','credit_card_enabled','fee_config']"))
   throw new Error('Generic Neon API must support persisted gateway settings.');
