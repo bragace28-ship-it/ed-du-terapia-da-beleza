@@ -10,6 +10,7 @@ const agendaSyncSource = await readFile('master/runtime-agenda-sync.js','utf8');
 const agendaDataGuardSource = await readFile('master/runtime-agenda-data-guard.js','utf8');
 const commandRuntimeSource = await readFile('master/runtime-command-operations.js','utf8');
 const authRuntimeSource = await readFile('master/neon-auth-client.js','utf8');
+const appConfigSource = await readFile('functions/api/app-config.js','utf8');
 const neonBridgeSource = await readFile('master/neon-live-bridge.js','utf8');
 const dataApiSource = await readFile('functions/api/data/[entity].js','utf8');
 const payablesRlsMigrationSource = await readFile('db/006_car5_payable_payments_rls.sql','utf8');
@@ -74,6 +75,10 @@ if (!agendaDataGuardSource.includes('window.EDDU_AGENDA_DATA_GUARD_READY=true') 
   throw new Error('Agenda collection guard must normalize arrays before navigation and rendering.');
 if (!authRuntimeSource.includes('ep-royal-tooth-b42x1lhg.neonauth') || authRuntimeSource.includes('ep-sweet-meadow-b43jne0i') || !clientSessionApiSource.includes('ep-royal-tooth-b42x1lhg.neonauth'))
   throw new Error('QA Preview must authenticate against its own Neon Auth branch, not the production endpoint.');
+if (!authRuntimeSource.includes("fetch('/api/app-config'") || !authRuntimeSource.includes('AUTH_URL=String(config.authUrl)') || !authRuntimeSource.includes('DATA_API_URL=String(config.dataApiUrl)'))
+  throw new Error('Browser Neon Auth must load the active deployment URLs instead of hardcoding the QA branch.');
+if (!appConfigSource.includes('env?.NEON_AUTH_URL') || !appConfigSource.includes('env?.NEON_DATA_API_URL') || !appConfigSource.includes('ep-sweet-meadow-b43jne0i'))
+  throw new Error('Public Neon app config must support environment overrides and default to production.');
 if (!authRuntimeSource.includes('client.auth.signIn.email') || !authRuntimeSource.includes('showLogin();'))
   throw new Error('Neon Auth login must remain enabled for staff access.');
 if (!authRuntimeSource.includes('/request-password-reset') ||
