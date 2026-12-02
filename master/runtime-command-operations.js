@@ -57,11 +57,24 @@
       '<div class="eddu-command-actions" style="display:grid;grid-template-columns:minmax(0,1fr);gap:9px;margin-top:12px">'+actions+'</div></article>';
   }
   function renderList(){
-    const commands=activeCommands(),opened=commands.filter(c=>openStatuses.includes(String(c.status||'open').toLowerCase())),history=commands.filter(c=>!openStatuses.includes(String(c.status||'open').toLowerCase()));
-    return '<h2>Central de Comandas</h2><p class="sub">Acompanhe atendimentos em aberto, lançamentos e pagamentos.</p>'+
-      '<div class="grid2"><button type="button" class="btn primary" data-eddu-command-action="new">＋ Lançar comanda no Neon</button><button type="button" class="btn" data-eddu-command-action="reload">Atualizar comandas</button></div>'+
-      '<h3>Comandas em aberto ('+opened.length+')</h3>'+(opened.length?opened.sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||''))).map(commandCard).join(''):'<p class="sub">Nenhuma comanda em aberto.</p>')+
-      '<h3>Histórico ('+history.length+')</h3>'+(history.length?history.sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||''))).map(commandCard).join(''):'<p class="sub">Nenhuma comanda finalizada ou cancelada.</p>');
+    const commands=activeCommands();
+    const opened=commands.filter(c=>openStatuses.includes(String(c.status||'open').toLowerCase())).sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||'')));
+    const history=commands.filter(c=>!openStatuses.includes(String(c.status||'open').toLowerCase())).sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||'')));
+    const view=window.__EDDU_COMMAND_LIST_VIEW||'hub';
+    if(view==='ongoing'){
+      return '<h2>Comandas em andamento</h2><p class="sub">Retome um atendimento, confira os itens, edite a comanda ou encaminhe o fechamento para pagamento.</p>'+
+        '<div class="grid2"><button type="button" class="btn" data-eddu-command-action="hub">← Voltar à central</button><button type="button" class="btn" data-eddu-command-action="reload">Atualizar comandas</button></div>'+
+        (opened.length?opened.map(commandCard).join(''):'<div class="card"><b>Nenhuma comanda em andamento.</b><p class="sub">As novas comandas aparecerão aqui depois de serem salvas no Neon.</p></div>')+
+        '<h3>Histórico ('+history.length+')</h3>'+(history.length?history.map(commandCard).join(''):'<p class="sub">Nenhuma comanda finalizada ou cancelada.</p>')+
+        '<button type="button" class="btn primary full" data-eddu-command-action="new">＋ Lançar nova comanda</button>';
+    }
+    return '<h2>Central de Comandas</h2><p class="sub">Escolha uma ação para trabalhar com as comandas. Os registros e pagamentos são sincronizados com o Neon.</p>'+
+      '<div class="command-hub">'+
+      '<button class="command-tile" type="button" data-eddu-command-action="new"><b>＋ Lançar nova comanda</b><small>Abra a ficha completa com cliente, profissional, serviços e produtos.</small></button>'+
+      '<button class="command-tile" type="button" data-eddu-command-action="ongoing"><b>▣ Comandas em andamento</b><small>'+opened.length+' em andamento · Retome, edite ou envie para pagamento.</small></button>'+
+      '</div>'+
+      '<div class="grid2"><div class="card"><b>'+opened.length+'</b><small style="display:block;color:var(--muted,#706777)">Em andamento</small></div><div class="card"><b>'+history.length+'</b><small style="display:block;color:var(--muted,#706777)">No histórico</small></div></div>'+
+      '<button type="button" class="btn full" data-eddu-command-action="reload">↻ Atualizar dados do Neon</button>';
   }
   function renderForm(){
     const d=window.__EDDU_COMMAND_DRAFT||{id:null,clientId:'',professionalId:'',appointmentId:'',items:[],coupon:null,couponCode:''};
@@ -115,7 +128,7 @@
     data().commands=[command,...rows('commands').filter(x=>x.id!==command.id)];
     window.state=window.state||{};window.state.commands=data().commands;window.state.activeCommandId=command.id;
     if(d.coupon?.id&&!d.id){try{const coupon=rows('coupons').find(x=>x.id===d.coupon.id);if(coupon)await db.update('coupons',coupon.id,{usage_count:Number(coupon.usage_count||0)+1});}catch(e){console.error('[EDDU] coupon usage counter update failed',e);}}
-    window.__EDDU_COMMAND_DRAFT=null;window.__EDDU_COMMAND_MODE='list';
+    window.__EDDU_COMMAND_DRAFT=null;window.__EDDU_COMMAND_MODE='list';window.__EDDU_COMMAND_LIST_VIEW='ongoing';
     window.toast?.(d.id?'Comanda atualizada no Neon com todos os itens.':'Comanda e todos os itens gravados no Neon.');
     try{await window.EDDU_NEON_SYNC?.();}catch(e){console.error('[EDDU] command post-save sync failed',e);}
     refresh();
@@ -183,7 +196,9 @@
     event.preventDefault();event.stopPropagation();if(b.dataset.busy==='1')return;b.dataset.busy='1';
     const action=b.dataset.edduCommandAction,id=b.dataset.commandId;
     try{
-      if(action==='new')draftNew();
+      if(action==='new'){window.__EDDU_COMMAND_LIST_VIEW='hub';draftNew();}
+      else if(action==='ongoing'){window.__EDDU_COMMAND_LIST_VIEW='ongoing';window.__EDDU_COMMAND_MODE='list';refresh();}
+      else if(action==='hub'){window.__EDDU_COMMAND_LIST_VIEW='hub';window.__EDDU_COMMAND_MODE='list';refresh();}
       else if(action==='reload'){await api();await window.EDDU_NEON_SYNC?.();window.__EDDU_COMMAND_MODE='list';refresh();}
       else if(action==='back'){window.__EDDU_COMMAND_DRAFT=null;window.__EDDU_COMMAND_MODE='list';window.toast?.('Operação cancelada. Nenhuma comanda foi gravada.');refresh();}
       else if(action==='edit'){const c=activeCommands().find(x=>x.id===id);if(!c)throw new Error('Comanda não encontrada.');draftFromCommand(c);}
