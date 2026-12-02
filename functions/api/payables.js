@@ -1,4 +1,5 @@
 import { neon } from '@neondatabase/serverless';
+import { createRemoteJWKSet, jwtVerify } from 'jose';
 
 const DEFAULT_AUTH_URL = 'https://ep-royal-tooth-b42x1lhg.neonauth.c-6.us-east-2.aws.neon.tech/neondb/auth';
 const json = (body, status = 200) => Response.json(body, { status, headers: { 'Cache-Control':'no-store, private', 'Vary':'Cookie, Authorization', 'X-Content-Type-Options':'nosniff' } });
@@ -10,23 +11,32 @@ function bearer(request) {
   const match = String(request.headers.get('Authorization') || '').match(/^Bearer\s+(.+)$/i);
   return match?.[1] || null;
 }
+const jwksCache = new Map();
+function authJwks(base) {
+  let resolver = jwksCache.get(base);
+  if (!resolver) {
+    resolver = createRemoteJWKSet(new URL(base + '/.well-known/jwks.json'));
+    jwksCache.set(base, resolver);
+  }
+  return { resolver, issuer:new URL(base).origin };
+}
 async function authenticate(request, env) {
   const token = bearer(request);
   if (!token) return null;
-  const response = await fetch(String(env.NEON_AUTH_URL || DEFAULT_AUTH_URL).replace(/\/+$/,'') + '/get-session', {
-    headers:{ Accept:'application/json', Authorization:'Bearer ' + token },
-    signal:AbortSignal.timeout(8000),
-    redirect:'error'
-  });
-  if (!response.ok) return null;
-  const payload = await response.json();
-  if (!payload?.user?.id || !payload?.session) return null;
-  if (payload.session.expiresAt && new Date(payload.session.expiresAt).getTime() <= Date.now()) return null;
-  return {
-    id:String(payload.user.id),
-    email:clean(payload.user.email).toLowerCase(),
-    emailVerified:payload.user.emailVerified === true
-  };
+  try {
+    const base = String(env.NEON_AUTH_URL || DEFAULT_AUTH_URL).replace(/\/+$/,'');
+    const { resolver, issuer } = authJwks(base);
+    const { payload } = await jwtVerify(token, resolver, { issuer });
+    if (!payload?.sub) return null;
+    return {
+      id:String(payload.sub),
+      email:clean(payload.email).toLowerCase(),
+      emailVerified:payload.emailVerified === true || payload.email_verified === true
+    };
+  } catch (error) {
+    console.warn('EDDU_PAYABLES_AUTH_REJECTED', String(error?.code || error?.name || 'JWT_INVALID'));
+    return null;
+  }
 }
 async function applicationUser(sql, auth) {
   const rows = await sql`SELECT id,auth_user_id,name,email,role,status,permissions
