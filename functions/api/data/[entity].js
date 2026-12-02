@@ -27,6 +27,8 @@ const TABLES = {
   anamneses: ['client_id','objective','analysis','private_formula','private_notes','files'],
   before_after_gallery: ['client_id','title','caption','before_ref','after_ref','collage_ref'],
   open_finance_connections: ['provider','status','external_account_ref','metadata'],
+  payment_gateway_configs: ['gateway','active','pix_enabled','credit_card_enabled','fee_config'],
+  bank_transactions: ['provider','external_id','amount','occurred_at','description','reconciliation_status','command_payment_id','pix_e2e_id','raw_payload'],
   loyalty_accounts: ['client_id','points_balance'],
   loyalty_transactions: ['loyalty_account_id','points','reason','referral_id'],
   credit_accounts: ['client_id','credit_limit','balance','status'],
@@ -43,6 +45,7 @@ const PERMISSIONS = {
   commissions:'finance', coupons:'marketing', quotes:'quotes', referrals:'loyalty',
   gift_cards:'loyalty', notifications:'notifications', terms:'clients', anamneses:'clinical',
   before_after_gallery:'clinical', open_finance_connections:'finance',
+  payment_gateway_configs:'finance', bank_transactions:'finance',
   loyalty_accounts:'loyalty', loyalty_transactions:'loyalty', credit_accounts:'finance',
   credit_alerts:'finance', recurring_payments:'finance', ocr_documents:'finance',
   account_actions:'admin'
