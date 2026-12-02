@@ -28,6 +28,7 @@ const clientDashboardApiSource = await readFile('functions/api/client/dashboard.
 
 const commandApiSourceForQA = await readFile('functions/api/commands.js','utf8');
 const safeModalSource = await readFile('master/runtime-safe-modal.js','utf8');
+const navigationHardeningSource = await readFile('master/runtime-navigation-hardening.js','utf8');
 
 if (!safeModalSource.includes('EDDU_SAFE_MODAL_RUNTIME_READY') || !safeModalSource.includes("event.key === 'Escape'") || !safeModalSource.includes("querySelectorAll('button:not([type])')"))
   throw new Error('Safe modal runtime must normalize button types and close with Escape.');
@@ -39,6 +40,10 @@ if (!safeModalSource.includes("event.stopImmediatePropagation()") ||
     !safeModalSource.includes("event.key === 'Escape'") ||
     !safeModalSource.includes("normalizeButtons"))
   throw new Error('Modal close and Escape actions must work without blocking internal save handlers.');
+if (/stopPropagation/.test(navigationHardeningSource) ||
+    !navigationHardeningSource.includes('shade.onclick=null') ||
+    !navigationHardeningSource.includes('close.onclick=null'))
+  throw new Error('Navigation hardening must not install competing modal-close handlers.');
 if (!html.includes('EDDU_SAFE_MODAL_RUNTIME_READY'))
   throw new Error('Safe modal runtime is missing from the built Master artifact.');
 if (/<form\\b/i.test(html) || /\\bonsubmit\\s*=/i.test(html))
