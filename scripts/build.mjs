@@ -95,6 +95,7 @@ const injectBeforeClosingBody=(document,markup)=>{
 const runtimeFiles=[
   'master/neon-live-bridge.js',
   'master/runtime-neon-persistence.js',
+  'master/runtime-command-gateway.js',
   'master/runtime-real-checkout.js',
   'master/runtime-production-guard.js',
   'master/runtime-navigation-hardening.js',
