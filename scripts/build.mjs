@@ -20,6 +20,7 @@ if(/@supabase|VITE_SUPABASE|supabase\.co/i.test(legacyFree)) throw new Error('Le
 const validationFiles=[
   'master/runtime-navigation-hardening.js',
   'master/runtime-safe-modal.js',
+  'master/runtime-gateway-settings.js',
   'master/runtime-real-checkout.js',
   'master/runtime-production-guard.js',
   'master/neon-live-bridge.js',
@@ -96,7 +97,8 @@ const runtimeFiles=[
   'master/runtime-agenda-workflow.js',
   'master/runtime-client-portal.js',
   'master/runtime-payables-dashboard.js',
-  'master/runtime-safe-modal.js'
+  'master/runtime-safe-modal.js',
+  'master/runtime-gateway-settings.js'
 ];
 const runtimeBlocks=[];
 for(const file of runtimeFiles){
