@@ -6,7 +6,7 @@ const json=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control
 const jwksCache=new Map();
 
 function authBase(env){
- return String(env?.NEON_AUTH_URL||DEFAULT_AUTH_URL).replace(/\\/+$/,'');
+ return String(env?.NEON_AUTH_URL||DEFAULT_AUTH_URL).replace(/\/+$/,'');
 }
 function authJwks(base){
  let resolver=jwksCache.get(base);
@@ -18,7 +18,7 @@ function authJwks(base){
 }
 async function session(request,env){
  const authorization=request.headers.get('Authorization')||'';
- const bearer=authorization.match(/^Bearer\\s+(.+)$/i);
+ const bearer=authorization.match(/^Bearer\s+(.+)$/i);
  if(bearer){
    try{
      const {resolver,issuer}=authJwks(authBase(env));
