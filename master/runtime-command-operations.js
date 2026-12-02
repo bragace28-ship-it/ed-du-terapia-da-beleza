@@ -64,6 +64,7 @@
     if(view==='ongoing'){
       return '<h2>Comandas em andamento</h2><p class="sub">Retome um atendimento, confira os itens, edite a comanda ou encaminhe o fechamento para pagamento.</p>'+
         '<div class="grid2"><button type="button" class="btn" data-eddu-command-action="hub">← Voltar à central</button><button type="button" class="btn" data-eddu-command-action="reload">Atualizar comandas</button></div>'+
+        '<h3>Comandas em aberto ('+opened.length+')</h3>'+
         (opened.length?opened.map(commandCard).join(''):'<div class="card"><b>Nenhuma comanda em andamento.</b><p class="sub">As novas comandas aparecerão aqui depois de serem salvas no Neon.</p></div>')+
         '<h3>Histórico ('+history.length+')</h3>'+(history.length?history.map(commandCard).join(''):'<p class="sub">Nenhuma comanda finalizada ou cancelada.</p>')+
         '<button type="button" class="btn primary full" data-eddu-command-action="new">＋ Lançar nova comanda</button>';
