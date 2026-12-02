@@ -19,6 +19,7 @@ const clientPortalRuntimeSource = await readFile('master/runtime-client-portal.j
 const payablesApiSource = await readFile('functions/api/payables.js','utf8');
 const receivablesApiSource = await readFile('functions/api/receivables.js','utf8');
 const receivablesRuntimeSource = await readFile('master/runtime-receivables.js','utf8');
+const legacyCheckoutGuardSource = await readFile('master/runtime-legacy-checkout-guard.js','utf8');
 const clientSessionApiSource = await readFile('functions/api/client/session.js','utf8');
 const clientLinkApiSource = await readFile('functions/api/client/link.js','utf8');
 const clientDashboardApiSource = await readFile('functions/api/client/dashboard.js','utf8');
@@ -77,6 +78,11 @@ if (!payablesApiSource.includes('public.financial_transactions'))
 if (!dataApiSource.includes("'classification','paid_amount','cancelled_at','cancelled_reason','attachment_ref'"))
   throw new Error('Generic Neon persistence must accept all new payables columns.');
 const gatewayRuntimeSource = await readFile('master/runtime-gateway-settings.js','utf8');
+if (!legacyCheckoutGuardSource.includes('window.views.clientCheckout') ||
+    !legacyCheckoutGuardSource.includes('window.views.commandClientCheckout') ||
+    !legacyCheckoutGuardSource.includes('window.__edduOpenGatewayRanking') ||
+    !legacyCheckoutGuardSource.includes('window.payCommandTestV30'))
+  throw new Error('Legacy checkout screens must route to the real gateway and disable test-only payment buttons.');
 if (!receivablesApiSource.includes('jsonb_to_recordset') ||
     !receivablesApiSource.includes("INSERT INTO public.receivable_installments") ||
     !receivablesApiSource.includes("INSERT INTO public.financial_transactions") ||
