@@ -19,36 +19,20 @@ function authJwks(base){
 async function session(request,env){
  const authorization=request.headers.get('Authorization')||'';
  const bearer=authorization.match(/^Bearer\s+(.+)$/i);
- if(bearer){
-   try{
-     const {resolver,issuer}=authJwks(authBase(env));
-     const {payload}=await jwtVerify(bearer[1],resolver,{issuer});
-     if(!payload?.sub)return null;
-     return {
-       id:String(payload.sub),
-       email:String(payload.email||'').trim().toLowerCase(),
-       emailVerified:payload.emailVerified===true||payload.email_verified===true
-     };
-   }catch(error){
-     console.warn('EDDU_AUTH_TOKEN_REJECTED',String(error?.code||error?.name||'JWT_INVALID'));
-     return null;
-   }
+ if(!bearer)return null;
+ try{
+   const {resolver,issuer}=authJwks(authBase(env));
+   const {payload}=await jwtVerify(bearer[1],resolver,{issuer});
+   if(!payload?.sub)return null;
+   return {
+     id:String(payload.sub),
+     email:String(payload.email||'').trim().toLowerCase(),
+     emailVerified:payload.emailVerified===true||payload.email_verified===true
+   };
+ }catch(error){
+   console.warn('EDDU_AUTH_TOKEN_REJECTED',String(error?.code||error?.name||'JWT_INVALID'));
+   return null;
  }
- const cookie=request.headers.get('Cookie')||'';
- if(!cookie)return null;
- const headers=new Headers({Accept:'application/json',Cookie:cookie});
- const response=await fetch(authBase(env)+'/get-session',{
-   headers,signal:AbortSignal.timeout(8000),redirect:'error'
- });
- if(!response.ok)return null;
- const payload=await response.json();
- if(!payload?.user?.id||!payload?.session)return null;
- if(payload.session.expiresAt&&new Date(payload.session.expiresAt).getTime()<=Date.now())return null;
- return {
-   id:String(payload.user.id),
-   email:String(payload.user.email||'').trim().toLowerCase(),
-   emailVerified:payload.user.emailVerified===true
- };
 }
 
 export async function onRequestGet({request,env}){
