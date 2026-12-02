@@ -52,7 +52,7 @@ const PERMISSIONS = {
 };
 const READ_ONLY = new Set(['audit_logs','webhook_events']);
 const MAX_LIMIT = 500;
-const DEFAULT_AUTH_URL = 'https://ep-sweet-meadow-b43jne0i.neonauth.c-6.us-east-2.aws.neon.tech/neondb/auth';
+const DEFAULT_AUTH_URL = 'https://ep-royal-tooth-b42x1lhg.neonauth.c-6.us-east-2.aws.neon.tech/neondb/auth';
 const json = (data, status = 200) => Response.json(data, { status, headers: { 'Cache-Control':'no-store, private', 'X-Content-Type-Options':'nosniff', 'Vary':'Cookie, Authorization' } });
 
 function bearer(request) {
