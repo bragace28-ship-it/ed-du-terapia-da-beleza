@@ -51,6 +51,7 @@ function gatewayConfigAllows(config,method){
  if(!config)return true; // Backward compatible until an explicit Neon config is saved.
  if(config.active!==true)return false;
  if(method==='pix')return config.pix_enabled===true;
+ if(method==='debit_card')return config.debit_enabled===true;
  if(method==='card')return config.credit_card_enabled===true;
  return false;
 }
@@ -63,8 +64,10 @@ function estimate(amount,gateway,method,installments,env,config=null){
  const feeConfig=config?.fee_config&&typeof config.fee_config==='object'?config.fee_config:{};
  const storedPercent=method==='pix'
    ? (feeConfig.pix_percent??feeConfig.pix)
-   : (feeConfig.credit?.[String(installments)]??feeConfig['credit_'+installments+'x_percent']);
- const storedFixed=method==='pix'?feeConfig.pix_fixed:feeConfig.credit_fixed;
+   : method==='debit_card'
+     ? feeConfig.debit_percent
+     : (feeConfig.credit?.[String(installments)]??feeConfig['credit_'+installments+'x_percent']);
+ const storedFixed=method==='pix'?feeConfig.pix_fixed:method==='debit_card'?feeConfig.debit_fixed:feeConfig.credit_fixed;
  const table=VERIFIED_GATEWAY_RATES[gateway]||{};
  const verified=method==='pix'?table.pix:method==='debit_card'?null:table.credit?.[installments];
  const pct=configured!==undefined&&String(configured).trim()!==''?Number(configured)
@@ -126,15 +129,19 @@ export async function onRequestGet({request,env}){
  if(!env.NEON_DATABASE_URL)return json({ok:false,error:'NEON_DATABASE_URL não configurada'},503);
  const auth=await validateSession(request,env);if(!auth)return json({ok:false,error:'UNAUTHORIZED'},401);
  const sql=neon(env.NEON_DATABASE_URL),user=await applicationUser(sql,auth);if(!user||!canCharge(user))return json({ok:false,error:'FORBIDDEN'},403);
- const amount=money(u.searchParams.get('amount')),method=clean(u.searchParams.get('method')||'pix').toLowerCase(),installments=Math.max(1,Math.min(12,Number(u.searchParams.get('installments'))||1));
+ const amount=money(u.searchParams.get('amount')),method=clean(u.searchParams.get('method')||'pix').toLowerCase(),installments=Math.max(1,Math.min(6,Number(u.searchParams.get('installments'))||1));
  if(!(amount>0)||!['pix','debit_card','card'].includes(method))return json({ok:false,error:'amount/method inválido'},400);
- const candidates=method==='debit_card'?[]:method==='pix'?['PagBank','Asaas']:installments>1?['PagBank','Asaas']:['PagBank','Asaas','Stripe'];
+ const candidates=method==='debit_card'?['PagBank']:method==='pix'?['PagBank','Asaas']:installments>1?['PagBank','Asaas']:['PagBank','Asaas','Stripe'];
  const savedConfigs=await sql`SELECT gateway,active,pix_enabled,credit_card_enabled,fee_config FROM public.payment_gateway_configs WHERE gateway IN ('pagbank','asaas','stripe')`;
  const configs=Object.fromEntries(savedConfigs.map(x=>[String(x.gateway).toLowerCase(),x]));
  const ranking=candidates.map(g=>{
    const config=configs[g.toLowerCase()]||null;
    return {gateway:g,available:enabled(env,g)&&gatewayConfigAllows(config,method),...estimate(amount,g,method,installments,env,config)};
- }).filter(x=>x.available).sort((a,b)=>a.fee_known!==b.fee_known?(a.fee_known?-1:1):(a.net_amount??0)-(b.net_amount??0)).map((x,i)=>({...x,position:i+1}));
+ }).filter(x=>x.available).sort((a,b)=>{
+   if(a.fee_known!==b.fee_known)return a.fee_known?-1:1;
+   if(!a.fee_known)return 0;
+   return Number(b.net_amount)-Number(a.net_amount);
+ }).map((x,i)=>({...x,position:i+1}));
  return json({ok:true,method,installments,currency:'BRL',ranking,generated_at:new Date().toISOString()});
 }
 export async function onRequestPost({request,env}){
@@ -144,15 +151,16 @@ export async function onRequestPost({request,env}){
  if(!body||typeof body!=='object'||Array.isArray(body))return json({ok:false,error:'INVALID_BODY'},400);
  const sql=neon(env.NEON_DATABASE_URL),user=await applicationUser(sql,auth);if(!user||!canCharge(user))return json({ok:false,error:'FORBIDDEN'},403);
  const amount=money(body.amount),gatewayName=clean(body.gateway).toLowerCase(),provider=({pagbank:'PagBank',asaas:'Asaas',stripe:'Stripe',picpay:'PicPay'})[gatewayName];
- const method=clean(body.method||'pix').toLowerCase(),installments=Math.max(1,Math.min(12,Number(body.installments)||1));
- const configRows=provider?await sql`SELECT gateway,active,pix_enabled,credit_card_enabled,fee_config FROM public.payment_gateway_configs WHERE gateway=${gatewayName} LIMIT 1`:[];
+ const method=clean(body.method||'pix').toLowerCase(),installments=Math.max(1,Math.min(6,Number(body.installments)||1));
+ const configRows=provider?await sql`SELECT gateway,active,pix_enabled,debit_enabled,credit_card_enabled,fee_config FROM public.payment_gateway_configs WHERE gateway=${gatewayName} LIMIT 1`:[];
  const gatewayConfig=configRows[0]||null;
  const commandId=clean(body.commandId||body.command_id),idem=clean(request.headers.get('Idempotency-Key')||'EDDU-'+commandId+'-'+gatewayName+'-'+method+'-'+installments);
  if(!(amount>0)||!provider||!['pix','debit_card','card','wallet'].includes(method)||!commandId||idem.length>200)return json({ok:false,error:'Dados de cobrança inválidos'},400);
  if(gatewayConfig&&!gatewayConfigAllows(gatewayConfig,method))return json({ok:false,error:'Gateway desativado ou forma de pagamento não habilitada nas configurações do Smart Gateway.'},409);
- if(method==='debit_card')return json({ok:false,error:'Débito online não possui tarifa homologada nem rota de checkout validada.'},400);
+ if(method==='debit_card'&&provider!=='PagBank')return json({ok:false,error:'Débito online está disponível apenas no PagBank neste ambiente.'},400);
+ if(method==='debit_card'&&installments!==1)return json({ok:false,error:'Débito deve ser processado em uma única transação.'},400);
  if(provider==='PicPay')return json({ok:false,error:'PicPay permanece desabilitado até a conclusão da tokenização e homologação do checkout.'},409);
- if(method==='card'&&![1,12].includes(installments))return json({ok:false,error:'O Smart Gateway só libera parcelamentos com taxa homologada: 1x ou 12x.'},400);
+ if(method==='card'&&![1,2,3,4,5,6].includes(installments))return json({ok:false,error:'O Smart Gateway libera parcelamento de 1x a 6x.'},400);
  if(method==='wallet')return json({ok:false,error:'PicPay permanece desabilitado até a conclusão da tokenização e homologação do checkout.'},400);
  if(method==='pix'&&!['PagBank','Asaas'].includes(provider))return json({ok:false,error:'Gateway sem PIX habilitado.'},400);
  const [existing]=await sql`SELECT * FROM public.payments WHERE idempotency_key=${idem} LIMIT 1`;
