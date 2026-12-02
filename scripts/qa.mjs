@@ -94,6 +94,12 @@ if (!agendaRebuildSource.includes('edduServiceSelect') ||
   throw new Error('Multi-service dropdown must preserve selected service inputs and Add Service action.');
 if (!agendaDataGuardSource.includes('window.EDDU_AGENDA_DATA_GUARD_READY=true') || !agendaDataGuardSource.includes('if(Array.isArray(value))') || !html.includes('EDDU_AGENDA_DATA_GUARD_READY'))
   throw new Error('Agenda collection guard must normalize arrays before navigation and rendering.');
+if (!dataApiSource.includes('function cleanPayload(table, body, partial = false)') ||
+    !dataApiSource.includes("if (!partial) for (const field of required[table] || [])") ||
+    !dataApiSource.includes('cleanPayload(table, body, true)') ||
+    !dataApiSource.includes('if (!partial || hasStart || hasEnd)') ||
+    !dataApiSource.includes("if (table === 'commands' && !partial && row.total == null)"))
+  throw new Error('Agenda and command status-only PATCH operations must preserve existing fields and totals.');
 const serverAuthSources = [appointmentApiSource,dataApiSource,paymentApiSource,commandApiSourceForQA,payablesApiSource,receivablesApiSource,clientSessionApiSource,clientLinkApiSource,clientDashboardApiSource,clientCommandApiSource];
 if (!authRoutingSource.includes('QA_PREVIEW_HOST') || !authRoutingSource.includes('QA_AUTH_URL') || !authRoutingSource.includes('DEFAULT_AUTH_URL') || serverAuthSources.some(source=>!source.includes('authUrlForRequest')))
   throw new Error('Every server API must validate Neon sessions against the active deployment auth issuer (isolated QA or production).');
@@ -272,8 +278,12 @@ if (!html.includes('EDDU_COMMANDS_RUNTIME_READY') || !html.includes('edduCreateC
   throw new Error('Real Neon command create/cancel/payment actions are missing from production artifact.');
 if (!html.includes('Central de Comandas') || !html.includes('command-hub') || !html.includes('command-tile') ||
     !html.includes('data-eddu-command-action="new"') || !html.includes('data-eddu-command-action="ongoing"') ||
-    !html.includes('Comandas em aberto') || !html.includes('Cancelar comanda') || !html.includes('Enviar para pagamento'))
+    !html.includes('Comandas em aberto') || !html.includes('Comandas aguardando pagamento') || !html.includes('Cancelar comanda') || !html.includes('Enviar para pagamento'))
   throw new Error('Approved Command Center hub, open-command list or lifecycle actions are missing from production artifact.');
+if (!commandRuntimeSource.includes("const awaitingStatuses=['awaiting_payment','payment_pending']") ||
+    !commandRuntimeSource.includes("view==='awaiting'") ||
+    !commandRuntimeSource.includes('data-eddu-command-action="awaiting"'))
+  throw new Error('Command Center must separate open commands from commands awaiting payment.');
 console.log('Neon command lifecycle create, cancel and checkout QA: PASS');
 for (const token of ['Comandas em aberto','Adicionar item','Cupom de desconto','Editar comanda','Excluir comanda','add-draft-item','edduClientPendingCommands','/api/client/commands','Pagar agora'])
   if (!html.includes(token)) throw new Error('Command multi-item, coupon, edit/delete or client checkout flow is missing: '+token);

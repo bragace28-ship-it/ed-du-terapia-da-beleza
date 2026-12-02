@@ -8,7 +8,8 @@
   const data=()=>window.data||(window.data={});
   const rows=k=>Array.isArray(data()[k])?data()[k]:[];
   const terminal=['paid','closed','cancelled','refunded'];
-  const openStatuses=['open','in_service','awaiting_payment','payment_pending'];
+  const openStatuses=['open','in_service'];
+  const awaitingStatuses=['awaiting_payment','payment_pending'];
   const api=async()=>{
     if(window.__EDDU_NEON_READY!==true)throw new Error(window.__EDDU_NEON_LAST_ERROR||'O serviço Neon ainda está inicializando.');
     if(typeof window.EDDU_NEON_REFRESH_SESSION!=='function')throw new Error('O serviço de sessão do Neon não foi inicializado.');
@@ -58,23 +59,32 @@
   }
   function renderList(){
     const commands=activeCommands();
-    const opened=commands.filter(c=>openStatuses.includes(String(c.status||'open').toLowerCase())).sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||'')));
-    const history=commands.filter(c=>!openStatuses.includes(String(c.status||'open').toLowerCase())).sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||'')));
+    const sortRecent=(a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||''));
+    const opened=commands.filter(c=>openStatuses.includes(String(c.status||'open').toLowerCase())).sort(sortRecent);
+    const awaiting=commands.filter(c=>awaitingStatuses.includes(String(c.status||'').toLowerCase())).sort(sortRecent);
+    const history=commands.filter(c=>!openStatuses.includes(String(c.status||'open').toLowerCase())&&!awaitingStatuses.includes(String(c.status||'').toLowerCase())).sort(sortRecent);
     const view=window.__EDDU_COMMAND_LIST_VIEW||'hub';
     if(view==='ongoing'){
-      return '<h2>Comandas em andamento</h2><p class="sub">Retome um atendimento, confira os itens, edite a comanda ou encaminhe o fechamento para pagamento.</p>'+
+      return '<h2>Comandas em andamento</h2><p class="sub">Comandas abertas e atendimentos em execução. Edite os itens ou feche a comanda quando concluir.</p>'+
         '<div class="grid2"><button type="button" class="btn" data-eddu-command-action="hub">← Voltar à central</button><button type="button" class="btn" data-eddu-command-action="reload">Atualizar comandas</button></div>'+
         '<h3>Comandas em aberto ('+opened.length+')</h3>'+
         (opened.length?opened.map(commandCard).join(''):'<div class="card"><b>Nenhuma comanda em andamento.</b><p class="sub">As novas comandas aparecerão aqui depois de serem salvas no Neon.</p></div>')+
         '<h3>Histórico ('+history.length+')</h3>'+(history.length?history.map(commandCard).join(''):'<p class="sub">Nenhuma comanda finalizada ou cancelada.</p>')+
         '<button type="button" class="btn primary full" data-eddu-command-action="new">＋ Lançar nova comanda</button>';
     }
+    if(view==='awaiting'){
+      return '<h2>Comandas aguardando pagamento</h2><p class="sub">Comandas fechadas e cobranças enviadas ao cliente. Confira o status antes de iniciar uma nova cobrança.</p>'+
+        '<div class="grid2"><button type="button" class="btn" data-eddu-command-action="hub">← Voltar à central</button><button type="button" class="btn" data-eddu-command-action="reload">Atualizar comandas</button></div>'+
+        '<h3>Comandas aguardando pagamento ('+awaiting.length+')</h3>'+
+        (awaiting.length?awaiting.map(commandCard).join(''):'<div class="card"><b>Nenhuma comanda aguardando pagamento.</b><p class="sub">As comandas aparecerão aqui depois de fechadas ou enviadas ao cliente.</p></div>');
+    }
     return '<h2>Central de Comandas</h2><p class="sub">Escolha uma ação para trabalhar com as comandas. Os registros e pagamentos são sincronizados com o Neon.</p>'+
       '<div class="command-hub">'+
       '<button class="command-tile" type="button" data-eddu-command-action="new"><b>＋ Lançar nova comanda</b><small>Abra a ficha completa com cliente, profissional, serviços e produtos.</small></button>'+
-      '<button class="command-tile" type="button" data-eddu-command-action="ongoing"><b>▣ Comandas em andamento</b><small>'+opened.length+' em andamento · Retome, edite ou envie para pagamento.</small></button>'+
+      '<button class="command-tile" type="button" data-eddu-command-action="ongoing"><b>▣ Comandas em andamento</b><small>'+opened.length+' em aberto · Retome, edite ou feche o atendimento.</small></button>'+
+      '<button class="command-tile" type="button" data-eddu-command-action="awaiting"><b>◷ Comandas aguardando pagamento</b><small>'+awaiting.length+' aguardando pagamento ou confirmação do gateway.</small></button>'+
       '</div>'+
-      '<div class="grid2"><div class="card"><b>'+opened.length+'</b><small style="display:block;color:var(--muted,#706777)">Em andamento</small></div><div class="card"><b>'+history.length+'</b><small style="display:block;color:var(--muted,#706777)">No histórico</small></div></div>'+
+      '<div class="grid2"><div class="card"><b>'+opened.length+'</b><small style="display:block;color:var(--muted,#706777)">Em andamento</small></div><div class="card"><b>'+awaiting.length+'</b><small style="display:block;color:var(--muted,#706777)">Aguardando pagamento</small></div></div>'+
       '<button type="button" class="btn full" data-eddu-command-action="reload">↻ Atualizar dados do Neon</button>';
   }
   function renderForm(){
@@ -199,6 +209,7 @@
     try{
       if(action==='new'){window.__EDDU_COMMAND_LIST_VIEW='hub';draftNew();}
       else if(action==='ongoing'){window.__EDDU_COMMAND_LIST_VIEW='ongoing';window.__EDDU_COMMAND_MODE='list';refresh();}
+      else if(action==='awaiting'){window.__EDDU_COMMAND_LIST_VIEW='awaiting';window.__EDDU_COMMAND_MODE='list';refresh();}
       else if(action==='hub'){window.__EDDU_COMMAND_LIST_VIEW='hub';window.__EDDU_COMMAND_MODE='list';refresh();}
       else if(action==='reload'){await api();await window.EDDU_NEON_SYNC?.();window.__EDDU_COMMAND_MODE='list';refresh();}
       else if(action==='back'){window.__EDDU_COMMAND_DRAFT=null;window.__EDDU_COMMAND_MODE='list';window.toast?.('Operação cancelada. Nenhuma comanda foi gravada.');refresh();}

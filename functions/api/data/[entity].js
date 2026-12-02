@@ -129,7 +129,7 @@ async function applicationUser(sql, authUser) {
   }
   return user;
 }
-function cleanPayload(table, body) {
+function cleanPayload(table, body, partial = false) {
   const allowedFields = new Set(TABLES[table] || []);
   const row = {};
   for (const [key, value] of Object.entries(body || {})) if (allowedFields.has(key)) row[key] = value;
@@ -138,7 +138,7 @@ function cleanPayload(table, body) {
     if (row.metadata == null && body?.payload != null) row.metadata = body.payload;
   }
   const required = { clients:['name'], professionals:['name'], services:['name'], products:['name'], appointments:['starts_at','ends_at'], appointment_services:['appointment_id','service_id'], financial_transactions:['type','direction','amount','description'] };
-  for (const field of required[table] || []) if (row[field] == null || row[field] === '') throw new Error(field + '_required');
+  if (!partial) for (const field of required[table] || []) if (row[field] == null || row[field] === '') throw new Error(field + '_required');
   if (table === 'financial_transactions' && !['in','out'].includes(row.direction)) throw new Error('INVALID_TRANSACTION_DIRECTION');
   if (table === 'appointment_services') {
     if (row.price != null && Number(row.price) < 0) throw new Error('INVALID_AMOUNT');
@@ -146,11 +146,16 @@ function cleanPayload(table, body) {
   }
   if (table === 'appointments') {
     if (row.status != null && !['requested','confirmed','rescheduled','in_progress','completed','cancelled','no_show'].includes(String(row.status))) throw new Error('INVALID_APPOINTMENT_STATUS');
-    const start = new Date(row.starts_at).getTime(), end = new Date(row.ends_at).getTime();
-    if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) throw new Error('INVALID_APPOINTMENT_PERIOD');
+    const hasStart = Object.prototype.hasOwnProperty.call(row, 'starts_at');
+    const hasEnd = Object.prototype.hasOwnProperty.call(row, 'ends_at');
+    if (!partial || hasStart || hasEnd) {
+      if (!hasStart || !hasEnd) throw new Error('INVALID_APPOINTMENT_PERIOD');
+      const start = new Date(row.starts_at).getTime(), end = new Date(row.ends_at).getTime();
+      if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) throw new Error('INVALID_APPOINTMENT_PERIOD');
+    }
   }
   if (['payments','payables'].includes(table) && row.amount != null && (!Number.isFinite(Number(row.amount)) || Number(row.amount) < 0)) throw new Error('INVALID_AMOUNT');
-  if (table === 'commands' && row.total == null) row.total = 0;
+  if (table === 'commands' && !partial && row.total == null) row.total = 0;
   return row;
 }
 function checkOrigin(request) {
@@ -207,7 +212,7 @@ async function handler({ request, env, params }) {
     }
     if (method === 'PATCH') {
       if (!body.id) return json({ ok:false, error:'ID_REQUIRED' }, 400);
-      const row = cleanPayload(table, body);
+      const row = cleanPayload(table, body, true);
       const exclusiveFinanceAdmin=isExclusivePayableAdmin(user,authUser);
       if (table === 'financial_transactions' && !exclusiveFinanceAdmin && row.type === 'payable')
         return json({ ok:false, error:'FORBIDDEN_PAYABLE_LEDGER' },403);
