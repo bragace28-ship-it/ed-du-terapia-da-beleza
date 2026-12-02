@@ -50,4 +50,29 @@ CREATE POLICY eddu_two_admins_only_payable_payments
   USING (public.is_eddu_finance_admin())
   WITH CHECK (public.is_eddu_finance_admin());
 
+-- Card invoices are the source records for credit-card payables. Keep them under
+-- the same two-admin allowlist rather than a generic admin-only policy.
+ALTER TABLE public.card_invoices ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS eddu_admin_full_card_invoices ON public.card_invoices;
+DROP POLICY IF EXISTS eddu_two_admins_only_card_invoices ON public.card_invoices;
+CREATE POLICY eddu_two_admins_only_card_invoices
+  ON public.card_invoices
+  FOR ALL
+  TO authenticated
+  USING (public.is_eddu_finance_admin())
+  WITH CHECK (public.is_eddu_finance_admin());
+
+-- The general finance policy may still expose ordinary ledger entries to
+-- manager/finance users. This restrictive policy hides only payable ledger rows
+-- from every identity outside the exact two-admin allowlist.
+ALTER TABLE public.financial_transactions ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS eddu_restrict_payable_ledger_to_two_admins ON public.financial_transactions;
+CREATE POLICY eddu_restrict_payable_ledger_to_two_admins
+  ON public.financial_transactions
+  AS RESTRICTIVE
+  FOR ALL
+  TO authenticated
+  USING (type <> 'payable' OR public.is_eddu_finance_admin())
+  WITH CHECK (type <> 'payable' OR public.is_eddu_finance_admin());
+
 COMMIT;
