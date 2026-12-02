@@ -1,7 +1,7 @@
 /* ED & DU — Receivables / installments lifecycle backed by Neon. */
 (function(){
  'use strict';
- const state={rows:[],loaded:false,loading:false,error:'',currentId:null,saving:false};
+ const state={rows:[],loaded:false,loading:false,error:'',currentId:null,currentView:'receivables',saving:false};
  const $=id=>document.getElementById(id);
  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const brl=v=>Number(v||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
@@ -26,7 +26,7 @@
   state.loading=true;state.error='';
   try{const r=await request('GET');state.rows=Array.isArray(r.receivables)?r.receivables:[];state.loaded=true;}
   catch(e){state.error=String(e?.message||e);state.loaded=false;}
-  finally{state.loading=false;if(typeof window.render==='function')window.render('receivables');}
+  finally{state.loading=false;if(typeof window.render==='function')window.render(state.currentView||'receivables');}
  }
  function totals(){
   return state.rows.reduce((a,r)=>{a.total+=Number(r.total_amount||0);a.paid+=Number(r.paid_amount||0);a.open+=remaining(r);return a;},{total:0,paid:0,open:0});
@@ -112,12 +112,12 @@
    '<button class="btn full" type="button" data-eddu-recv-action="back">← Contas a receber</button></div>';
  }
  window.views=window.views||{};
- window.views.receivables=function(){if(!state.loaded&&!state.loading)queueMicrotask(()=>load());return listView();};
+ window.views.receivables=function(){state.currentView='receivables';if(!state.loaded&&!state.loading)queueMicrotask(()=>load());return listView();};
  window.views.newReceivable33=newView;
  window.views.receivableDetail=detailView;
  window.views.receivablePayment=paymentView;
  window.views.receivableEdit=editView;
- window.views.installments33=function(){if(!state.loaded&&!state.loading)queueMicrotask(()=>load());return installmentsView();};
+ window.views.installments33=function(){state.currentView='installments33';if(!state.loaded&&!state.loading)queueMicrotask(()=>load());return installmentsView();};
  window.edduReloadReceivables=()=>load(true);
  async function load(force=false){
   if(state.loading)return;
@@ -138,7 +138,7 @@
   button.dataset.busy='1';const action=button.dataset.edduRecvAction,id=button.dataset.id||state.currentId;
   const fail=(selector,error)=>{const n=$(selector);if(n)n.textContent=String(error?.message||error);window.toast?.(String(error?.message||error));};
   try{
-   if(action==='new'){if(!Array.isArray(window.data?.clients)||!window.data.clients.length)await window.EDDU_NEON_API?.get('clients');if(!Array.isArray(window.data?.commands)||!window.data.commands.length)await window.EDDU_NEON_API?.get('commands');window.openSheet('newReceivable33');return;}
+   if(action==='new'){if(!window.EDDU_NEON_API)throw new Error('API do Neon indisponível.');if(!Array.isArray(window.data?.clients)||!window.data.clients.length)await window.EDDU_NEON_API.get('clients');if(!Array.isArray(window.data?.commands)||!window.data.commands.length)await window.EDDU_NEON_API.get('commands');window.openSheet('newReceivable33');return;}
    if(action==='back'){window.openSheet('receivables');return;}
    if(action==='open'){state.currentId=id;window.openSheet('receivableDetail');return;}
    if(action==='installments'){window.openSheet('installments33');return;}
