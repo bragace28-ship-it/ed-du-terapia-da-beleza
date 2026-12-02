@@ -1,14 +1,19 @@
 /* ED & DU MASTER 46.0.0 — Neon Auth with isolated professional/client profiles. */
 (function () {
   'use strict';
-  const AUTH_URL = 'https://ep-royal-tooth-b42x1lhg.neonauth.c-6.us-east-2.aws.neon.tech/neondb/auth';
-  const DATA_API_URL = 'https://ep-royal-tooth-b42x1lhg.apirest.c-6.us-east-2.aws.neon.tech/neondb/rest/v1';
+  let AUTH_URL = 'https://ep-sweet-meadow-b43jne0i.neonauth.c-6.us-east-2.aws.neon.tech/neondb/auth';
+  let DATA_API_URL = 'https://ep-sweet-meadow-b43jne0i.apirest.c-6.us-east-2.aws.neon.tech/neondb/rest/v1';
   window.EDDU_PUBLIC_DEV_MODE = false;
   const dispatch = (name, detail) => window.dispatchEvent(new CustomEvent(name,{detail}));
   const waitForBody = () => document.body ? Promise.resolve() : new Promise(resolve => document.addEventListener('DOMContentLoaded',resolve,{once:true}));
   const tokenOf = session => session?.token || session?.accessToken || session?.access_token || session?.session?.token || session?.session?.accessToken || null;
   async function start() {
     try {
+      const configResponse=await fetch('/api/app-config',{method:'GET',credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'}});
+      const config=await configResponse.json().catch(()=>null);
+      if(!configResponse.ok || !config?.authUrl || !config?.dataApiUrl) throw new Error('Não foi possível carregar a configuração segura do Neon.');
+      AUTH_URL=String(config.authUrl);
+      DATA_API_URL=String(config.dataApiUrl);
       const mod=await import('/neon-auth-sdk.bundle.js');
       const client=mod.createClient({auth:{url:AUTH_URL},dataApi:{url:DATA_API_URL}});
       window.__EDDU_NEON_CLIENT=client;
