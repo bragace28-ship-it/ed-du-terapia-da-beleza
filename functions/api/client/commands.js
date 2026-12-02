@@ -1,6 +1,6 @@
 import { neon } from '@neondatabase/serverless';
 const json=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store, private','Vary':'Cookie, Authorization'}});
-const DEFAULT_AUTH_URL='https://ep-sweet-meadow-b43jne0i.neonauth.c-6.us-east-2.aws.neon.tech/neondb/auth';
+const DEFAULT_AUTH_URL='https://ep-royal-tooth-b42x1lhg.neonauth.c-6.us-east-2.aws.neon.tech/neondb/auth';
 async function validateSession(request,env){
  const cookie=request.headers.get('Cookie')||'',authorization=request.headers.get('Authorization')||'';
  if(!cookie&&!/^Bearer\s+\S+/i.test(authorization))return null;
