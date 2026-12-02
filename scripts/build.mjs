@@ -151,7 +151,7 @@ console.log('Built inline script syntax: PASS ('+checkedScripts+')');
 const builtBytes=Buffer.from(built,'utf8');
 const builtSha=createHash('sha256').update(builtBytes).digest('hex');
 if(builtBytes.length<3000000) throw new Error('MASTER build output is unexpectedly small.');
-await writeFile(resolve(dist,'_redirects'),'/* /index.html 200\n');
+await writeFile(resolve(dist,'_redirects'),'');
 await writeFile(resolve(dist,'_headers'),[
   '/',
   '  Cache-Control: no-store, no-cache, must-revalidate, max-age=0',
