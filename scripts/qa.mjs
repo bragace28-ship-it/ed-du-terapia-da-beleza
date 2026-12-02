@@ -19,6 +19,7 @@ const clientPortalRuntimeSource = await readFile('master/runtime-client-portal.j
 const payablesApiSource = await readFile('functions/api/payables.js','utf8');
 const receivablesApiSource = await readFile('functions/api/receivables.js','utf8');
 const receivablesRuntimeSource = await readFile('master/runtime-receivables.js','utf8');
+const cardInvoiceRuntimeSource = await readFile('master/runtime-card-invoices.js','utf8');
 const legacyCheckoutGuardSource = await readFile('master/runtime-legacy-checkout-guard.js','utf8');
 const clientSessionApiSource = await readFile('functions/api/client/session.js','utf8');
 const clientLinkApiSource = await readFile('functions/api/client/link.js','utf8');
@@ -78,6 +79,13 @@ if (!payablesApiSource.includes('public.financial_transactions'))
 if (!dataApiSource.includes("'classification','paid_amount','cancelled_at','cancelled_reason','attachment_ref'"))
   throw new Error('Generic Neon persistence must accept all new payables columns.');
 const gatewayRuntimeSource = await readFile('master/runtime-gateway-settings.js','utf8');
+if (!cardInvoiceRuntimeSource.includes("action:'card_invoice'") ||
+    !cardInvoiceRuntimeSource.includes("payload.invoice?.payable?.id") ||
+    !dataApiSource.includes("table === 'payables' || table === 'card_invoices'") ||
+    !payablesApiSource.includes("body.action==='card_invoice'") ||
+    !payablesApiSource.includes("INSERT INTO public.card_invoices") ||
+    !payablesApiSource.includes("INSERT INTO public.payables"))
+  throw new Error('Card invoice save must create the invoice, linked payable and ledger in Neon, restricted to the two administrators.');
 if (!legacyCheckoutGuardSource.includes('window.views.clientCheckout') ||
     !legacyCheckoutGuardSource.includes('window.views.commandClientCheckout') ||
     !legacyCheckoutGuardSource.includes('window.__edduOpenGatewayRanking') ||
