@@ -84,9 +84,12 @@ async function createReceivable(sql,auth,body){
   const base=Math.floor((total/count)*100)/100;
   const installments=[];
   for(let n=1;n<=count;n++){
-    const due=new Date(dueAt+'T12:00:00');
-    due.setMonth(due.getMonth()+n-1);
-    const date=due.getFullYear()+'-'+String(due.getMonth()+1).padStart(2,'0')+'-'+String(due.getDate()).padStart(2,'0');
+    const source=new Date(dueAt+'T12:00:00');
+    const day=source.getDate();
+    const target=new Date(source.getFullYear(),source.getMonth()+n-1,1,12);
+    const lastDay=new Date(target.getFullYear(),target.getMonth()+1,0,12).getDate();
+    target.setDate(Math.min(day,lastDay));
+    const date=target.getFullYear()+'-'+String(target.getMonth()+1).padStart(2,'0')+'-'+String(target.getDate()).padStart(2,'0');
     installments.push({installment_no:n,amount:n===count?money(total-base*(count-1)):base,due_at:date});
   }
   const rows=await sql.query(`
@@ -178,9 +181,17 @@ async function updateReceivable(sql,body){
   const description=clean(body.description);const dueAt=validDate(body.due_at);const method=clean(body.method||'Outro');
   if(!description)throw new Error('Informe a descrição da cobrança.');
   const rows=await sql`
-    UPDATE public.receivables SET description=${description},due_at=${dueAt},method=${method},updated_at=now()
-    WHERE id=${id} AND status NOT IN ('Cancelada','cancelled','Paga','Pago') AND paid_amount=0
-    RETURNING *
+    WITH changed AS (
+      UPDATE public.receivables SET description=${description},due_at=${dueAt},method=${method},updated_at=now()
+      WHERE id=${id} AND status NOT IN ('Cancelada','cancelled','Paga','Pago') AND paid_amount=0
+      RETURNING *
+    ), shifted AS (
+      UPDATE public.receivable_installments i
+      SET due_at=(c.due_at+make_interval(months=>i.installment_no-1))::date
+      FROM changed c WHERE i.receivable_id=c.id
+      RETURNING i.id
+    )
+    SELECT c.*,(SELECT count(*)::int FROM shifted) AS installments_updated FROM changed c
   `;
   if(!rows.length)throw new Error('Cobrança não encontrada, já paga, cancelada ou com recebimento registrado.');
   return rows[0];
