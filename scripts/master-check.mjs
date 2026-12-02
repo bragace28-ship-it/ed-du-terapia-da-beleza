@@ -40,6 +40,7 @@ const runtimeFiles=[
 ];
 
 const apiFiles=[
+  'functions/api/app-config.js',
   'functions/api/data/[entity].js',
   'functions/api/health.js',
   'functions/api/payments.js',
