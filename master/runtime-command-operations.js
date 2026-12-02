@@ -8,7 +8,7 @@
   const data=()=>window.data||(window.data={});
   const rows=k=>Array.isArray(data()[k])?data()[k]:[];
   const terminal=['paid','closed','cancelled','refunded'];
-  const openStatuses=['open','awaiting_payment','payment_pending'];
+  const openStatuses=['open','in_service','awaiting_payment','payment_pending'];
   const api=async()=>{
     if(window.__EDDU_NEON_READY!==true)throw new Error(window.__EDDU_NEON_LAST_ERROR||'O serviço Neon ainda está inicializando.');
     if(typeof window.EDDU_NEON_REFRESH_SESSION!=='function')throw new Error('O serviço de sessão do Neon não foi inicializado.');
@@ -22,7 +22,7 @@
     return window.EDDU_NEON_API;
   };
   const refresh=()=>{if(typeof window.render==='function')window.render('command');else window.openSheet?.('command');};
-  const statusLabel=s=>({open:'Aberta',awaiting_payment:'Aguardando gateway',payment_pending:'Aguardando pagamento',paid:'Paga',closed:'Finalizada',cancelled:'Cancelada',refunded:'Estornada'})[String(s||'open').toLowerCase()]||s||'Aberta';
+  const statusLabel=s=>({open:'Aberta',awaiting_payment:'Pronta para pagamento',payment_pending:'Aguardando pagamento',paid:'Paga',closed:'Finalizada',cancelled:'Cancelada',refunded:'Estornada'})[String(s||'open').toLowerCase()]||s||'Aberta';
   const activeCommands=()=> (Array.isArray(window.state?.commands)?window.state.commands:rows('commands')).map(c=>({...c,items:rows('commandItems').filter(i=>i.command_id===c.id),client:rows('clients').find(x=>x.id===c.client_id)||c.client,professional:rows('professionals').find(x=>x.id===c.professional_id)||c.professional}));
   const totals=d=>{const subtotal=d.items.reduce((n,x)=>n+Number(x.total||0),0);let discount=Number(d.existingDiscount||0);if(d.coupon){const v=Number(d.coupon.value||0),type=String(d.coupon.type||'').toLowerCase();discount=['percent','percentage','percentual','porcentagem'].includes(type)?subtotal*v/100:v;}discount=Math.min(subtotal,Math.max(0,discount));return {subtotal,discount,total:Math.max(0,subtotal-discount)};};
   function draftNew(){window.__EDDU_COMMAND_DRAFT={id:null,clientId:'',professionalId:'',appointmentId:'',items:[],coupon:null,couponCode:'',couponId:null};window.__EDDU_COMMAND_MODE='form';refresh();}
@@ -31,15 +31,29 @@
   function itemOptions(){return rows('services').filter(x=>x.active!==false).map(x=>'<option value="service:'+esc(x.id)+'">Serviço · '+esc(x.name)+' — '+money(x.price_base??x.price??0)+'</option>').join('')+rows('products').filter(x=>x.active!==false).map(x=>'<option value="product:'+esc(x.id)+'">Produto · '+esc(x.name)+' — '+money(x.sale_price??x.price??0)+'</option>').join('');}
   function itemPrice(kind,item){return Number(kind==='product'?(item.sale_price??item.price??0):(item.price_base??item.price??0));}
   function commandCard(c){
-    const items=c.items||[],total=Number(c.total??c.subtotal??0),isOpen=openStatuses.includes(String(c.status||'open').toLowerCase()),isPaid=terminal.includes(String(c.status||'').toLowerCase());
-    const client=typeof c.client==='string'?c.client:c.client?.name||'Cliente',professional=typeof c.professional==='string'?c.professional:c.professional?.name||'Profissional',status=String(c.status||'open').toLowerCase(),hasPendingPayment=rows('payments').some(p=>p.command_id===c.id&&['CHECKOUT_PENDING','PENDING','AWAITING_PAYMENT'].includes(String(p.status||'').toUpperCase()));
-    return '<article class="card" style="margin:10px 0"><div class="row"><b>Comanda '+esc(String(c.id).slice(0,8))+'</b><b>'+esc(statusLabel(c.status))+'</b></div>'+
+    const items=c.items||[],total=Number(c.total??c.subtotal??0),status=String(c.status||'open').toLowerCase();
+    const isEditable=['open','in_service'].includes(status),isAwaitingPayment=status==='awaiting_payment';
+    const isPaid=terminal.includes(status);
+    const client=typeof c.client==='string'?c.client:c.client?.name||'Cliente';
+    const professional=typeof c.professional==='string'?c.professional:c.professional?.name||'Profissional';
+    const hasPendingPayment=rows('payments').some(p=>p.command_id===c.id&&['CHECKOUT_PENDING','PENDING','AWAITING_PAYMENT'].includes(String(p.status||'').toUpperCase()));
+    const actions=isEditable
+      ? '<button type="button" class="btn" data-eddu-command-action="edit" data-command-id="'+esc(c.id)+'">Editar comanda</button>'+
+        '<button type="button" class="btn" data-eddu-command-action="close" data-command-id="'+esc(c.id)+'">Fechar comanda</button>'+
+        '<button type="button" class="btn primary" data-eddu-command-action="payment" data-command-id="'+esc(c.id)+'">Enviar para pagamento</button>'+
+        '<button type="button" class="btn" data-eddu-command-action="cancel" data-command-id="'+esc(c.id)+'">Cancelar comanda</button>'
+      : isAwaitingPayment
+        ? '<button type="button" class="btn primary" data-eddu-command-action="payment" data-command-id="'+esc(c.id)+'">Enviar para pagamento</button>'+
+          '<button type="button" class="btn" data-eddu-command-action="cancel" data-command-id="'+esc(c.id)+'">Cancelar comanda</button>'
+        : status==='payment_pending'||hasPendingPayment
+          ? '<p class="sub">Pagamento enviado. Aguardando confirmação do gateway.</p>'
+          : isPaid ? '<span class="sub">Registro encerrado</span>' : '';
+    return '<article class="card eddu-command-card" style="margin:10px 0"><div class="row"><b>Comanda '+esc(String(c.id).slice(0,8))+'</b><b>'+esc(statusLabel(c.status))+'</b></div>'+
       '<div class="row"><span>Cliente</span><b>'+esc(client)+'</b></div><div class="row"><span>Profissional</span><b>'+esc(professional)+'</b></div>'+
       '<div style="margin:8px 0">'+(items.length?items.map(i=>'<div class="row"><span>'+esc(i.description)+' × '+esc(i.quantity||1)+'</span><b>'+money(i.total??Number(i.quantity||1)*Number(i.unit_price||0))+'</b></div>').join(''):'<span class="sub">Sem itens</span>')+'</div>'+
       (Number(c.discount||0)>0?'<div class="row"><span>Desconto '+esc(c.discount_reason||'')+'</span><b>− '+money(c.discount)+'</b></div>':'')+
-      '<div class="row"><span>Total</span><b>'+money(total)+'</b></div><div class="grid2" style="margin-top:10px">'+
-      (isOpen?(status==='open'?'<button type="button" class="btn" data-eddu-command-action="edit" data-command-id="'+esc(c.id)+'">Editar comanda</button><button type="button" class="btn" data-eddu-command-action="delete" data-command-id="'+esc(c.id)+'">Excluir comanda</button><button type="button" class="btn" data-eddu-command-action="cancel" data-command-id="'+esc(c.id)+'">Cancelar comanda</button>':'')+(!hasPendingPayment&&status!=='payment_pending'?'<button type="button" class="btn primary full" data-eddu-command-action="payment" data-command-id="'+esc(c.id)+'">Enviar para pagamento</button>':'<p class="sub">Link de pagamento enviado ao aplicativo do cliente. Aguardando confirmação do gateway.</p>'):'')+
-      (isPaid?'<span class="sub">Registro encerrado</span>':'')+'</div></article>';
+      '<div class="row"><span>Total</span><b>'+money(total)+'</b></div>'+
+      '<div class="eddu-command-actions" style="display:grid;grid-template-columns:minmax(0,1fr);gap:9px;margin-top:12px">'+actions+'</div></article>';
   }
   function renderList(){
     const commands=activeCommands(),opened=commands.filter(c=>openStatuses.includes(String(c.status||'open').toLowerCase())),history=commands.filter(c=>!openStatuses.includes(String(c.status||'open').toLowerCase()));
@@ -119,6 +133,19 @@
     const type=String(c.type||'').toLowerCase();if(!['percent','percentage','percentual','porcentagem','fixed','amount','valor','fixed_amount'].includes(type))throw new Error('Tipo de desconto do cupom não reconhecido: '+c.type);
     d.coupon={id:c.id,code:c.code,type:c.type,value:Number(c.value)};d.couponCode=c.code;d.existingDiscount=0;refresh();
   }
+  async function closeCommand(id){
+    const c=activeCommands().find(x=>x.id===id);
+    if(!c)throw new Error('Comanda não encontrada.');
+    if(!['open','in_service'].includes(String(c.status||'open').toLowerCase()))throw new Error('Somente comandas em atendimento podem ser fechadas.');
+    const db=await api();
+    const saved=await db.update('commands',id,{status:'awaiting_payment'});
+    if(!saved?.id||String(saved.status||'').toLowerCase()!=='awaiting_payment')throw new Error('O Neon não confirmou o fechamento da comanda.');
+    data().commands=[saved,...rows('commands').filter(x=>x.id!==id)];
+    window.state=window.state||{};window.state.commands=data().commands;
+    try{await window.EDDU_NEON_SYNC?.();}catch(syncError){console.error('[EDDU] command close refresh failed',syncError);}
+    window.toast?.('Comanda fechada. Pronta para enviar ao pagamento.');
+    window.__EDDU_COMMAND_MODE='list';refresh();
+  }
   async function cancelCommand(id){
     if(rows('payments').some(p=>p.command_id===id&&['CHECKOUT_PENDING','PENDING','AWAITING_PAYMENT'].includes(String(p.status||'').toUpperCase())))throw new Error('Esta comanda já possui cobrança pendente. Cancele a cobrança no gateway antes de cancelar a comanda.');
     const db=await api(),saved=await db.update('commands',id,{status:'cancelled'});
@@ -159,6 +186,7 @@
       else if(action==='reload'){await api();await window.EDDU_NEON_SYNC?.();window.__EDDU_COMMAND_MODE='list';refresh();}
       else if(action==='back'){window.__EDDU_COMMAND_DRAFT=null;window.__EDDU_COMMAND_MODE='list';window.toast?.('Operação cancelada. Nenhuma comanda foi gravada.');refresh();}
       else if(action==='edit'){const c=activeCommands().find(x=>x.id===id);if(!c)throw new Error('Comanda não encontrada.');draftFromCommand(c);}
+      else if(action==='close')await closeCommand(id);
       else if(action==='add-draft-item'){
         const d=window.__EDDU_COMMAND_DRAFT,raw=$('edduCommandItem')?.value,qty=Number($('edduCommandQty')?.value||1);if(!raw)throw new Error('Selecione um serviço ou produto.');if(!Number.isInteger(qty)||qty<1)throw new Error('Quantidade inválida.');
         const [kind,itemId]=raw.split(':'),item=(kind==='product'?rows('products'):rows('services')).find(x=>x.id===itemId);if(!item)throw new Error('Item não encontrado no Neon.');
