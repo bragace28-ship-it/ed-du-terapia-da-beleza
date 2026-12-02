@@ -72,8 +72,46 @@
       '<option value="'+escapeHtml(item.id)+'" '+(item.id===selected?'selected':'')+'>'+escapeHtml(item.name)+'</option>'
     ).join('');
   }
+  async function ensureAgendaCatalogReady() {
+    if (typeof window.EDDU_NEON_SYNC !== 'function') {
+      throw new Error('O serviço de sincronização do Neon não foi inicializado.');
+    }
+    if (window.__EDDU_NEON_SYNCING) {
+      const connected = await new Promise(resolve => {
+        let timeout = null;
+        let finished = false;
+        const finish = value => {
+          if (finished) return;
+          finished = true;
+          if (timeout) clearTimeout(timeout);
+          window.removeEventListener('eddu-neon-sync-complete', onComplete);
+          resolve(value);
+        };
+        const onComplete = event => finish(event.detail?.connected === true);
+        window.addEventListener('eddu-neon-sync-complete', onComplete, { once:true });
+        timeout = setTimeout(() => finish(false), 15000);
+        if (!window.__EDDU_NEON_SYNCING) finish(window.__EDDU_NEON_CONNECTED === true);
+      });
+      if (!connected || window.__EDDU_NEON_CONNECTED !== true) {
+        throw new Error(window.__EDDU_NEON_LAST_ERROR || 'O Neon não confirmou o carregamento do catálogo.');
+      }
+      return true;
+    }
+    const connected = await window.EDDU_NEON_SYNC();
+    if (connected !== true || window.__EDDU_NEON_CONNECTED !== true) {
+      throw new Error(window.__EDDU_NEON_LAST_ERROR || 'O Neon não confirmou o carregamento do catálogo.');
+    }
+    return true;
+  }
+
   async function openAdd(day) {
-    if (typeof window.EDDU_NEON_SYNC === 'function' && !window.__EDDU_AGENDA_REFRESHING) { window.__EDDU_AGENDA_REFRESHING=true; try { await window.EDDU_NEON_SYNC(); } catch(e) { console.error('[EDDU] agenda refresh failed',e); } finally { window.__EDDU_AGENDA_REFRESHING=false; } }
+    try {
+      await ensureAgendaCatalogReady();
+    } catch (error) {
+      console.error('[EDDU] appointment catalog sync failed', error);
+      toast('Não foi possível carregar clientes, profissionais e serviços do Neon. '+String(error?.message || error));
+      return;
+    }
     const date = day || localDate(new Date());
     const clients = rows('clients').filter(x => x.active !== false && String(x.status || 'Ativo').toLowerCase() !== 'inativo');
     const professionals = rows('professionals').filter(x => x.active !== false && String(x.status || 'Ativo').toLowerCase() !== 'inativo');
