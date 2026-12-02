@@ -47,7 +47,8 @@ const validationFiles=[
   'functions/api/webhooks/asaas.js',
   'functions/api/webhooks/pagbank.js',
   'functions/api/webhooks/picpay.js',
-  'functions/api/webhooks/stripe.js'
+  'functions/api/webhooks/stripe.js',
+  'scripts/e2e-release-gate.mjs'
 ];
 for(const file of validationFiles){
   const source=await readFile(resolve(root,file),'utf8');
