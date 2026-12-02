@@ -24,6 +24,7 @@ const validationFiles=[
   'master/runtime-receivables.js',
   'master/runtime-legacy-checkout-guard.js',
   'master/runtime-card-invoices.js',
+  'master/runtime-recurring-payable.js',
   'master/runtime-real-checkout.js',
   'master/runtime-production-guard.js',
   'master/neon-live-bridge.js',
@@ -105,7 +106,8 @@ const runtimeFiles=[
   'master/runtime-gateway-settings.js',
   'master/runtime-receivables.js',
   'master/runtime-legacy-checkout-guard.js',
-  'master/runtime-card-invoices.js'
+  'master/runtime-card-invoices.js',
+  'master/runtime-recurring-payable.js'
 ];
 const runtimeBlocks=[];
 for(const file of runtimeFiles){
