@@ -1,5 +1,6 @@
 import { neon } from '@neondatabase/serverless';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
+import { authUrlForRequest } from './_lib/auth.js';
 
 const DEFAULT_AUTH_URL='https://ep-sweet-meadow-b43jne0i.neonauth.c-6.us-east-2.aws.neon.tech/neondb/auth';
 const json=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store, private','Vary':'Cookie, Authorization','X-Content-Type-Options':'nosniff'}});
@@ -8,7 +9,7 @@ function bearer(request){const m=String(request.headers.get('Authorization')||''
 function authJwks(base){const url=String(base||DEFAULT_AUTH_URL).replace(/\/+$/,'');if(!jwksCache.has(url))jwksCache.set(url,createRemoteJWKSet(new URL(url+'/.well-known/jwks.json')));return {resolver:jwksCache.get(url),issuer:new URL(url).origin};}
 async function authenticate(request,env){
  const token=bearer(request);if(!token)return null;
- try{const {resolver,issuer}=authJwks(env.NEON_AUTH_URL);const {payload}=await jwtVerify(token,resolver,{issuer});if(!payload?.sub)return null;return {id:String(payload.sub),email:String(payload.email||'').trim().toLowerCase()};}catch(e){console.warn('EDDU_COMMAND_AUTH_REJECTED',String(e?.code||e?.message||'JWT_INVALID'));return null;}
+ try{const {resolver,issuer}=authJwks(authUrlForRequest(request,env));const {payload}=await jwtVerify(token,resolver,{issuer});if(!payload?.sub)return null;return {id:String(payload.sub),email:String(payload.email||'').trim().toLowerCase()};}catch(e){console.warn('EDDU_COMMAND_AUTH_REJECTED',String(e?.code||e?.message||'JWT_INVALID'));return null;}
 }
 async function appUser(sql,auth){
  const rows=await sql`SELECT id,auth_user_id,name,email,role,status,permissions FROM public.app_users WHERE auth_user_id=${auth.id} OR lower(email)=${auth.email} ORDER BY CASE WHEN auth_user_id=${auth.id} THEN 0 ELSE 1 END LIMIT 2`;

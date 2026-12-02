@@ -1,4 +1,5 @@
 import { neon } from '@neondatabase/serverless';
+import { authUrlForRequest } from './_lib/auth.js';
 
 const DEFAULT_AUTH_URL = 'https://ep-royal-tooth-b42x1lhg.neonauth.c-6.us-east-2.aws.neon.tech/neondb/auth';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89abAB][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -16,7 +17,7 @@ async function authenticate(request,env){
   const headers=new Headers({Accept:'application/json'});
   if(cookie)headers.set('Cookie',cookie);
   if(authorization)headers.set('Authorization',authorization);
-  const response=await fetch(String(env.NEON_AUTH_URL||DEFAULT_AUTH_URL).replace(/\/+$/,'')+'/get-session',{headers,signal:AbortSignal.timeout(8000),redirect:'error'});
+  const response=await fetch(authUrlForRequest(request,env)+'/get-session',{headers,signal:AbortSignal.timeout(8000),redirect:'error'});
   if(!response.ok)return null;
   const payload=await response.json().catch(()=>({}));
   if(!payload?.user?.id||!payload?.session)return null;

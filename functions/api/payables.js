@@ -1,5 +1,6 @@
 import { neon } from '@neondatabase/serverless';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
+import { authUrlForRequest } from './_lib/auth.js';
 
 const DEFAULT_AUTH_URL = 'https://ep-sweet-meadow-b43jne0i.neonauth.c-6.us-east-2.aws.neon.tech/neondb/auth';
 const json = (body, status = 200) => Response.json(body, { status, headers: { 'Cache-Control':'no-store, private', 'Vary':'Cookie, Authorization', 'X-Content-Type-Options':'nosniff' } });
@@ -24,7 +25,7 @@ async function authenticate(request, env) {
   const token = bearer(request);
   if (!token) return null;
   try {
-    const base = String(env.NEON_AUTH_URL || DEFAULT_AUTH_URL).replace(/\/+$/,'');
+    const base = authUrlForRequest(request,env);
     const { resolver, issuer } = authJwks(base);
     const { payload } = await jwtVerify(token, resolver, { issuer });
     if (!payload?.sub) return null;

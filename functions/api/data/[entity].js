@@ -1,5 +1,6 @@
 import { neon } from '@neondatabase/serverless';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
+import { authUrlForRequest } from '../_lib/auth.js';
 
 const TABLES = {
   clients: ['name','email','phone','cpf','birth_date','notes','loyalty_points','active'],
@@ -74,7 +75,7 @@ async function validateSession(request, env) {
   const token = bearer(request);
   if (!token) return null;
   try {
-    const { resolver, issuer } = getAuthJwks(env?.NEON_AUTH_URL);
+    const { resolver, issuer } = getAuthJwks(authUrlForRequest(request, env));
     const { payload } = await jwtVerify(token, resolver, { issuer });
     if (!payload?.sub) return null;
     return {

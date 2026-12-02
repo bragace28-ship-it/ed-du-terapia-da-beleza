@@ -28,6 +28,7 @@ const cardInvoiceRuntimeSource = await readFile('master/runtime-card-invoices.js
 const recurringPayableRuntimeSource = await readFile('master/runtime-recurring-payable.js','utf8');
 const legacyCheckoutGuardSource = await readFile('master/runtime-legacy-checkout-guard.js','utf8');
 const clientSessionApiSource = await readFile('functions/api/client/session.js','utf8');
+const authRoutingSource = await readFile('functions/api/_lib/auth.js','utf8');
 const clientLinkApiSource = await readFile('functions/api/client/link.js','utf8');
 const clientDashboardApiSource = await readFile('functions/api/client/dashboard.js','utf8');
 const e2eReleaseGateSource = await readFile('scripts/e2e-release-gate.mjs','utf8');
@@ -90,8 +91,9 @@ if (!agendaRebuildSource.includes('edduServiceSelect') ||
   throw new Error('Multi-service dropdown must preserve selected service inputs and Add Service action.');
 if (!agendaDataGuardSource.includes('window.EDDU_AGENDA_DATA_GUARD_READY=true') || !agendaDataGuardSource.includes('if(Array.isArray(value))') || !html.includes('EDDU_AGENDA_DATA_GUARD_READY'))
   throw new Error('Agenda collection guard must normalize arrays before navigation and rendering.');
-if (!clientSessionApiSource.includes('ep-sweet-meadow-b43jne0i.neonauth') || !appConfigSource.includes('env?.NEON_AUTH_URL'))
-  throw new Error('Server Auth must default to production while allowing an isolated preview endpoint override.');
+const serverAuthSources = [appointmentApiSource,dataApiSource,paymentApiSource,commandApiSourceForQA,payablesApiSource,receivablesApiSource,clientSessionApiSource,clientLinkApiSource,clientDashboardApiSource,clientCommandApiSource];
+if (!authRoutingSource.includes('QA_PREVIEW_HOST') || !authRoutingSource.includes('QA_AUTH_URL') || !authRoutingSource.includes('DEFAULT_AUTH_URL') || serverAuthSources.some(source=>!source.includes('authUrlForRequest')))
+  throw new Error('Every server API must validate Neon sessions against the active deployment auth issuer (isolated QA or production).');
 if (!authRuntimeSource.includes("fetch('/api/app-config'") || !authRuntimeSource.includes('AUTH_URL=String(config.authUrl)') || !authRuntimeSource.includes('DATA_API_URL=String(config.dataApiUrl)'))
   throw new Error('Browser Neon Auth must load the active deployment URLs instead of hardcoding the QA branch.');
 if (!appConfigSource.includes('env?.NEON_AUTH_URL') || !appConfigSource.includes('env?.NEON_DATA_API_URL') || !appConfigSource.includes('ep-sweet-meadow-b43jne0i'))

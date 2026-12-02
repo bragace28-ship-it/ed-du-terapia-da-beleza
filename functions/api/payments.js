@@ -1,4 +1,5 @@
 import { neon } from '@neondatabase/serverless';
+import { authUrlForRequest } from './_lib/auth.js';
 const json=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store, private','Vary':'Cookie, Authorization'}});
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const clean=v=>String(v??'').trim();
@@ -10,7 +11,7 @@ async function validateSession(request,env){
  if(!cookie&&!/^Bearer\s+\S+/i.test(authorization))return null;
  const headers=new Headers({Accept:'application/json'});if(cookie)headers.set('Cookie',cookie);if(authorization)headers.set('Authorization',authorization);
  try {
-  const r=await fetch(String(env.NEON_AUTH_URL||DEFAULT_AUTH_URL).replace(/\/+$/,'')+'/get-session',{headers,signal:AbortSignal.timeout(8000),redirect:'error'});
+  const r=await fetch(authUrlForRequest(request,env)+'/get-session',{headers,signal:AbortSignal.timeout(8000),redirect:'error'});
   if(!r.ok)return null;const p=await r.json();if(!p?.user?.id||!p?.session)return null;
   if(p.session.expiresAt&&new Date(p.session.expiresAt).getTime()<=Date.now())return null;
   return {id:String(p.user.id),email:String(p.user.email||'').trim().toLowerCase()};
