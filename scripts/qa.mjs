@@ -118,9 +118,11 @@ if (!payablesApiSource.includes("const FINANCE_ADMIN_EMAILS = new Set") ||
     !payablesApiSource.includes("String(user?.auth_user_id || '') === String(auth.id)"))
   throw new Error('Dedicated payables API must require one of the two linked admin identities.');
 if (!dataApiSource.includes("const EXCLUSIVE_PAYABLE_ADMIN_EMAILS = new Set") ||
-    !dataApiSource.includes("if (table === 'payables')") ||
-    !dataApiSource.includes("allowed(user, table, method, authUser)"))
-  throw new Error('Generic data API must not expose payables to broad finance/admin permissions.');
+    !dataApiSource.includes("if (table === 'payables' || table === 'card_invoices')") ||
+    !dataApiSource.includes("allowed(user, table, method, authUser)") ||
+    !dataApiSource.includes("isExclusivePayableAdmin(user,authUser)") ||
+    !dataApiSource.includes("type <> 'payable'"))
+  throw new Error('Generic data API must restrict payables, card invoices and payable ledger rows to the two linked administrators.');
 for (const email of ['bragace28@gmail.com','fedgard67@gmail.com']) {
   if (!payablesApiSource.includes(email) || !dataApiSource.includes(email))
     throw new Error('Both authorized payables administrators must remain in both API allowlists.');
