@@ -111,6 +111,8 @@ if (!authRuntimeSource.includes('/request-password-reset') ||
   throw new Error('Neon Auth must expose a complete password reset request and completion flow.');
 if (!paymentApiSource.includes('EDDU_PAYMENT_AUTH_VALIDATION_FAILED'))
   throw new Error('Payment auth validation must fail closed without causing an unhandled runtime exception.');
+if (!receivablesApiSource.includes('EDDU_RECEIVABLES_AUTH_UNAVAILABLE'))
+  throw new Error('Receivables auth must fail closed when its auth provider cannot be reached.');
 if (!authRuntimeSource.includes('client.auth.signIn.email') || !authRuntimeSource.includes('showLogin();'))
   throw new Error('Neon Auth login must remain enabled for staff access.');
 if (!paymentApiSource.includes('EDDU_PAYMENT_AUTH_VALIDATION_FAILED'))

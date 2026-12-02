@@ -17,12 +17,17 @@ async function authenticate(request,env){
   const headers=new Headers({Accept:'application/json'});
   if(cookie)headers.set('Cookie',cookie);
   if(authorization)headers.set('Authorization',authorization);
-  const response=await fetch(authUrlForRequest(request,env)+'/get-session',{headers,signal:AbortSignal.timeout(8000),redirect:'error'});
-  if(!response.ok)return null;
-  const payload=await response.json().catch(()=>({}));
-  if(!payload?.user?.id||!payload?.session)return null;
-  if(payload.session.expiresAt&&new Date(payload.session.expiresAt).getTime()<=Date.now())return null;
-  return {id:String(payload.user.id),email:clean(payload.user.email).toLowerCase()};
+  try{
+    const response=await fetch(authUrlForRequest(request,env)+'/get-session',{headers,signal:AbortSignal.timeout(8000),redirect:'error'});
+    if(!response.ok)return null;
+    const payload=await response.json().catch(()=>({}));
+    if(!payload?.user?.id||!payload?.session)return null;
+    if(payload.session.expiresAt&&new Date(payload.session.expiresAt).getTime()<=Date.now())return null;
+    return {id:String(payload.user.id),email:clean(payload.user.email).toLowerCase()};
+  }catch(error){
+    console.warn('EDDU_RECEIVABLES_AUTH_UNAVAILABLE',String(error?.message||error));
+    return null;
+  }
 }
 async function applicationUser(sql,auth){
   const rows=await sql`SELECT id,auth_user_id,name,email,role,status,permissions
