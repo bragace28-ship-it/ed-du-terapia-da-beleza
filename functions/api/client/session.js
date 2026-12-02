@@ -11,6 +11,7 @@ async function session(request,env){
  return {id:String(p.user.id),email:String(p.user.email||'').trim().toLowerCase(),emailVerified:p.user.emailVerified===true};
 }
 export async function onRequestGet({request,env}){
+ try {
  if(!env.NEON_DATABASE_URL)return json({ok:false,error:'DATABASE_NOT_CONFIGURED'},503);
  const auth=await session(request,env);if(!auth)return json({ok:false,error:'UNAUTHORIZED'},401);
  const sql=neon(env.NEON_DATABASE_URL);
@@ -45,4 +46,8 @@ export async function onRequestGet({request,env}){
    await sql`UPDATE public.app_users SET auth_user_id=${auth.id},status='Ativo',updated_at=now() WHERE id=${users[0].id} AND (auth_user_id IS NULL OR auth_user_id=${auth.id})`;
  } else return json({ok:false,error:'STAFF_ACCOUNT_CANNOT_BE_LINKED_AS_CLIENT'},409);
  return json({ok:true,role:'client',clientLinked:true,clientId:client.id,emailVerified:true});
+ } catch(error) {
+   console.error('EDDU_PROFILE_SESSION_LOOKUP_FAILED',String(error?.code||error?.name||'DATABASE_ERROR'));
+   return json({ok:false,error:'PROFILE_LOOKUP_FAILED'},503);
+ }
 }
