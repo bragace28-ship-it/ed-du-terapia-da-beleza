@@ -270,8 +270,10 @@ if (html.includes('Vincule o mesmo e-mail usado no acesso do cliente antes de ag
 console.log('Agenda professional/service registration and optional client email QA: PASS');
 if (!html.includes('EDDU_COMMANDS_RUNTIME_READY') || !html.includes('edduCreateCommand') || !html.includes('edduCancelCommand') || !html.includes('edduSendCommandToPayment'))
   throw new Error('Real Neon command create/cancel/payment actions are missing from production artifact.');
-if (!html.includes('Lançar comanda no Neon') || !html.includes('Cancelar comanda') || !html.includes('Enviar para pagamento'))
-  throw new Error('Command lifecycle UI controls are missing from production artifact.');
+if (!html.includes('Central de Comandas') || !html.includes('command-hub') || !html.includes('command-tile') ||
+    !html.includes('data-eddu-command-action="new"') || !html.includes('data-eddu-command-action="ongoing"') ||
+    !html.includes('Comandas em aberto') || !html.includes('Cancelar comanda') || !html.includes('Enviar para pagamento'))
+  throw new Error('Approved Command Center hub, open-command list or lifecycle actions are missing from production artifact.');
 console.log('Neon command lifecycle create, cancel and checkout QA: PASS');
 for (const token of ['Comandas em aberto','Adicionar item','Cupom de desconto','Editar comanda','Excluir comanda','add-draft-item','edduClientPendingCommands','/api/client/commands','Pagar agora'])
   if (!html.includes(token)) throw new Error('Command multi-item, coupon, edit/delete or client checkout flow is missing: '+token);
