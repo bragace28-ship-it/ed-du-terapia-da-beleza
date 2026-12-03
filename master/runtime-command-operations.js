@@ -87,7 +87,7 @@
     }
     return '<h2>Central de Comandas</h2><p class="sub">Escolha uma ação para trabalhar com as comandas. Os registros e pagamentos são sincronizados com o Neon.</p>'+
       '<div class="command-hub">'+
-      '<button class="command-tile" type="button" data-eddu-command-action="new"><b>＋ Lançar nova comanda</b><small>Abra a ficha completa com cliente, profissional, serviços e produtos.</small></button>'+
+      '<button class="command-tile" type="button" data-eddu-command-action="new"><b>＋ Lançar comanda</b><small>Abra a ficha completa com cliente, profissional, serviços e produtos.</small></button>'+
       '<button class="command-tile" type="button" data-eddu-command-action="ongoing"><b>▣ Comandas em aberto</b><small>'+opened.length+' em aberto · Retome, edite ou feche o atendimento.</small></button>'+
       '<button class="command-tile" type="button" data-eddu-command-action="awaiting"><b>◷ Comandas aguardando pagamento</b><small>'+awaiting.length+' aguardando pagamento ou confirmação do gateway.</small></button>'+
       '</div>'+
