@@ -13,14 +13,15 @@ function endpoint(value,fallback,suffix){
     return url.toString().replace(/\/+$/,'');
   }catch{return fallback;}
 }
-const QA_PREVIEW_SUFFIX='.ed-du-terapia-da-beleza-master-v46-qa.pages.dev';
+const QA_PREVIEW_SUFFIX='.ed-du-terapia-da-beleza.pages.dev';
+const QA_PREVIEW_HOST='qa-homologacao-v46-20261202.ed-du-terapia-da-beleza.pages.dev';
 const QA_AUTH_URL='https://ep-royal-tooth-b42x1lhg.neonauth.c-6.us-east-2.aws.neon.tech/neondb/auth';
 const QA_DATA_API_URL='https://ep-royal-tooth-b42x1lhg.apirest.c-6.us-east-2.aws.neon.tech/neondb/rest/v1';
 const QA_BRANCH_ID='br-square-term-b4stibgs';
 export async function onRequest({request,env}){
   if(request.method!=='GET') return json({ok:false,error:'METHOD_NOT_ALLOWED'},405);
   const host=new URL(request.url).hostname.toLowerCase();
-  const isQaPreview=host==='ed-du-terapia-da-beleza-master-v46-qa.pages.dev'||host.endsWith(QA_PREVIEW_SUFFIX);
+  const isQaPreview=host===QA_PREVIEW_HOST||host.endsWith(QA_PREVIEW_SUFFIX);
   const flagPresent=typeof env?.EDDU_QA_UNAUTH_ENABLED==='string';
   const flagEnabled=env?.EDDU_QA_UNAUTH_ENABLED==='true';
   const neonUrlPresent=Boolean(env?.NEON_DATABASE_URL);
