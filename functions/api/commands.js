@@ -38,10 +38,14 @@ function validate(body){
   if(!Number.isFinite(quantity)||quantity<=0||!Number.isFinite(unit_price)||unit_price<0||!Number.isFinite(total)||total<0||Math.abs(total-quantity*unit_price)>0.01)throw new Error('Confira quantidades, preços e totais dos itens.');
   if(x.item_type==='service'&&(!validUuid(x.service_id)||x.product_id))throw new Error('Selecione um serviço cadastrado válido.');
   if(x.item_type==='product'&&(!validUuid(x.product_id)||x.service_id))throw new Error('Selecione um produto cadastrado válido.');
-  return {item_type:x.item_type,service_id:x.service_id||null,product_id:x.product_id||null,description:String(x.description).trim(),quantity,unit_price,total,professional_id:body.professional_id,unit_cost:Number(x.unit_cost||0),commission_percent:Number(x.commission_percent||0)};
+  const unit_cost=Number(x.unit_cost??0),commission_percent=Number(x.commission_percent??0);
+  if(!Number.isFinite(unit_cost)||unit_cost<0||!Number.isFinite(commission_percent)||commission_percent<0||commission_percent>100)throw new Error('Confira custo e comissão dos itens da comanda.');
+  return {item_type:x.item_type,service_id:x.service_id||null,product_id:x.product_id||null,description:String(x.description).trim(),quantity,unit_price,total,professional_id:body.professional_id,unit_cost,commission_percent};
  });
- const subtotal=items.reduce((n,x)=>n+x.total,0),discount=Math.min(subtotal,Math.max(0,Number(body.discount||0))),total=subtotal-discount;
- if(!Number.isFinite(subtotal)||subtotal<=0||Math.abs(Number(body.subtotal)-subtotal)>0.01||Math.abs(Number(body.total)-total)>0.01)throw new Error('Os totais da comanda não conferem. Atualize os itens e tente novamente.');
+ const subtotal=items.reduce((n,x)=>n+x.total,0),discount=Number(body.discount??0);
+ if(!Number.isFinite(subtotal)||subtotal<=0||!Number.isFinite(discount)||discount<0||discount>subtotal)throw new Error('Confira subtotal e desconto da comanda.');
+ const total=subtotal-discount;
+ if(!Number.isFinite(total)||!Number.isFinite(Number(body.subtotal))||!Number.isFinite(Number(body.total))||Math.abs(Number(body.subtotal)-subtotal)>0.01||Math.abs(Number(body.total)-total)>0.01)throw new Error('Os totais da comanda não conferem. Atualize os itens e tente novamente.');
  return {items,subtotal,discount,total,discount_reason:body.discount_reason?String(body.discount_reason).slice(0,160):null};
 }
 export async function onRequest({request,env}){
@@ -81,9 +85,12 @@ export async function onRequest({request,env}){
      UPDATE public.commands c
      SET status='awaiting_payment',closed_at=COALESCE(c.closed_at,now()),updated_at=now()
      WHERE c.id=${body.id} AND c.status IN ('open','in_service')
+      AND c.total>0
+      AND EXISTS (SELECT 1 FROM public.command_items i WHERE i.command_id=c.id)
+      AND NOT EXISTS (SELECT 1 FROM public.payments p WHERE p.command_id=c.id AND lower(btrim(p.status)) NOT IN ('cancelled','canceled','failed','refunded','expired','rejected'))
      RETURNING c.*
     `;
-    if(changed.length!==1)return json({ok:false,error:'COMMAND_NOT_OPEN_OR_NOT_FOUND'},409);
+    if(changed.length!==1)return json({ok:false,error:'COMMAND_EMPTY_OR_HAS_ACTIVE_PAYMENT_OR_NOT_OPEN'},409);
     return json({ok:true,command:changed[0]});
    }
    const changed=await sql`
