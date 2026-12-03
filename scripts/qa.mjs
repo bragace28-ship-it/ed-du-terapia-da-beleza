@@ -424,7 +424,7 @@ if (!dataApiSource.includes("['appointments','appointment_services'].includes(ta
 if (!commandCheckoutSource.includes('id="v52RankInstallments" style="display:none;margin-top:10px"') ||
     !commandCheckoutSource.includes('<option value="6">6x</option>'))
   throw new Error('Credit-card checkout must expose a valid 1–6 installment selector.');
-console.log('Agenda edit persistence, generic write guard and PDV checkout QA: PASS');
+console.log('Agenda edit persistence, generic write guard and installment checkout QA: PASS');
 if (!commandRuntimeSource.includes('Array.isArray(data().commands)?data().commands') ||
     !commandRuntimeSource.includes('A comanda precisa ter ao menos um item e valor total maior que zero antes de fechar.'))
   throw new Error('Command list must use Neon as the source of truth and reject empty command closure.');
@@ -433,8 +433,10 @@ if (!commandApiSourceForQA.includes('!Number.isFinite(discount)') ||
     !commandApiSourceForQA.includes('COMMAND_EMPTY_OR_HAS_ACTIVE_PAYMENT_OR_NOT_OPEN'))
   throw new Error('Command API must validate financial totals and refuse invalid close operations.');
 console.log('Neon source-of-truth and command financial guard QA: PASS');
-if (!commandApiSourceForQA.includes("status IN ('open','in_service') RETURNING *"))
-  throw new Error('In-service commands must remain editable through the Neon command API.');
+if (!commandApiSourceForQA.includes("status IN ('open','in_service')") || !commandApiSourceForQA.includes('NOT EXISTS (SELECT 1 FROM public.payments p WHERE p.command_id=${body.id}')))
+  throw new Error('In-service commands remain editable only while no active or settled payment exists.');
+if (!commandRuntimeSource.includes('const hasPendingPayment=blockingPayment(c.id);'))
+  throw new Error('Command cards must hide edit/payment actions when a charge is active or settled.');
 if (!agendaSyncSource.includes("!['requested','pending','solicitado'].includes(String(hydrated.status||'').toLowerCase())"))
   throw new Error('Google Calendar must not receive pending appointment requests as confirmed events.');
 if (!agendaWorkflowSource.includes('Google Calendar start sync failed'))
