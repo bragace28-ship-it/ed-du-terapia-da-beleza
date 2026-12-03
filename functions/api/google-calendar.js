@@ -96,14 +96,15 @@ async function accessToken(sql,user,env){
  await writeSetting(sql,'google_calendar_tokens_v1',{encrypted,connected_email:saved.connected_email,connected_at:saved.connected_at,refreshed_at:new Date().toISOString()},user.id);
  return tokens.access_token;
 }
+export async function handleGoogleCalendarCallback(request,env){
+ try{const ctx=await adminContext(request,env);return await callback(request,env,ctx);}
+ catch(error){const message=String(error?.message||error);console.error('EDDU_GOOGLE_OAUTH_CALLBACK_ERROR',message);return htmlResponse('Não foi possível concluir a conexão: '+message,false);}
+}
 export async function onRequest({request,env}){
  const url=new URL(request.url),method=request.method.toUpperCase();
  try{
   const ctx=await adminContext(request,env);
-  if(method==='GET'){
-   if(url.pathname.endsWith('/callback'))return await callback(request,env,ctx);
-   return await beginOAuth(request,env,ctx);
-  }
+  if(method==='GET')return await beginOAuth(request,env,ctx);
   if(method!=='POST')return json({ok:false,error:'METHOD_NOT_ALLOWED'},405);
   const origin=request.headers.get('Origin');if(!origin||new URL(origin).origin!==url.origin)return json({ok:false,error:'INVALID_ORIGIN'},403);
   let body;try{body=await request.json()}catch{return json({ok:false,error:'INVALID_BODY'},400)}
