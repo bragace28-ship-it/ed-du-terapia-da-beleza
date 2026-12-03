@@ -103,8 +103,14 @@ function isExclusivePayableAdmin(user,authUser){
     ['active','ativo'].includes(String(user?.status||'').toLowerCase())
   );
 }
+const EXCLUSIVE_FINANCE_TABLES = new Set([
+  'payables','card_invoices','receivables','receivable_installments',
+  'financial_transactions','payments','commissions','open_finance_connections',
+  'payment_gateway_configs','bank_transactions','credit_accounts','credit_alerts',
+  'recurring_payments','ocr_documents'
+]);
 function allowed(user, table, method, authUser) {
-  if (table === 'payables' || table === 'card_invoices') {
+  if (EXCLUSIVE_FINANCE_TABLES.has(table)) {
     return isExclusivePayableAdmin(user,authUser);
   }
   if (['admin','owner','super_admin','administrator'].includes(String(user.role || '').toLowerCase())) return true;
