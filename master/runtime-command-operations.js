@@ -190,15 +190,15 @@
     const c=activeCommands().find(x=>x.id===id);
     if(!c)throw new Error('Comanda não encontrada.');
     if(!['open','in_service'].includes(String(c.status||'open').toLowerCase()))throw new Error('Somente comandas em atendimento podem ser fechadas.');
-    if(!rows('commandItems').some(item=>item.command_id===id)||!(Number(c.total??0)>0))throw new Error('A comanda precisa ter ao menos um item e valor total maior que zero antes de fechar.');
+    if(!rows('commandItems').some(item=>item.command_id===id)||!Number.isFinite(Number(c.total??0))||Number(c.total??0)<0)throw new Error('A comanda precisa ter ao menos um item e total válido antes de fechar.');
     if(blockingPayment(id))throw new Error('Esta comanda já possui uma cobrança ativa ou quitada. Consulte o pagamento antes de fechar.');
     await api();
     const result=await commandRequest('PATCH',{id,action:'close'}),saved=result.command;
-    if(!saved?.id||String(saved.status||'').toLowerCase()!=='awaiting_payment')throw new Error('O Neon não confirmou o fechamento da comanda.');
+    if(!saved?.id||!['awaiting_payment','paid'].includes(String(saved.status||'').toLowerCase()))throw new Error('O Neon não confirmou o fechamento da comanda.');
     data().commands=[saved,...rows('commands').filter(x=>x.id!==id)];
     window.state=window.state||{};window.state.commands=data().commands;
     try{await window.EDDU_NEON_SYNC?.();}catch(syncError){console.error('[EDDU] command close refresh failed',syncError);}
-    window.toast?.('Comanda fechada. Pronta para enviar ao pagamento.');
+    window.toast?.(String(saved.status||'').toLowerCase()==='paid'?'Comanda encerrada sem saldo a pagar.':'Comanda fechada. Pronta para enviar ao pagamento.');
     window.__EDDU_COMMAND_MODE='list';refresh();
   }
   async function cancelCommand(id){
