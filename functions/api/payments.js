@@ -1,6 +1,7 @@
 import { neon } from '@neondatabase/serverless';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { authUrlForRequest } from './_lib/auth.js';
+import { qaAdminForRequest } from './_lib/qa-auth.js';
 const json=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store, private','Vary':'Cookie, Authorization'}});
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const clean=v=>String(v??'').trim();
@@ -13,7 +14,8 @@ function paymentJwks(base){
  if(!paymentJwksCache.has(url))paymentJwksCache.set(url,createRemoteJWKSet(new URL(url+'/.well-known/jwks.json')));
  return {resolver:paymentJwksCache.get(url),issuer:new URL(url).origin};
 }
-async function validateSession(request,env){
+async function validateSession(request,env,sql){
+ const qa=await qaAdminForRequest(request,env,sql);if(qa)return qa;
  const authorization=request.headers.get('Authorization')||'';
  const match=authorization.match(/^Bearer\s+(.+)$/i);
  if(match){
@@ -148,8 +150,9 @@ async function createPicPay({env,commandId,amount,method,installments,customer,r
 export async function onRequestGet({request,env}){
  const u=new URL(request.url);if(u.searchParams.get('mode')!=='rank')return json({ok:false,error:'mode=rank required'},400);
  if(!env.NEON_DATABASE_URL)return json({ok:false,error:'NEON_DATABASE_URL não configurada'},503);
- const auth=await validateSession(request,env);if(!auth)return json({ok:false,error:'UNAUTHORIZED'},401);
- const sql=neon(env.NEON_DATABASE_URL),user=await applicationUser(sql,auth);if(!user||!canCharge(user))return json({ok:false,error:'FORBIDDEN'},403);
+ const sql=neon(env.NEON_DATABASE_URL);
+ const auth=await validateSession(request,env,sql);if(!auth)return json({ok:false,error:'UNAUTHORIZED'},401);
+ const user=await applicationUser(sql,auth);if(!user||!canCharge(user))return json({ok:false,error:'FORBIDDEN'},403);
  const amount=money(u.searchParams.get('amount')),method=clean(u.searchParams.get('method')||'pix').toLowerCase(),installments=Math.max(1,Math.min(6,Number(u.searchParams.get('installments'))||1));
  if(!(amount>0)||!['pix','debit_card','card'].includes(method))return json({ok:false,error:'amount/method inválido'},400);
  const candidates=method==='debit_card'?['PagBank']:method==='pix'?['PagBank','Asaas']:installments>1?['PagBank','Asaas']:['PagBank','Asaas','Stripe'];
@@ -167,10 +170,11 @@ export async function onRequestGet({request,env}){
 }
 export async function onRequestPost({request,env}){
  if(!env.NEON_DATABASE_URL)return json({ok:false,error:'NEON_DATABASE_URL não configurada'},503);
- const auth=await validateSession(request,env);if(!auth)return json({ok:false,error:'UNAUTHORIZED'},401);
+ const sql=neon(env.NEON_DATABASE_URL);
+ const auth=await validateSession(request,env,sql);if(!auth)return json({ok:false,error:'UNAUTHORIZED'},401);
  let body;try{body=await request.json()}catch{return json({ok:false,error:'INVALID_JSON'},400)}
  if(!body||typeof body!=='object'||Array.isArray(body))return json({ok:false,error:'INVALID_BODY'},400);
- const sql=neon(env.NEON_DATABASE_URL),user=await applicationUser(sql,auth);if(!user||!canCharge(user))return json({ok:false,error:'FORBIDDEN'},403);
+ const user=await applicationUser(sql,auth);if(!user||!canCharge(user))return json({ok:false,error:'FORBIDDEN'},403);
  const amount=money(body.amount),gatewayName=clean(body.gateway).toLowerCase(),provider=({pagbank:'PagBank',asaas:'Asaas',stripe:'Stripe',picpay:'PicPay'})[gatewayName];
  const method=clean(body.method||'pix').toLowerCase(),installments=Math.max(1,Math.min(6,Number(body.installments)||1));
  const configRows=provider?await sql`SELECT gateway,active,pix_enabled,debit_enabled,credit_card_enabled,fee_config FROM public.payment_gateway_configs WHERE gateway=${gatewayName} LIMIT 1`:[];
