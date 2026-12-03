@@ -64,6 +64,15 @@
       '<option value="'+escapeHtml(item.id)+'" '+(item.id===selected?'selected':'')+'>'+escapeHtml(item.name)+'</option>'
     ).join('');
   }
+  function renderSelectedAppointmentServices(){
+    const services=rows('services'),ids=window.__EDDU_APT_SELECTED_SERVICE_IDS||[];
+    const selected=ids.map(id=>services.find(item=>item.id===id)).filter(Boolean);
+    const total=selected.reduce((sum,item)=>sum+Number(item.price_base??item.price??0),0);
+    const duration=selected.reduce((sum,item)=>sum+Math.max(0,Number(item.duration_minutes||60)),0);
+    const list=$('aptServicesSelected'),summary=$('aptServicesSummary');
+    if(list)list.innerHTML=selected.length?selected.map(item=>'<div class="row" style="align-items:center;padding:9px;border:1px solid var(--border,#ddd);border-radius:10px"><span style="flex:1;min-width:0"><b>'+escapeHtml(item.name)+'</b><small style="display:block">'+money(item.price_base??item.price??0)+' · '+Number(item.duration_minutes||60)+' min</small></span><button type="button" class="btn" data-eddu-apt-service-remove="'+escapeHtml(item.id)+'">Remover</button></div>').join(''):'<p class="sub">Nenhum serviço adicionado.</p>';
+    if(summary)summary.innerHTML='<div class="row"><span>Serviços selecionados</span><b>'+selected.length+'</b></div><div class="row"><span>Duração total</span><b>'+duration+' min</b></div><div class="row"><b>Total previsto</b><b>'+money(total)+'</b></div>';
+  }
   function openAdd(day) {
     const date = day || localDate(new Date());
     const clients = rows('clients').filter(x => x.active !== false && String(x.status || 'Ativo').toLowerCase() !== 'inativo');
@@ -76,8 +85,9 @@
     const professionalField = professionals.length
       ? '<select id="aptProfessionalId" required>'+selectOptions(professionals, professionalSelected, 'Selecione o profissional')+'</select><button type="button" class="btn full" onclick="window.openAgendaProfessionalCreateM()">＋ Cadastrar novo profissional</button>'
       : '<p class="sub">Nenhum profissional cadastrado no Neon. Cadastre agora para liberar a Agenda.</p><button type="button" class="btn full" onclick="window.openAgendaProfessionalCreateM()">＋ Cadastrar novo profissional</button><select id="aptProfessionalId" required disabled><option value="">Profissional indisponível</option></select>';
+    window.__EDDU_APT_SELECTED_SERVICE_IDS = pendingServiceIds.filter(id=>services.some(item=>item.id===id));
     const serviceField = services.length
-      ? '<div id="aptServicesList" style="display:grid;gap:8px">'+services.map(item=>'<label class="row" style="align-items:flex-start;gap:10px;padding:9px;border:1px solid var(--border,#ddd);border-radius:10px"><input class="apt-service-checkbox" type="checkbox" value="'+escapeHtml(item.id)+'" data-price="'+Number(item.price_base ?? item.price ?? 0)+'" data-duration="'+Number(item.duration_minutes || 60)+'" '+(pendingServiceIds.includes(item.id)?'checked':'')+'><span style="flex:1"><b>'+escapeHtml(item.name)+'</b><small style="display:block">Base: '+money(item.price_base ?? item.price ?? 0)+(Number(item.price_long ?? item.price_base ?? item.price ?? 0)!==Number(item.price_base ?? item.price ?? 0)?' · Cabelo longo: '+money(item.price_long):'')+' · '+Number(item.duration_minutes || 60)+' min</small></span></label>').join('')+'</div><div id="aptServicesSummary" class="card" style="margin-top:10px"><b>Selecione um ou mais serviços</b></div>'
+      ? '<div id="aptServicePicker"><div class="row"><select id="aptServiceSelect" style="flex:1;min-width:0"><option value="">Selecione um serviço</option>'+services.map(item=>'<option value="'+escapeHtml(item.id)+'">'+escapeHtml(item.name)+' · '+money(item.price_base??item.price??0)+' · '+Number(item.duration_minutes||60)+' min</option>').join('')+'</select><button type="button" class="btn primary" id="edduAddAppointmentService">Adicionar</button></div><div id="aptServicesSelected" style="display:grid;gap:8px;margin-top:10px"></div><div id="aptServicesSummary" class="card" style="margin-top:10px"></div></div>'
       : '<p class="sub">Nenhum serviço cadastrado no Neon. Cadastre agora para liberar a Agenda.</p><button type="button" class="btn full" onclick="window.openAgendaServiceCreateM()">＋ Cadastrar serviço</button>';
     window.__EDDU_PENDING_PROFESSIONAL_ID = null;
     window.__EDDU_PENDING_SERVICE_ID = null;
@@ -86,13 +96,42 @@
     window.__EDDU_PENDING_CLIENT_ID = null;
     window.views.agendaAdd = () =>
       '<h2>Adicionar agendamento</h2><p class="sub">Novo atendimento diretamente na Agenda.</p>'+
-      '<div class="card"><label>Cliente</label>'+clientField+
+      '<div class="card eddu-agenda-form"><label>Cliente</label>'+clientField+
       '<label>Profissional</label>'+professionalField+
       '<label>Serviços do atendimento</label><p class="sub">Selecione quantos procedimentos forem necessários. Os valores aparecem somente nesta tela profissional.</p>'+serviceField+
-      '<div class="row"><div><label>Data</label><input id="aptDate" type="date" value="'+escapeHtml(date)+'" required></div><div><label>Início</label><input id="aptStart" type="time" value="10:00" required></div></div>'+
+      '<div class="row"><div><label>Data</label><input id="aptDate" type="date" min="'+escapeHtml(localDate(new Date()))+'" value="'+escapeHtml(date)+'" required></div><div><label>Início</label><input id="aptStart" type="time" value="10:00" required></div></div>'+
       '<div class="row"><div><label>Término</label><input id="aptEnd" type="time" value="11:00" required></div><div><label>Status</label><select id="aptStatus"><option value="Confirmado">Confirmado</option><option value="Pendente">Pendente</option></select></div></div>'+
       '<div class="action-row"><button id="edduSaveAppointment" type="button" class="btn primary full">Salvar agendamento</button><button id="edduCancelAppointment" type="button" class="btn full">Cancelar</button></div></div>';
+    window.__EDDU_APT_END_MANUAL = false;
     window.openSheet('agendaAdd');
+    const updateSuggestedEnd = () => {
+      if (window.__EDDU_APT_END_MANUAL) return;
+      const startField=$('aptStart'),endField=$('aptEnd');
+      const duration=(window.__EDDU_APT_SELECTED_SERVICE_IDS||[]).map(id=>services.find(item=>item.id===id)).filter(Boolean).reduce((sum,item)=>sum+Math.max(0,Number(item.duration_minutes||60)),0);
+      const startValue=String(startField?.value||'');
+      if(!duration||!/^([01]\d|2[0-3]):[0-5]\d$/.test(startValue))return;
+      const parts=startValue.split(':').map(Number);
+      const minutes=parts[0]*60+parts[1]+duration;
+      if(minutes>1439)return;
+      const next=String(Math.floor(minutes/60)).padStart(2,'0')+':'+String(minutes%60).padStart(2,'0');
+      if(endField)endField.value=next;
+    };
+    const updateSaveAvailability = () => {
+      const d=$('aptDate')?.value||'',start=$('aptStart')?.value||'',end=$('aptEnd')?.value||'';
+      const clientId=$('aptClientId')?.value||'',professionalId=$('aptProfessionalId')?.value||'';
+      const selected=(window.__EDDU_APT_SELECTED_SERVICE_IDS||[]).length;
+      const ready=!!d&&d>=localDate(new Date())&&!!start&&!!end&&end>start&&!!clientId&&clientId!=='__NEW__'&&!!professionalId&&selected>0;
+      const button=$('edduSaveAppointment');
+      if(button){button.disabled=!ready||saving;button.setAttribute('aria-disabled',String(!ready||saving));}
+    };
+    const refreshFormState = () => { updateSuggestedEnd(); updateSaveAvailability(); };
+    ['aptClientId','aptProfessionalId','aptDate','aptStart','aptStatus'].forEach(id=>{
+      const element=$(id);element?.addEventListener('change',refreshFormState);
+      element?.addEventListener('input',refreshFormState);
+    });
+    $('aptEnd')?.addEventListener('input',()=>{window.__EDDU_APT_END_MANUAL=true;updateSaveAvailability();});
+    document.querySelectorAll('.apt-service-checkbox').forEach(element=>element.addEventListener('change',refreshFormState));
+    refreshFormState();
   }
   window.openAgendaProfessionalCreateM = function (requestedDate, requestedReturnRoute) {
     const returnRoute = requestedReturnRoute === 'command' ? 'command' : 'agenda';
@@ -182,7 +221,7 @@
     const date = $('aptDate')?.value, start = $('aptStart')?.value, end = $('aptEnd')?.value;
     const clientId = $('aptClientId')?.value || null;
     const professionalId = $('aptProfessionalId')?.value || null;
-    const selectedServices = Array.from(document.querySelectorAll('.apt-service-checkbox:checked')).map(input => rows('services').find(x => x.id === input.value)).filter(Boolean);
+    const selectedServices = (window.__EDDU_APT_SELECTED_SERVICE_IDS||[]).map(id=>rows('services').find(x=>x.id===id)).filter(Boolean);
     const client = clientId ? rows('clients').find(x => x.id === clientId) : null;
     const professional = professionalId ? rows('professionals').find(x => x.id === professionalId) : null;
     const service = selectedServices[0] || null;
@@ -192,7 +231,10 @@
     if (!date || !start || !end || !clientId || !professionalId || !clientName || !professionalName || !selectedServices.length) return toast('Selecione cliente, profissional e pelo menos um serviço, além de data e horários.');
     // Client email is optional for an in-salon booking. When present, the client portal can match it to the signed-in account; it must never block the salon from saving an appointment.
     if (end <= start) return toast('O término deve ser posterior ao início.');
-    try { await requireSession(); } catch (sessionError) { return toast(String(sessionError?.message || sessionError)); }
+    if (date < localDate(new Date())) return toast('Não é possível criar agendamentos em datas anteriores a hoje.');
+    const requiredDuration=selectedServices.reduce((sum,item)=>sum+Math.max(0,Number(item.duration_minutes||60)),0);
+    const chosenDuration=(Number(end.slice(0,2))*60+Number(end.slice(3,5)))-(Number(start.slice(0,2))*60+Number(start.slice(3,5)));
+    if(chosenDuration<requiredDuration)return toast('O horário de término precisa comportar a duração total dos serviços selecionados ('+requiredDuration+' min).');
     const startDate = new Date(date+'T'+start+':00');
     const endDate = new Date(date+'T'+end+':00');
     if (!Number.isFinite(startDate.getTime()) || !Number.isFinite(endDate.getTime()) || endDate <= startDate) return toast('Data ou horário inválido.');
@@ -202,6 +244,7 @@
     const button = $('edduSaveAppointment');
     if (button) { button.disabled = true; button.textContent = 'Salvando…'; }
     try {
+      await requireSession();
       const payload = {
         client_id: clientId,
         professional_id: professionalId,
@@ -225,6 +268,7 @@
         throw linkError;
       }
       window.data.appointmentServices = [...serviceLinks, ...rows('appointmentServices').filter(x => x.appointment_id !== saved.id)];
+      window.__EDDU_APT_SELECTED_SERVICE_IDS=[];
       const hydrated = hydrateAppointment({ ...saved, service:serviceName, client:clientName, professional:professionalName });
       window.data.appointments = [hydrated, ...rows('appointments').filter(x => x.id !== saved.id)];
       try { if (typeof window.syncAgendaCalendarM === 'function') window.syncAgendaCalendarM(); } catch (_) {}
@@ -250,15 +294,27 @@
     const shade = $('shade');
     if (shade) { shade.classList.remove('show'); shade.style.display='none'; }
   }
-  document.addEventListener('change', event => {
-    if (!event.target?.matches?.('.apt-service-checkbox')) return;
-    const selected = Array.from(document.querySelectorAll('.apt-service-checkbox:checked'));
-    const total = selected.reduce((sum,input)=>sum+Number(input.dataset.price||0),0);
-    const duration = selected.reduce((sum,input)=>sum+Number(input.dataset.duration||0),0);
-    const summary = $('aptServicesSummary');
-    if (summary) summary.innerHTML = selected.length ? '<div class="row"><span>Serviços selecionados</span><b>'+selected.length+'</b></div><div class="row"><span>Duração total estimada</span><b>'+duration+' min</b></div><div class="row"><b>Total previsto</b><b>'+money(total)+'</b></div>' : '<b>Selecione um ou mais serviços</b>';
-  }, true);
+  document.addEventListener('change', event => { if(event.target?.id==='aptServiceSelect') event.target.dataset.changed='1'; }, true);
   document.addEventListener('click', event => {
+    const addService=event.target?.closest?.('#edduAddAppointmentService');
+    if(addService){
+      event.preventDefault();event.stopImmediatePropagation();
+      const id=$('aptServiceSelect')?.value||'';
+      if(!id)return toast('Selecione um serviço para adicionar.');
+      const ids=window.__EDDU_APT_SELECTED_SERVICE_IDS||[];
+      if(ids.includes(id))return toast('Este serviço já foi adicionado.');
+      ids.push(id);window.__EDDU_APT_SELECTED_SERVICE_IDS=ids;
+      if($('aptServiceSelect'))$('aptServiceSelect').value='';
+      renderSelectedAppointmentServices();window.__EDDU_APT_END_MANUAL=false;
+      $('aptStart')?.dispatchEvent(new Event('input',{bubbles:true}));return;
+    }
+    const removeService=event.target?.closest?.('[data-eddu-apt-service-remove]');
+    if(removeService){
+      event.preventDefault();event.stopImmediatePropagation();
+      window.__EDDU_APT_SELECTED_SERVICE_IDS=(window.__EDDU_APT_SELECTED_SERVICE_IDS||[]).filter(id=>id!==removeService.dataset.edduAptServiceRemove);
+      renderSelectedAppointmentServices();window.__EDDU_APT_END_MANUAL=false;
+      $('aptStart')?.dispatchEvent(new Event('input',{bubbles:true}));return;
+    }
     const close = event.target?.closest?.('#shade .close,#shade [data-eddu-close],#shade .sheet-close,#shade [aria-label="Fechar"],#shade button[title="Fechar"]');
     if (close) {
       event.preventDefault(); event.stopImmediatePropagation(); closeModal(); return;
@@ -314,6 +370,13 @@
     const polish=document.createElement('style');polish.id='eddu-agenda-form-polish-v46';
     polish.textContent=`
       #shade #aptClientId,#shade #aptProfessionalId,#shade #aptDate,#shade #aptStart,#shade #aptEnd,#shade #aptStatus{display:block!important;box-sizing:border-box!important;width:100%!important;max-width:100%!important;min-width:0!important;min-height:48px!important;padding:12px!important}
+      #shade .eddu-agenda-form{display:flex!important;flex-direction:column!important;gap:12px!important;width:100%!important;min-width:0!important}
+      #shade .eddu-agenda-form>label{display:flex!important;flex-direction:column!important;gap:6px!important;font-weight:700!important}
+      #shade .eddu-agenda-form input,#shade .eddu-agenda-form select{box-sizing:border-box!important;width:100%!important;max-width:100%!important;min-width:0!important;min-height:46px!important}
+      #shade .eddu-agenda-form .row{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:10px!important;align-items:end!important}
+      #shade .eddu-agenda-form .action-row{display:flex!important;flex-direction:column!important;gap:8px!important}
+      @media(max-width:560px){#shade .eddu-agenda-form .row{grid-template-columns:minmax(0,1fr)!important}}
+
       #shade #aptServicesList{display:flex!important;flex-direction:column!important;gap:12px!important;width:100%!important;min-width:0!important}
       #shade #aptServicesList>label.apt-service-checkbox-row,#shade #aptServicesList>label:has(.apt-service-checkbox){display:grid!important;grid-template-columns:44px minmax(0,1fr)!important;align-items:center!important;gap:12px!important;width:100%!important;min-width:0!important;max-width:100%!important;box-sizing:border-box!important;margin:0!important;padding:14px!important;overflow:visible!important}
       #shade #aptServicesList>label:has(.apt-service-checkbox)>input.apt-service-checkbox{width:24px!important;height:24px!important;min-width:24px!important;margin:0 auto!important;flex:0 0 24px!important}
