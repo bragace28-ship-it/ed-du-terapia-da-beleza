@@ -39,6 +39,8 @@ const buildSource = await readFile('scripts/build.mjs','utf8');
 const clientRegistrationSource = await readFile('master/runtime-client-registration.js','utf8');
 const catalogRuntimeSource = await readFile('master/runtime-neon-catalog-management.js','utf8');
 const couponsRuntimeSource = await readFile('master/runtime-neon-coupons.js','utf8');
+const clientLoyaltyRuntimeSource = await readFile('master/runtime-client-loyalty.js','utf8');
+const clientLoyaltyApiSource = await readFile('functions/api/client/loyalty.js','utf8');
 
 const commandApiSourceForQA = await readFile('functions/api/commands.js','utf8');
 const commandItemInsertStatements = commandApiSourceForQA.split('\n').filter(line=>line.includes('INSERT INTO public.command_items('));
@@ -523,3 +525,25 @@ if (commandApiSourceForQA.includes("coupon usage counter update failed"))
 if (!buildSource.includes("'master/runtime-neon-coupons.js'"))
   throw new Error('Neon-backed coupon runtime must be included in the Cloudflare build.');
 console.log('Coupon administration and atomic command redemption QA: PASS');
+
+
+if (!clientLoyaltyApiSource.includes("body?.action||'')!=='redeem'") &&
+    !clientLoyaltyApiSource.includes("String(body?.action||'')!=='redeem'"))
+  throw new Error('Client loyalty endpoint must accept only the explicit redemption action.');
+if (!clientLoyaltyApiSource.includes("loyalty_accounts") ||
+    !clientLoyaltyApiSource.includes("loyalty_transactions") ||
+    !clientLoyaltyApiSource.includes("FOR UPDATE OF la") ||
+    !clientLoyaltyApiSource.includes("points_balance>=1000") ||
+    !clientLoyaltyApiSource.includes("points_balance=0") ||
+    !clientLoyaltyApiSource.includes("'loyalty_redemption'"))
+  throw new Error('Loyalty redemption must lock the account, require 1,000 points, debit balance and create a coupon/ledger row atomically.');
+if (!clientLoyaltyRuntimeSource.includes("fetch('/api/client/loyalty'") ||
+    !clientLoyaltyRuntimeSource.includes("window.views.loyalty=function()") ||
+    !clientLoyaltyRuntimeSource.includes("window.confirmLoyaltyRedeem=async function") ||
+    !clientLoyaltyRuntimeSource.includes("pointsRedeemed") ||
+    clientLoyaltyRuntimeSource.includes("state.points=1850") ||
+    !clientLoyaltyRuntimeSource.includes("window.EDDU_COUPON_POOL"))
+  throw new Error('Customer loyalty view must read balance and redeem approved unique coupon codes through the authenticated Neon API; no simulated point button.');
+if (!buildSource.includes("'master/runtime-client-loyalty.js'"))
+  throw new Error('Client loyalty runtime must be included in the Cloudflare build.');
+console.log('Client loyalty balance and atomic redemption QA: PASS');
