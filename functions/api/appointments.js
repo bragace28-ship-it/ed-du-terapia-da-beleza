@@ -88,6 +88,7 @@ export async function onRequest({request,env}){
    if(hasStatus&&!['requested','confirmed','rescheduled','in_progress','completed','cancelled','no_show'].includes(String(body.status)))return json({ok:false,error:'INVALID_STATUS'},400);
    if(hasStart||hasEnd){
     if(!hasStart||!hasEnd)return json({ok:false,error:'INVALID_PERIOD'},400);
+    if(hasStatus&&String(body.status)!=='rescheduled')return json({ok:false,error:'INVALID_RESCHEDULE_STATUS'},400);
     const start=new Date(body.starts_at),end=new Date(body.ends_at);
     if(!Number.isFinite(start.getTime())||!Number.isFinite(end.getTime())||end<=start)return json({ok:false,error:'INVALID_PERIOD'},400);
     const status=hasStatus?String(body.status):null;
@@ -115,22 +116,35 @@ export async function onRequest({request,env}){
           ends_at=${end.toISOString()}::timestamptz,
           status=COALESCE(${status},a.status),
           updated_at=now()
-      WHERE a.id=${body.id} AND NOT EXISTS(SELECT 1 FROM conflicts)
+      WHERE a.id=${body.id} AND a.status NOT IN ('in_progress','completed','cancelled','canceled','no_show') AND NOT EXISTS(SELECT 1 FROM conflicts)
       RETURNING a.*
      )
      SELECT row_to_json(updated) AS appointment FROM updated
     `;
     if(changed.length!==1){
-     const exists=await sql`SELECT id FROM public.appointments WHERE id=${body.id} LIMIT 1`;
-     return exists.length?json({ok:false,error:'TIME_CONFLICT',message:'O horário escolhido está ocupado ou bloqueado para este profissional.'},409):json({ok:false,error:'APPOINTMENT_NOT_FOUND'},404);
+     const exists=await sql`SELECT id,status FROM public.appointments WHERE id=${body.id} LIMIT 1`;
+     if(!exists.length)return json({ok:false,error:'APPOINTMENT_NOT_FOUND'},404);
+     if(['in_progress','completed','cancelled','canceled','no_show'].includes(String(exists[0].status||'').toLowerCase()))return json({ok:false,error:'APPOINTMENT_LOCKED',message:'Atendimentos iniciados ou encerrados não podem ser reagendados.'},409);
+     return json({ok:false,error:'TIME_CONFLICT',message:'O horário escolhido está ocupado ou bloqueado para este profissional.'},409);
     }
     return json({ok:true,appointment:changed[0].appointment});
    }
+   const nextStatus=String(body.status);
+   const allowRollback=body.rollback===true&&['requested','confirmed','rescheduled'].includes(nextStatus);
    const updated=await sql`
-    UPDATE public.appointments SET status=${String(body.status)},updated_at=now()
-    WHERE id=${body.id} RETURNING *
+    UPDATE public.appointments SET status=${nextStatus},updated_at=now()
+    WHERE id=${body.id} AND (
+     status=${nextStatus}
+     OR (${nextStatus}='in_progress' AND status IN ('requested','confirmed','rescheduled'))
+     OR (${nextStatus}='cancelled' AND status IN ('requested','confirmed','rescheduled'))
+     OR (${nextStatus}='completed' AND status='in_progress')
+     OR (${allowRollback} AND status='in_progress')
+    ) RETURNING *
    `;
-   if(updated.length!==1)return json({ok:false,error:'APPOINTMENT_NOT_FOUND'},404);
+   if(updated.length!==1){
+    const exists=await sql`SELECT id,status FROM public.appointments WHERE id=${body.id} LIMIT 1`;
+    return exists.length?json({ok:false,error:'INVALID_STATUS_TRANSITION',message:'Não é permitido reabrir ou alterar o estado deste atendimento.'},409):json({ok:false,error:'APPOINTMENT_NOT_FOUND'},404);
+   }
    return json({ok:true,appointment:updated[0]});
   }
   const body=await request.json(),services=body.services;
