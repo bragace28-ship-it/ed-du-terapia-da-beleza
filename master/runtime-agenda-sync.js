@@ -89,10 +89,40 @@
       '<div class="card"><label>Cliente</label>'+clientField+
       '<label>Profissional</label>'+professionalField+
       '<label>Serviços do atendimento</label><p class="sub">Selecione quantos procedimentos forem necessários. Os valores aparecem somente nesta tela profissional.</p>'+serviceField+
-      '<div class="row"><div><label>Data</label><input id="aptDate" type="date" value="'+escapeHtml(date)+'" required></div><div><label>Início</label><input id="aptStart" type="time" value="10:00" required></div></div>'+
+      '<div class="row"><div><label>Data</label><input id="aptDate" type="date" min="'+escapeHtml(localDate(new Date()))+'" value="'+escapeHtml(date)+'" required></div><div><label>Início</label><input id="aptStart" type="time" value="10:00" required></div></div>'+
       '<div class="row"><div><label>Término</label><input id="aptEnd" type="time" value="11:00" required></div><div><label>Status</label><select id="aptStatus"><option value="Confirmado">Confirmado</option><option value="Pendente">Pendente</option></select></div></div>'+
       '<div class="action-row"><button id="edduSaveAppointment" type="button" class="btn primary full">Salvar agendamento</button><button id="edduCancelAppointment" type="button" class="btn full">Cancelar</button></div></div>';
+    window.__EDDU_APT_END_MANUAL = false;
     window.openSheet('agendaAdd');
+    const updateSuggestedEnd = () => {
+      if (window.__EDDU_APT_END_MANUAL) return;
+      const startField=$('aptStart'),endField=$('aptEnd');
+      const duration=Array.from(document.querySelectorAll('.apt-service-checkbox:checked'))
+        .reduce((sum,input)=>sum+Math.max(0,Number(input.dataset.duration||0)),0);
+      const startValue=String(startField?.value||'');
+      if(!duration||!/^([01]\d|2[0-3]):[0-5]\d$/.test(startValue))return;
+      const parts=startValue.split(':').map(Number);
+      const minutes=parts[0]*60+parts[1]+duration;
+      if(minutes>1439)return;
+      const next=String(Math.floor(minutes/60)).padStart(2,'0')+':'+String(minutes%60).padStart(2,'0');
+      if(endField)endField.value=next;
+    };
+    const updateSaveAvailability = () => {
+      const d=$('aptDate')?.value||'',start=$('aptStart')?.value||'',end=$('aptEnd')?.value||'';
+      const clientId=$('aptClientId')?.value||'',professionalId=$('aptProfessionalId')?.value||'';
+      const selected=document.querySelectorAll('.apt-service-checkbox:checked').length;
+      const ready=!!d&&d>=localDate(new Date())&&!!start&&!!end&&end>start&&!!clientId&&clientId!=='__NEW__'&&!!professionalId&&selected>0;
+      const button=$('edduSaveAppointment');
+      if(button){button.disabled=!ready||saving;button.setAttribute('aria-disabled',String(!ready||saving));}
+    };
+    const refreshFormState = () => { updateSuggestedEnd(); updateSaveAvailability(); };
+    ['aptClientId','aptProfessionalId','aptDate','aptStart','aptStatus'].forEach(id=>{
+      const element=$(id);element?.addEventListener('change',refreshFormState);
+      element?.addEventListener('input',refreshFormState);
+    });
+    $('aptEnd')?.addEventListener('input',()=>{window.__EDDU_APT_END_MANUAL=true;updateSaveAvailability();});
+    document.querySelectorAll('.apt-service-checkbox').forEach(element=>element.addEventListener('change',refreshFormState));
+    refreshFormState();
   }
   window.openAgendaProfessionalCreateM = function (requestedDate, requestedReturnRoute) {
     const returnRoute = requestedReturnRoute === 'command' ? 'command' : 'agenda';
@@ -192,7 +222,10 @@
     if (!date || !start || !end || !clientId || !professionalId || !clientName || !professionalName || !selectedServices.length) return toast('Selecione cliente, profissional e pelo menos um serviço, além de data e horários.');
     // Client email is optional for an in-salon booking. When present, the client portal can match it to the signed-in account; it must never block the salon from saving an appointment.
     if (end <= start) return toast('O término deve ser posterior ao início.');
-    try { await requireSession(); } catch (sessionError) { return toast(String(sessionError?.message || sessionError)); }
+    if (date < localDate(new Date())) return toast('Não é possível criar agendamentos em datas anteriores a hoje.');
+    const requiredDuration=selectedServices.reduce((sum,item)=>sum+Math.max(0,Number(item.duration_minutes||60)),0);
+    const chosenDuration=(Number(end.slice(0,2))*60+Number(end.slice(3,5)))-(Number(start.slice(0,2))*60+Number(start.slice(3,5)));
+    if(chosenDuration<requiredDuration)return toast('O horário de término precisa comportar a duração total dos serviços selecionados ('+requiredDuration+' min).');
     const startDate = new Date(date+'T'+start+':00');
     const endDate = new Date(date+'T'+end+':00');
     if (!Number.isFinite(startDate.getTime()) || !Number.isFinite(endDate.getTime()) || endDate <= startDate) return toast('Data ou horário inválido.');
@@ -202,6 +235,7 @@
     const button = $('edduSaveAppointment');
     if (button) { button.disabled = true; button.textContent = 'Salvando…'; }
     try {
+      await requireSession();
       const payload = {
         client_id: clientId,
         professional_id: professionalId,
