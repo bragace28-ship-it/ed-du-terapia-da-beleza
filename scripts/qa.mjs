@@ -31,6 +31,7 @@ const clientSessionApiSource = await readFile('functions/api/client/session.js',
 const authRoutingSource = await readFile('functions/api/_lib/auth.js','utf8');
 const clientLinkApiSource = await readFile('functions/api/client/link.js','utf8');
 const clientDashboardApiSource = await readFile('functions/api/client/dashboard.js','utf8');
+const clientAppointmentApiSource = await readFile('functions/api/client/appointments.js','utf8');
 const e2eReleaseGateSource = await readFile('scripts/e2e-release-gate.mjs','utf8');
 
 const commandApiSourceForQA = await readFile('functions/api/commands.js','utf8');
@@ -104,7 +105,7 @@ if (!dataApiSource.includes('function cleanPayload(table, body, partial = false)
     !dataApiSource.includes('if (!partial || hasStart || hasEnd)') ||
     !dataApiSource.includes("if (table === 'commands' && !partial && row.total == null)"))
   throw new Error('Agenda and command status-only PATCH operations must preserve existing fields and totals.');
-const serverAuthSources = [appointmentApiSource,dataApiSource,paymentApiSource,commandApiSourceForQA,payablesApiSource,receivablesApiSource,clientSessionApiSource,clientLinkApiSource,clientDashboardApiSource,clientCommandApiSource];
+const serverAuthSources = [appointmentApiSource,dataApiSource,paymentApiSource,commandApiSourceForQA,payablesApiSource,receivablesApiSource,clientSessionApiSource,clientLinkApiSource,clientDashboardApiSource,clientAppointmentApiSource,clientCommandApiSource];
 if (!authRoutingSource.includes('QA_PREVIEW_HOST') || !authRoutingSource.includes('QA_AUTH_URL') || !authRoutingSource.includes('DEFAULT_AUTH_URL') || serverAuthSources.some(source=>!source.includes('authUrlForRequest')))
   throw new Error('Every server API must validate Neon sessions against the active deployment auth issuer (isolated QA or production).');
 const healthApiSource = await readFile('functions/api/health.js','utf8');
@@ -114,6 +115,16 @@ if (!authRuntimeSource.includes("fetch('/api/app-config'") || !authRuntimeSource
   throw new Error('Browser Neon Auth must load the active deployment URLs instead of hardcoding the QA branch.');
 if (!appConfigSource.includes('env?.NEON_AUTH_URL') || !appConfigSource.includes('env?.NEON_DATA_API_URL') || !appConfigSource.includes('ep-sweet-meadow-b43jne0i'))
   throw new Error('Public Neon app config must support environment overrides and default to production.');
+if (!clientAppointmentApiSource.includes("lower(role) IN ('client','cliente')") ||
+    !clientAppointmentApiSource.includes("INSERT INTO public.appointments") ||
+    !clientAppointmentApiSource.includes("INSERT INTO public.appointment_services") ||
+    !clientAppointmentApiSource.includes("TIME_CONFLICT") ||
+    !clientPortalRuntimeSource.includes("window.views.booking=bookingView") ||
+    !clientPortalRuntimeSource.includes("data-eddu-client-booking=\"submit\"") ||
+    !clientPortalRuntimeSource.includes("'/api/client/appointments'"))
+  throw new Error('Client booking must use an authenticated Neon workflow with server-side availability and persisted service links.');
+if (/Limpeza de Pele.*R\$ 180,00|Spa Capilar.*R\$ 220,00/.test(html))
+  throw new Error('Hard-coded demo service prices must not remain in the client booking flow.');
 if (!authRuntimeSource.includes('client.auth.signIn.email') || !authRuntimeSource.includes('showLogin();'))
   throw new Error('Neon Auth login must remain enabled for staff access.');
 if (!authRuntimeSource.includes('/request-password-reset') ||
