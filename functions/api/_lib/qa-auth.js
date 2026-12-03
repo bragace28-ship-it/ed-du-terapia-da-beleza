@@ -1,5 +1,5 @@
-const QA_PREVIEW_SUFFIX='.ed-du-terapia-da-beleza-master-v46-qa.pages.dev';
-const QA_PREVIEW_HOST='ed-du-terapia-da-beleza-master-v46-qa.pages.dev';
+const QA_PREVIEW_SUFFIX='.ed-du-terapia-da-beleza.pages.dev';
+const QA_PREVIEW_HOST='qa-homologacao-v46-20261202.ed-du-terapia-da-beleza.pages.dev';
 const QA_BRANCH_ID='br-square-term-b4stibgs';
 const QA_ADMIN_EMAILS=['bragace28@gmail.com','fedgard67@gmail.com'];
 
