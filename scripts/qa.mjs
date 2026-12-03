@@ -122,7 +122,7 @@ if (!googleCalendarApiSource.includes("GOOGLE_TOKEN_ENCRYPTION_KEY") ||
     !googleCalendarApiSource.includes("https://www.googleapis.com/calendar/v3/calendars/primary/events") ||
     !googleCalendarApiSource.includes("handleGoogleCalendarCallback") ||
     !googleCalendarCallbackSource.includes("handleGoogleCalendarCallback") ||
-    !clientPortalRuntimeSource.includes("window.open(endpoint,'_blank','noopener')") ||
+    !clientPortalRuntimeSource.includes("fetch('/api/google-calendar'") || !clientPortalRuntimeSource.includes("Authorization:'Bearer '+token") || !clientPortalRuntimeSource.includes('window.edduGoogleCalendarSync=async function') ||
     !agendaSyncSource.includes("window.edduGoogleCalendarSync(hydrated,'create')") ||
     !agendaWorkflowSource.includes("window.edduGoogleCalendarSync({...apt,...saved,date,start,end},'update')") ||
     !agendaWorkflowSource.includes("window.edduGoogleCalendarSync({...apt,...saved,status:'Cancelado'},'cancel')"))
