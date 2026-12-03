@@ -445,3 +445,20 @@ if (!financeRlsMigrationSource.includes('AS RESTRICTIVE') ||
     !financeRlsMigrationSource.includes("'bank_transactions'"))
   throw new Error('Neon RLS migration must apply restrictive two-admin policy to all financial tables.');
 console.log('Finance two-administrator API and RLS QA: PASS');
+
+
+if (!appointmentApiSource.includes("const fullEdit=['client_id','professional_id','services'].some") ||
+    !appointmentApiSource.includes("error:'APPOINTMENT_LOCKED'") ||
+    !agendaSyncSource.includes("client_id:clientId,professional_id:professionalId") ||
+    !agendaSyncSource.includes("services:selected.map(item=>({service_id:item.service_id,price:item.price,duration_minutes:item.duration_minutes}))"))
+  throw new Error('Agenda full edit must persist client, professional, period and selected services in one protected Neon transaction.');
+if (!commandApiSourceForQA.includes("AND c.total>0") ||
+    !commandApiSourceForQA.includes("EXISTS (SELECT 1 FROM public.command_items") ||
+    !commandApiSourceForQA.includes("COMMAND_EMPTY_OR_HAS_ACTIVE_PAYMENT_OR_NOT_OPEN") ||
+    !commandRuntimeSource.includes("const hasPendingPayment=blockingPayment(c.id)") ||
+    !commandRuntimeSource.includes("blockingPayment(id)"))
+  throw new Error('Command close/cancel/edit actions must block empty commands and active/paid gateway payments.');
+if (!commandCheckoutSource.includes("!['pix','debit_card','card'].includes(method)") ||
+    !commandCheckoutSource.includes("if(!['PagBank','Asaas','Stripe'].includes(gateway))"))
+  throw new Error('Gateway checkout must reject disabled methods and providers; inert PDV actions are not permitted.');
+console.log('Agenda full edit, command payment lock and real checkout QA: PASS');
