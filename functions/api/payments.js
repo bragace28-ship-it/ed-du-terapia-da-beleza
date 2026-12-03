@@ -1,23 +1,12 @@
 import { neon } from '@neondatabase/serverless';
+import { getNeonAuthUser } from './_lib/neon-jwt.js';
 const json=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store, private','Vary':'Cookie, Authorization'}});
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const clean=v=>String(v??'').trim();
 const digits=v=>clean(v).replace(/\D/g,'');
 const money=v=>Math.round(Number(v||0)*100)/100;
-const DEFAULT_AUTH_URL='https://ep-sweet-meadow-b43jne0i.neonauth.c-6.us-east-2.aws.neon.tech/neondb/auth';
 async function validateSession(request,env){
- const cookie=request.headers.get('Cookie')||'',authorization=request.headers.get('Authorization')||'';
- if(!cookie&&!/^Bearer\s+\S+/i.test(authorization))return null;
- const headers=new Headers({Accept:'application/json'});if(cookie)headers.set('Cookie',cookie);if(authorization)headers.set('Authorization',authorization);
- try {
-  const r=await fetch(String(env.NEON_AUTH_URL||DEFAULT_AUTH_URL).replace(/\/+$/,'')+'/get-session',{headers,signal:AbortSignal.timeout(8000),redirect:'error'});
-  if(!r.ok)return null;const p=await r.json();if(!p?.user?.id||!p?.session)return null;
-  if(p.session.expiresAt&&new Date(p.session.expiresAt).getTime()<=Date.now())return null;
-  return {id:String(p.user.id),email:String(p.user.email||'').trim().toLowerCase()};
- } catch(error) {
-  console.error('EDDU_PAYMENT_AUTH_VALIDATION_FAILED',String(error?.message||error));
-  return null;
- }
+ return getNeonAuthUser(request,env);
 }
 async function applicationUser(sql,auth){
  const rows=await sql`SELECT id,auth_user_id,name,email,role,status,permissions FROM public.app_users WHERE auth_user_id=${auth.id} OR lower(email)=${auth.email} ORDER BY CASE WHEN auth_user_id=${auth.id} THEN 0 ELSE 1 END LIMIT 2`;

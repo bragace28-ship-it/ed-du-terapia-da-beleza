@@ -141,7 +141,7 @@
   async function saveCommandTransaction(payload,draftId){
     const session=await window.EDDU_NEON_REFRESH_SESSION?.();
     const cached=window.__EDDU_NEON_SESSION_DATA||{};
-    const token=session?.session?.token||session?.session?.access_token||session?.token||session?.accessToken||session?.session?.accessToken||cached?.session?.token||cached?.session?.access_token||cached?.data?.session?.access_token||cached?.access_token||cached?.accessToken||cached?.token;
+    const token=await window.EDDU_NEON_GET_ACCESS_TOKEN?.()||session?.session?.token||session?.session?.access_token||session?.token||session?.accessToken||session?.access_token||session?.session?.accessToken||cached?.session?.token||cached?.session?.access_token||cached?.data?.session?.access_token||cached?.access_token||cached?.accessToken||cached?.token;
     if(!token)throw new Error('Sessão autenticada do Neon indisponível. Entre novamente.');
     const response=await fetch('/api/commands',{method:draftId?'PATCH':'POST',credentials:'include',cache:'no-store',headers:{Accept:'application/json','Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({...payload,...(draftId?{id:draftId}:{})})});
     const result=await response.json().catch(()=>({}));

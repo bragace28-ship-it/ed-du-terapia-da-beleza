@@ -18,7 +18,7 @@
   const sessionHeaders = async () => {
     const result = await window.EDDU_NEON_REFRESH_SESSION?.();
     const session = result?.session || result?.data?.session || result;
-    const token = session?.token || session?.accessToken || session?.access_token;
+    const token = await window.EDDU_NEON_GET_ACCESS_TOKEN?.() || session?.token || session?.accessToken || session?.access_token || session?.session?.access_token || session?.data?.session?.access_token;
     if (!token) throw new Error('Sessão Neon não disponível. Entre novamente.');
     return { Authorization:'Bearer '+token };
   };

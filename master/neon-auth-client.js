@@ -6,7 +6,7 @@
   window.EDDU_PUBLIC_DEV_MODE = false;
   const dispatch = (name, detail) => window.dispatchEvent(new CustomEvent(name,{detail}));
   const waitForBody = () => document.body ? Promise.resolve() : new Promise(resolve => document.addEventListener('DOMContentLoaded',resolve,{once:true}));
-  const tokenOf = session => session?.token || session?.accessToken || session?.access_token || session?.session?.token || session?.session?.accessToken || null;
+  const tokenOf = session => session?.token || session?.accessToken || session?.access_token || session?.session?.token || session?.session?.accessToken || session?.session?.access_token || session?.data?.session?.token || session?.data?.session?.accessToken || session?.data?.session?.access_token || session?.data?.access_token || null;
   async function start() {
     try {
       const mod=await import('/neon-auth-sdk.bundle.js');
@@ -16,6 +16,13 @@
       window.__EDDU_NEON_DATA_API_URL=DATA_API_URL;
       window.__EDDU_NEON_READY=true;
       window.EDDU_NEON_GET_SESSION=()=>client.auth.getSession();
+      window.EDDU_NEON_GET_ACCESS_TOKEN=async()=>{
+        const result=await client.auth.getSession();
+        if(result?.error)throw new Error(result.error.message||'Não foi possível recuperar o token Neon.');
+        const token=tokenOf(result?.data?.session)||tokenOf(result?.session)||tokenOf(result?.data)||tokenOf(result);
+        if(!token)throw new Error('A sessão Neon não disponibilizou um token de acesso válido.');
+        return token;
+      };
       window.EDDU_NEON_SIGNIN=async(email,password)=>{
         const result=await client.auth.signIn.email({email:String(email).trim(),password});
         if(result?.error)throw new Error(result.error.message||'Falha na autenticação.');
