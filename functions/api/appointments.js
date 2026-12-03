@@ -29,18 +29,23 @@ export async function onRequest({request,env}){
    if(hasStart||hasEnd){
     if(!hasStart||!hasEnd)return json({ok:false,error:'INVALID_PERIOD'},400);
     const start=new Date(body.starts_at),end=new Date(body.ends_at);
-    if(!Number.isFinite(start.getTime())||!Number.isFinite(end)||end<=start)return json({ok:false,error:'INVALID_PERIOD'},400);
+    if(!Number.isFinite(start.getTime())||!Number.isFinite(end.getTime())||end<=start)return json({ok:false,error:'INVALID_PERIOD'},400);
     const status=hasStatus?String(body.status):null;
     const changed=await sql`
-     WITH conflicts AS (
+     WITH lock_professional AS MATERIALIZED (
+      SELECT pg_advisory_xact_lock(hashtextextended(a.professional_id::text,0))
+      FROM public.appointments a WHERE a.id=${body.id}
+     ), conflicts AS (
       SELECT 1 FROM public.appointments current
       JOIN public.appointments other ON other.professional_id=current.professional_id
+      CROSS JOIN lock_professional
       WHERE current.id=${body.id} AND other.id<>current.id
         AND other.starts_at<${end.toISOString()}::timestamptz
         AND other.ends_at>${start.toISOString()}::timestamptz
         AND other.status NOT IN ('cancelled','canceled','no_show','completed')
       UNION ALL
       SELECT 1 FROM public.agenda_blocks b
+      CROSS JOIN lock_professional
       WHERE b.professional_id=(SELECT a.professional_id FROM public.appointments a WHERE a.id=${body.id})
         AND b.starts_at<${end.toISOString()}::timestamptz
         AND b.ends_at>${start.toISOString()}::timestamptz
@@ -75,9 +80,11 @@ export async function onRequest({request,env}){
   const start=new Date(body.starts_at),end=new Date(body.ends_at);if(!Number.isFinite(start.getTime())||!Number.isFinite(end.getTime())||end<=start)return json({ok:false,error:'INVALID_PERIOD'},400);
   const cleaned=services.map(s=>{if(!uuid(s.service_id)||!Number.isFinite(Number(s.price))||Number(s.price)<0||!Number.isInteger(Number(s.duration_minutes))||Number(s.duration_minutes)<1)throw new Error('INVALID_SERVICE');return {service_id:s.service_id,price:Number(s.price),duration_minutes:Number(s.duration_minutes)};});
   const rows=await sql`
-   WITH conflicts AS (
-     SELECT 1 FROM public.appointments a WHERE a.professional_id=${body.professional_id} AND a.starts_at < ${end.toISOString()}::timestamptz AND a.ends_at > ${start.toISOString()}::timestamptz AND a.status NOT IN ('cancelled','no_show','completed')
-     UNION ALL SELECT 1 FROM public.agenda_blocks b WHERE b.professional_id=${body.professional_id} AND b.starts_at < ${end.toISOString()}::timestamptz AND b.ends_at > ${start.toISOString()}::timestamptz
+   WITH lock_professional AS MATERIALIZED (
+     SELECT pg_advisory_xact_lock(hashtextextended(${body.professional_id}::text,0))
+   ), conflicts AS (
+     SELECT 1 FROM public.appointments a CROSS JOIN lock_professional WHERE a.professional_id=${body.professional_id} AND a.starts_at < ${end.toISOString()}::timestamptz AND a.ends_at > ${start.toISOString()}::timestamptz AND a.status NOT IN ('cancelled','no_show','completed')
+     UNION ALL SELECT 1 FROM public.agenda_blocks b CROSS JOIN lock_professional WHERE b.professional_id=${body.professional_id} AND b.starts_at < ${end.toISOString()}::timestamptz AND b.ends_at > ${start.toISOString()}::timestamptz
    ), new_appointment AS (
      INSERT INTO public.appointments(client_id,professional_id,starts_at,ends_at,status,notes,created_by)
      SELECT ${body.client_id},${body.professional_id},${start.toISOString()}::timestamptz,${end.toISOString()}::timestamptz,${body.status},${body.notes||null},${auth.id}
