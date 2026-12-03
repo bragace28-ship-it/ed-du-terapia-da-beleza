@@ -45,6 +45,9 @@ const commissionsApiSource = await readFile('functions/api/commissions.js','utf8
 const commissionsRuntimeSource = await readFile('master/runtime-neon-commissions.js','utf8');
 const termsRuntimeSource = await readFile('master/runtime-neon-terms.js','utf8');
 const referralsRuntimeSource = await readFile('master/runtime-neon-referrals.js','utf8');
+const adminSettingsRuntimeSource = await readFile('master/runtime-neon-admin-settings.js','utf8');
+const settingsApiSource = await readFile('functions/api/settings.js','utf8');
+const usersApiSource = await readFile('functions/api/users.js','utf8');
 const referralsApiSource = await readFile('functions/api/referrals.js','utf8');
 const clientReferralsApiSource = await readFile('functions/api/client/referrals.js','utf8');
 const clientTermsApiSource = await readFile('functions/api/client/terms.js','utf8');
@@ -624,3 +627,24 @@ if (!referralsRuntimeSource.includes("fetch('/api/client/referrals'") ||
 if (!buildSource.includes("'master/runtime-neon-referrals.js'"))
   throw new Error('Neon referral runtime must be included in the Cloudflare build.');
 console.log('Referral Gift Card, paid-command validation and 100-point Neon reward QA: PASS');
+
+
+if (!usersApiSource.includes("ADMIN_EMAILS.has(clean(u.email).toLowerCase())") ||
+    !usersApiSource.includes("WHERE id=${id} AND role<>'admin'") ||
+    !usersApiSource.includes("auth_user_id IS NOT NULL AS linked") ||
+    !adminSettingsRuntimeSource.includes("fetch('/api/users'") ||
+    !adminSettingsRuntimeSource.includes("window.views.userManagement=function()") ||
+    !adminSettingsRuntimeSource.includes("window.openUserEditV20=function"))
+  throw new Error('User management must persist roles and permissions to Neon and protect the two canonical administrators.');
+if (!settingsApiSource.includes("public.app_settings") ||
+    !settingsApiSource.includes("salon_schedule") ||
+    !settingsApiSource.includes("function validSchedule") ||
+    !adminSettingsRuntimeSource.includes("fetch('/api/settings'") ||
+    !adminSettingsRuntimeSource.includes("window.views.scheduleSettingsV9=function()"))
+  throw new Error('Operating hours must be saved and loaded through app_settings in Neon.');
+if (!adminSettingsRuntimeSource.includes("Nenhum provedor bancário foi configurado") ||
+    !adminSettingsRuntimeSource.includes("Integração automática não configurada"))
+  throw new Error('Open Finance must not show simulated balances or claim a bank sync without a provider connection.');
+if (!buildSource.includes("'master/runtime-neon-admin-settings.js'"))
+  throw new Error('Admin settings runtime must be included in the Cloudflare build.');
+console.log('User permissions, operating hours and honest Open Finance QA: PASS');
