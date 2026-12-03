@@ -38,7 +38,7 @@ const e2eReleaseGateSource = await readFile('scripts/e2e-release-gate.mjs','utf8
 
 const commandApiSourceForQA = await readFile('functions/api/commands.js','utf8');
 const commandItemInsertStatements = commandApiSourceForQA.split('\n').filter(line=>line.includes('INSERT INTO public.command_items('));
-if (commandItemInsertStatements.length!==2 || commandItemInsertStatements.some(line=>!line.includes(',total,')) || (commandApiSourceForQA.match(/x\\.total,x\\.professional_id/g)||[]).length!==2)
+if (commandItemInsertStatements.length!==2 || commandItemInsertStatements.some(line=>!line.includes(',total,')) || commandApiSourceForQA.split('x.total,x.professional_id').length!==3)
   throw new Error('Command item writes must persist total for both create and update.');
 const safeModalSource = await readFile('master/runtime-safe-modal.js','utf8');
 const navigationHardeningSource = await readFile('master/runtime-navigation-hardening.js','utf8');
