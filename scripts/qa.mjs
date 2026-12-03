@@ -474,8 +474,6 @@ if (!commandApiSourceForQA.includes('cancelled_appointment') ||
   throw new Error('Cancelling a command must cancel its linked in-progress appointment and calendar event atomically.');
 if (!commandApiSourceForQA.includes("a.status='in_progress')") || !commandRuntimeSource.includes('Use Cancelar comanda para encerrar os dois registros com segurança.'))
   throw new Error('Deleting a command must not orphan an in-progress appointment.');
-  throw new Error('Closing a command must complete its linked in-progress appointment in Neon and sync the calendar.');
-  throw new Error('Zero-balance commands with items must close as paid without sending a gateway charge.');
 
 
 
