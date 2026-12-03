@@ -1,13 +1,6 @@
 import { neon } from '@neondatabase/serverless';
-const DEFAULT_AUTH_URL='https://ep-sweet-meadow-b43jne0i.neonauth.c-6.us-east-2.aws.neon.tech/neondb/auth';
+import { getNeonAuthUser } from '../_lib/neon-jwt.js';
 const json=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store, private','Vary':'Cookie, Authorization'}});
-async function auth(request,env){
- const a=request.headers.get('Authorization')||'',c=request.headers.get('Cookie')||'';if(!a&&!c)return null;
- const h=new Headers({Accept:'application/json'});if(a)h.set('Authorization',a);if(c)h.set('Cookie',c);
- const r=await fetch(String(env.NEON_AUTH_URL||DEFAULT_AUTH_URL).replace(/\/+$/,'')+'/get-session',{headers:h,signal:AbortSignal.timeout(8000),redirect:'error'});
- if(!r.ok)return null;const p=await r.json();if(!p?.user?.id||!p?.session)return null;
- return {id:String(p.user.id),email:String(p.user.email||'').trim().toLowerCase(),emailVerified:p.user.emailVerified===true};
-}
 async function isLinkedClient(sql,user){
  const rows=await sql`SELECT id FROM public.app_users
   WHERE auth_user_id=${user.id} AND lower(role) IN ('client','cliente')
@@ -16,7 +9,7 @@ async function isLinkedClient(sql,user){
 }
 export async function onRequestGet({request,env}){
  if(!env.NEON_DATABASE_URL)return json({ok:false,error:'DATABASE_NOT_CONFIGURED'},503);
- const user=await auth(request,env);if(!user)return json({ok:false,error:'UNAUTHORIZED'},401);if(!user.emailVerified)return json({ok:false,error:'EMAIL_NOT_VERIFIED'},403);
+ const user=await getNeonAuthUser(request,env);if(!user)return json({ok:false,error:'UNAUTHORIZED'},401);if(!user.emailVerified)return json({ok:false,error:'EMAIL_NOT_VERIFIED'},403);
  const sql=neon(env.NEON_DATABASE_URL);
  if(!await isLinkedClient(sql,user))return json({ok:false,error:'CLIENT_ROLE_REQUIRED'},403);
  const clients=await sql`SELECT id,name,email,phone FROM public.clients WHERE user_id=${user.id} LIMIT 2`;
