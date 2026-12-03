@@ -448,6 +448,8 @@ console.log('Neon source-of-truth and command financial guard QA: PASS');
 if (!commandApiSourceForQA.includes("status IN ('open','in_service')") || !commandApiSourceForQA.includes('NOT EXISTS (SELECT 1 FROM public.payments p WHERE p.command_id=${body.id}'))
   throw new Error('In-service commands remain editable only while no active or settled payment exists.');
 if (!commandRuntimeSource.includes("const paymentState=paymentStateForCommand(c.id)") || !commandRuntimeSource.includes('hasSettledPayment') || !commandRuntimeSource.includes('status===\'open\'&&!hasAnyPaymentRecord'))
+if (!commandRuntimeSource.includes("await closeCommand(id);") || !commandRuntimeSource.includes("status!=='awaiting_payment'") || !commandRuntimeSource.includes("if(status==='paid')"))
+  throw new Error('Send to Payment must close the command and finish zero-balance cases before gateway checkout.');
   throw new Error('Command cards must distinguish pending/settled payments and hide unsafe delete actions.');
 if (!agendaSyncSource.includes("!['requested','pending','solicitado'].includes(String(hydrated.status||'').toLowerCase())"))
   throw new Error('Google Calendar must not receive pending appointment requests as confirmed events.');
