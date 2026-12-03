@@ -505,7 +505,7 @@
       window.data.appointmentServices=[...result.services,...rows('appointmentServices').filter(item=>item.appointment_id!==id)];
       const saved=hydrateAppointment({...result.appointment,client:client.name,professional:professional.name,service:selected.map(item=>item.name).join(' + ')});
       window.data.appointments=[saved,...rows('appointments').filter(item=>item.id!==id)];
-      try{if(typeof window.edduGoogleCalendarSync==='function')void window.edduGoogleCalendarSync(saved,'update');}catch(calendarError){console.error('[EDDU] Google Calendar edit enqueue failed',calendarError);}
+      try{if(typeof window.edduGoogleCalendarSync==='function'&&!['requested','pending','solicitado'].includes(String(saved.status||'').toLowerCase()))void window.edduGoogleCalendarSync(saved,'update');}catch(calendarError){console.error('[EDDU] Google Calendar edit enqueue failed',calendarError);}
       try{if(typeof window.EDDU_NEON_SYNC==='function')await window.EDDU_NEON_SYNC();}catch(syncError){console.error('[EDDU] appointment edit post-save sync failed',syncError);}
       refreshLocalAppointments();window.selectedDayM=date;window.__EDDU_EDIT_PENDING_SERVICE_ID=null;
       toast('Agendamento e serviços atualizados no Neon.');window.closeSheet();if(typeof window.render==='function')window.render('agenda');else window.openSheet('agenda');
