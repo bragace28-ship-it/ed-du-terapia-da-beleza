@@ -129,7 +129,9 @@ export async function onRequest({request,env}){
   const rows=await sql`
    WITH changed_command AS (
     UPDATE public.commands SET client_id=${body.client_id},professional_id=${body.professional_id},appointment_id=${body.appointment_id||null},subtotal=${v.subtotal},discount=${v.discount},discount_reason=${v.discount_reason},total=${v.total},updated_at=now()
-    WHERE id=${body.id} AND status IN ('open','in_service') RETURNING *
+    WHERE id=${body.id} AND status IN ('open','in_service')
+      AND NOT EXISTS (SELECT 1 FROM public.payments p WHERE p.command_id=${body.id} AND lower(btrim(p.status)) NOT IN ('cancelled','canceled','failed','refunded','expired','rejected'))
+    RETURNING *
    ), deleted_items AS (
     DELETE FROM public.command_items WHERE command_id IN (SELECT id FROM changed_command) RETURNING id
    ), new_items AS (
