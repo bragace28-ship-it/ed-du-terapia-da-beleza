@@ -354,7 +354,7 @@ if (!agendaWorkflowSource.includes('await window.edduCreateCommandFromAppointmen
   throw new Error('Starting an appointment must persist, open and reuse its linked command.');
 if (!commandRuntimeSource.includes('window.edduSaveCommandDraft=saveDraft') || !commandRuntimeSource.includes('window.edduOpenCommandForEdit=function(id)'))
   throw new Error('Appointment command save/reopen actions are not exposed.');
-if (!commandRuntimeSource.includes("credentials:'include'") || !commandRuntimeSource.includes("saved.status||'').toLowerCase()!=='cancelled'"))
+if (!commandRuntimeSource.includes("credentials:'include'") || !commandRuntimeSource.includes("saved.status||'').toLowerCase()!=='cancelled'") || !commandRuntimeSource.includes("commandRequest('PATCH',{id,action:'close'})") || !commandRuntimeSource.includes("commandRequest('PATCH',{id,action:'cancel'})"))
   throw new Error('Command save authentication or cancellation confirmation is missing.');
 if (!commandApiSource.includes('unit_price,total,professional_id'))
   throw new Error('Command item totals are not persisted in Neon.');
@@ -365,9 +365,9 @@ if (!commandCheckoutSource.includes("fetch('/api/commands'") || !commandCheckout
   throw new Error('Gateway checkout must preserve command appointment relationship through the atomic command API.');
 if (!commandCheckoutSource.includes('O gateway criou a cobrança, mas a comanda não confirmou o status de pagamento pendente no Neon.'))
   throw new Error('Gateway checkout must verify the persisted payment_pending status.');
-if (!commandApiSourceForQA.includes('jsonb_to_recordset') || !commandApiSourceForQA.includes('INSERT INTO public.command_items') || !commandApiSourceForQA.includes("request.method==='DELETE'") || !commandApiSourceForQA.includes('removed_items'))
+if (!commandApiSourceForQA.includes('jsonb_to_recordset') || !commandApiSourceForQA.includes('INSERT INTO public.command_items') || !commandApiSourceForQA.includes("request.method==='DELETE'") || !commandApiSourceForQA.includes('removed_items') || !commandApiSourceForQA.includes("body.action||''"))
   throw new Error('Command save must persist items and delete commands atomically.');
-if (!appointmentApiSource.includes("request.method==='PATCH'") || !appointmentApiSource.includes('TIME_CONFLICT') || !agendaWorkflowSource.includes("fetch('/api/appointments',{method:'PATCH'"))
+if (!appointmentApiSource.includes("request.method==='PATCH'") || !appointmentApiSource.includes('TIME_CONFLICT') || !appointmentApiSource.includes('pg_advisory_xact_lock') || !agendaWorkflowSource.includes("fetch('/api/appointments',{method:'PATCH'"))
   throw new Error('Appointment updates and rescheduling must enforce conflicts on the server.');
 if (!agendaWorkflowSource.includes('A comanda não foi localizada após a sincronização confirmada com o Neon.'))
   throw new Error('Agenda start flow must synchronize Neon before opening the linked command.');
