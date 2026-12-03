@@ -41,6 +41,8 @@ const catalogRuntimeSource = await readFile('master/runtime-neon-catalog-managem
 const couponsRuntimeSource = await readFile('master/runtime-neon-coupons.js','utf8');
 const clientLoyaltyRuntimeSource = await readFile('master/runtime-client-loyalty.js','utf8');
 const clientLoyaltyApiSource = await readFile('functions/api/client/loyalty.js','utf8');
+const commissionsApiSource = await readFile('functions/api/commissions.js','utf8');
+const commissionsRuntimeSource = await readFile('master/runtime-neon-commissions.js','utf8');
 
 const commandApiSourceForQA = await readFile('functions/api/commands.js','utf8');
 const commandItemInsertStatements = commandApiSourceForQA.split('\n').filter(line=>line.includes('INSERT INTO public.command_items('));
@@ -547,3 +549,20 @@ if (!clientLoyaltyRuntimeSource.includes("fetch('/api/client/loyalty'") ||
 if (!buildSource.includes("'master/runtime-client-loyalty.js'"))
   throw new Error('Client loyalty runtime must be included in the Cloudflare build.');
 console.log('Client loyalty balance and atomic redemption QA: PASS');
+
+
+if (!commissionsApiSource.includes("ADMIN_EMAILS.has(clean(u.email).toLowerCase())") ||
+    !commissionsApiSource.includes("public.commissions") ||
+    !commissionsApiSource.includes("FOR UPDATE OF cm") ||
+    !commissionsApiSource.includes("paid_amount=cm.paid_amount+") ||
+    !commissionsApiSource.includes("type,direction,command_id,description,amount,paid_at,status,category,metadata,created_by") ||
+    !commissionsApiSource.includes("'commission','out'"))
+  throw new Error('Commission paydown must be restricted to the two administrators and atomically update commissions plus financial ledger.');
+if (!commissionsRuntimeSource.includes("fetch('/api/commissions'") ||
+    !commissionsRuntimeSource.includes("window.views.commissionsFinanceV14=function()") ||
+    !commissionsRuntimeSource.includes("data-eddu-commission-action=\"pay\"") ||
+    !commissionsRuntimeSource.includes("state.month"))
+  throw new Error('Commission module must read the Neon ledger, filter by month and persist partial payments.');
+if (!buildSource.includes("'master/runtime-neon-commissions.js'"))
+  throw new Error('Neon commissions runtime must be included in the Cloudflare build.');
+console.log('Commissions monthly ledger and partial payout QA: PASS');
