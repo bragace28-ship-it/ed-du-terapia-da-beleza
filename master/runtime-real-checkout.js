@@ -263,13 +263,13 @@ window.views.saleSimulation=function(){
   '<p class="sub">Compare os valores líquidos com as taxas disponíveis e homologadas no servidor.</p>'+
   '<h3>1. Simulação de Gateway</h3>'+
   '<label for="gAmount">Valor da venda (R$) *</label>'+
-  '<input id="gAmount" type="number" value="'+(defaultValue>0?defaultValue.toFixed(2):'')+'" min="0.01" step="0.01" inputmode="decimal" placeholder="Ex.: 250,00" required>'+
+  '<input id="gAmount" type="number" value="'+(defaultValue>0?defaultValue.toFixed(2):'')+'" min="0.01" step="0.01" inputmode="decimal" placeholder="Ex.: 250,00" oninput="v17SyncGatewayFields()" required>'+
   '<label for="gMethod">Método</label><select id="gMethod" onchange="v17SyncGatewayFields()">'+
    '<option value="pix">PIX</option><option value="debit_card">Cartão de débito</option><option value="card">Cartão de crédito</option></select>'+
   '<div id="gInstallmentRow"><label for="gInst">Parcelas</label><select id="gInst">'+
    [1,2,3,4,5,6].map(n=>'<option value="'+n+'">'+n+'x</option>').join('')+
   '</select></div>'+
-  '<button id="gCalculate" class="btn primary full" type="button" onclick="v17CalcGateway()">Calcular ranking líquido</button>'+
+  '<button id="gCalculate" class="btn primary full" type="button" disabled onclick="v17CalcGateway()">Calcular ranking líquido</button>'+
   '<div id="gRanking" aria-live="polite"></div>'+
   '<h3>2. Orçamento</h3>'+
   '<label>Cliente</label><input id="qClient" placeholder="Nome do cliente">'+
@@ -285,6 +285,7 @@ window.views.saleSimulation=function(){
   '<button class="btn full" type="button" onclick="v17ApplyQuoteMessage(\\'new\\')">Mensagem de cliente novo</button>'+
   '<button class="btn full" type="button" onclick="openSheet(\\'gatewaySettings\\')">Condições dos gateways</button>'+
   '<button class="btn full" type="button" onclick="openSheet(\\'more\\')">← Voltar</button></div>';
+ setTimeout(window.v17SyncGatewayFields,0);
 };
 window.views.gatewaySettings=function(){
  return '<div class="masterFinance"><h2>Condições dos gateways</h2>'+
