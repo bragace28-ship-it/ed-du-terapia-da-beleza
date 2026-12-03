@@ -127,7 +127,7 @@
       '<form id="eddu-neon-auth-form">'+
       '<div class="eddu-auth-field eddu-auth-hidden" id="eddu-neon-name-wrap"><label for="eddu-neon-name">Nome completo</label><input id="eddu-neon-name" autocomplete="name" maxlength="160"></div>'+
       '<div class="eddu-auth-field eddu-auth-hidden" id="eddu-neon-phone-wrap"><label for="eddu-neon-phone">WhatsApp</label><input id="eddu-neon-phone" autocomplete="tel" maxlength="40"></div>'+
-      '<div class="eddu-auth-field"><label for="eddu-neon-email">E-mail</label><input id="eddu-neon-email" type="email" autocomplete="username" required></div>'+
+      '<div class="eddu-auth-field" id="eddu-neon-email-wrap"><label for="eddu-neon-email">E-mail</label><input id="eddu-neon-email" type="email" autocomplete="username" required></div>'+
       '<div class="eddu-auth-field" id="eddu-neon-password-wrap"><label id="eddu-neon-password-label" for="eddu-neon-password">Senha</label><input id="eddu-neon-password" type="password" autocomplete="current-password" minlength="8" required></div>'+
       '<div class="eddu-auth-field eddu-auth-hidden" id="eddu-neon-confirm-wrap"><label for="eddu-neon-confirm">Confirmar nova senha</label><input id="eddu-neon-confirm" type="password" autocomplete="new-password" minlength="8"></div>'+
       '<div class="eddu-auth-field eddu-auth-hidden" id="eddu-neon-otp-wrap"><label for="eddu-neon-otp">Código enviado por e-mail</label><input id="eddu-neon-otp" inputmode="numeric" autocomplete="one-time-code" maxlength="10"></div>'+
