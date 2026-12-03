@@ -1,33 +1,11 @@
 import { neon } from '@neondatabase/serverless';
+import { getNeonAuthUser } from './_lib/neon-jwt.js';
 
-const DEFAULT_AUTH_URL = 'https://ep-sweet-meadow-b43jne0i.neonauth.c-6.us-east-2.aws.neon.tech/neondb/auth';
 const json = (body, status = 200) => Response.json(body, { status, headers: { 'Cache-Control':'no-store, private', 'Vary':'Cookie, Authorization', 'X-Content-Type-Options':'nosniff' } });
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const clean = value => String(value ?? '').trim();
 const money = value => Math.round(Number(value || 0) * 100) / 100;
 
-function bearer(request) {
-  const match = String(request.headers.get('Authorization') || '').match(/^Bearer\s+(.+)$/i);
-  return match?.[1] || null;
-}
-async function authenticate(request, env) {
-  const token = bearer(request);
-  if (!token) return null;
-  const response = await fetch(String(env.NEON_AUTH_URL || DEFAULT_AUTH_URL).replace(/\/+$/,'') + '/get-session', {
-    headers:{ Accept:'application/json', Authorization:'Bearer ' + token },
-    signal:AbortSignal.timeout(8000),
-    redirect:'error'
-  });
-  if (!response.ok) return null;
-  const payload = await response.json();
-  if (!payload?.user?.id || !payload?.session) return null;
-  if (payload.session.expiresAt && new Date(payload.session.expiresAt).getTime() <= Date.now()) return null;
-  return {
-    id:String(payload.user.id),
-    email:clean(payload.user.email).toLowerCase(),
-    emailVerified:payload.user.emailVerified === true
-  };
-}
 async function applicationUser(sql, auth) {
   const rows = await sql`SELECT id,auth_user_id,name,email,role,status,permissions
     FROM public.app_users
@@ -58,7 +36,7 @@ function validOrigin(request) {
 }
 async function context(request, env) {
   if (!env.NEON_DATABASE_URL) throw Object.assign(new Error('DATABASE_NOT_CONFIGURED'), { status:503 });
-  const auth = await authenticate(request, env);
+  const auth = await getNeonAuthUser(request, env);
   if (!auth) throw Object.assign(new Error('UNAUTHORIZED'), { status:401 });
   const sql = neon(env.NEON_DATABASE_URL);
   const user = await applicationUser(sql, auth);
