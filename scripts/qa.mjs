@@ -117,6 +117,12 @@ if (!authRuntimeSource.includes("fetch('/api/app-config'") || !authRuntimeSource
   throw new Error('Browser Neon Auth must load the active deployment URLs instead of hardcoding the QA branch.');
 if (!appConfigSource.includes('env?.NEON_AUTH_URL') || !appConfigSource.includes('env?.NEON_DATA_API_URL') || !appConfigSource.includes('ep-sweet-meadow-b43jne0i'))
   throw new Error('Public Neon app config must support environment overrides and default to production.');
+if (!payablesRuntimeSource.includes("viewsRef.performance=function()") ||
+    !payablesRuntimeSource.includes("viewsRef.reports=function()") ||
+    !payablesRuntimeSource.includes("window.data?.financialTransactions") ||
+    !payablesRuntimeSource.includes("updateCommercialOverlay") ||
+    !payablesRuntimeSource.includes("data-source','neon-financial-transactions"))
+  throw new Error('Commercial dashboard and reports must use Neon transactions, never the static sales demo.');
 if (!googleCalendarApiSource.includes("GOOGLE_TOKEN_ENCRYPTION_KEY") ||
     !googleCalendarApiSource.includes("AES-GCM") ||
     !googleCalendarApiSource.includes("https://www.googleapis.com/calendar/v3/calendars/primary/events") ||
