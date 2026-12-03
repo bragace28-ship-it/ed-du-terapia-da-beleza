@@ -43,6 +43,11 @@ const clientLoyaltyRuntimeSource = await readFile('master/runtime-client-loyalty
 const clientLoyaltyApiSource = await readFile('functions/api/client/loyalty.js','utf8');
 const commissionsApiSource = await readFile('functions/api/commissions.js','utf8');
 const commissionsRuntimeSource = await readFile('master/runtime-neon-commissions.js','utf8');
+const termsRuntimeSource = await readFile('master/runtime-neon-terms.js','utf8');
+const clientTermsApiSource = await readFile('functions/api/client/terms.js','utf8');
+const termsApiSource = await readFile('functions/api/terms.js','utf8');
+const anamnesisRuntimeSource = await readFile('master/runtime-neon-anamnesis.js','utf8');
+const anamnesisApiSource = await readFile('functions/api/anamneses.js','utf8');
 
 const commandApiSourceForQA = await readFile('functions/api/commands.js','utf8');
 const commandItemInsertStatements = commandApiSourceForQA.split('\n').filter(line=>line.includes('INSERT INTO public.command_items('));
@@ -566,3 +571,30 @@ if (!commissionsRuntimeSource.includes("fetch('/api/commissions'") ||
 if (!buildSource.includes("'master/runtime-neon-commissions.js'"))
   throw new Error('Neon commissions runtime must be included in the Cloudflare build.');
 console.log('Commissions monthly ledger and partial payout QA: PASS');
+
+
+if (!anamnesisApiSource.includes("ADMIN_EMAILS.has(clean(u.email).toLowerCase())") ||
+    !anamnesisApiSource.includes("private_formula") ||
+    !anamnesisApiSource.includes("private_notes") ||
+    !anamnesisApiSource.includes("client_id") ||
+    !anamnesisRuntimeSource.includes("fetch('/api/anamneses'") ||
+    !anamnesisRuntimeSource.includes("window.views.clientAnamnesis=function()") ||
+    !anamnesisRuntimeSource.includes("private_formula") ||
+    !anamnesisRuntimeSource.includes("ÁREA PRIVADA DO PROFISSIONAL"))
+  throw new Error('Anamnesis must persist to Neon and keep formula/private notes in the professional-only module.');
+if (!termsApiSource.includes("ADMIN_EMAILS.has(clean(u.email).toLowerCase())") ||
+    !termsApiSource.includes("INSERT INTO public.terms") ||
+    !termsApiSource.includes("INSERT INTO public.notifications") ||
+    !clientTermsApiSource.includes("auth.emailVerified") ||
+    !clientTermsApiSource.includes("status='Assinado'") ||
+    !clientTermsApiSource.includes("'accepted_by'") ||
+    !termsRuntimeSource.includes("fetch") ||
+    !termsRuntimeSource.includes("Li e aceito este termo") ||
+    !termsRuntimeSource.includes("Não representa assinatura ICP-Brasil"))
+  throw new Error('Terms must be issued by authorized admin, notified to the client and accepted only by that verified client account.');
+if (!termsRuntimeSource.includes("window.views.termsManager=function()") ||
+    !termsRuntimeSource.includes("window.views.termClient=function()") ||
+    !buildSource.includes("'master/runtime-neon-anamnesis.js'") ||
+    !buildSource.includes("'master/runtime-neon-terms.js'"))
+  throw new Error('Anamnesis and terms views must be included in the canonical Cloudflare build.');
+console.log('Anamnesis privacy, terms issuance and authenticated acceptance QA: PASS');
