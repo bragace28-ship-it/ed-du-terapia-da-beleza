@@ -621,8 +621,8 @@ if (!clientReferralsApiSource.includes("auth.emailVerified") ||
     !referralsApiSource.includes("status='Utilizado'") ||
     !referralsApiSource.includes("INSERT INTO public.loyalty_transactions"))
   throw new Error('Referral rewards must be awarded only for a validated gift card and confirmed paid command matching the referred client/service.');
-if (!referralsRuntimeSource.includes("fetch('/api/client/referrals'") ||
-    !referralsRuntimeSource.includes("fetch('/api/referrals'") ||
+if (!referralsRuntimeSource.includes("request('/api/client/referrals'") ||
+    !referralsRuntimeSource.includes("request('/api/referrals'") ||
     !referralsRuntimeSource.includes("window.views.referralsPro=function()") ||
     !referralsRuntimeSource.includes("window.views.clientReferral=function()") ||
     !referralsRuntimeSource.includes("window.confirm('Confirmar que o Gift Card foi utilizado"))
