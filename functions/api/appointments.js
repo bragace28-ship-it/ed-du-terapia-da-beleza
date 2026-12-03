@@ -11,6 +11,22 @@ async function authenticate(request,env){const token=bearer(request);if(!token)r
 async function applicationUser(sql,auth){const rows=await sql`SELECT id,auth_user_id,name,email,role,status,permissions FROM public.app_users WHERE auth_user_id=${auth.id} OR lower(email)=${auth.email} ORDER BY CASE WHEN auth_user_id=${auth.id} THEN 0 ELSE 1 END LIMIT 2`;if(rows.length!==1)return null;const u=rows[0];if(!['active','ativo'].includes(String(u.status||'').toLowerCase()))return null;if(u.auth_user_id&&String(u.auth_user_id)!==auth.id)return null;if(!u.auth_user_id){const linked=await sql`UPDATE public.app_users SET auth_user_id=${auth.id},updated_at=now() WHERE id=${u.id} AND auth_user_id IS NULL RETURNING id,auth_user_id,role,permissions,status`;if(linked.length!==1)return null;return linked[0];}return u;}
 function allowed(user){if(['admin','owner','super_admin','administrator'].includes(String(user.role||'').toLowerCase()))return true;const p=user.permissions;if(Array.isArray(p))return p.includes('*')||p.includes('agenda')||p.includes('agenda.create')||p.includes('agenda.update');return !!(p&&typeof p==='object'&&(p['*']===true||p.agenda===true||p['agenda.create']===true||p['agenda.update']===true));}
 const uuid=v=>/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(v||''));
+
+async function assertWithinSchedule(sql,start,end){
+ const rows=await sql`SELECT value FROM public.app_settings WHERE key='salon_schedule' LIMIT 1`;
+ const schedule=rows[0]?.value||null;
+ const fallback={mon:{open:true,start:'09:00',end:'18:00'},tue:{open:true,start:'09:00',end:'18:00'},wed:{open:true,start:'09:00',end:'18:00'},thu:{open:true,start:'09:00',end:'18:00'},fri:{open:true,start:'09:00',end:'18:00'},sat:{open:true,start:'09:00',end:'18:00'},sun:{open:false,start:'09:00',end:'18:00'}};
+ const days=schedule?.days||fallback;
+ const formatter=new Intl.DateTimeFormat('en-US',{timeZone:'America/Sao_Paulo',weekday:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+ const parts=date=>Object.fromEntries(formatter.formatToParts(date).filter(x=>x.type!=='literal').map(x=>[x.type,x.value]));
+ const a=parts(start),b=parts(end),map={Mon:'mon',Tue:'tue',Wed:'wed',Thu:'thu',Fri:'fri',Sat:'sat',Sun:'sun'};
+ const day=map[a.weekday],dayEnd=map[b.weekday];
+ const startTime=a.hour+':'+a.minute,endTime=b.hour+':'+b.minute,config=days[day];
+ if(!config||config.open!==true||day!==dayEnd||startTime<String(config.start||'09:00')||endTime>String(config.end||'18:00')){
+  throw Object.assign(new Error('FORA_DO_HORARIO_DE_FUNCIONAMENTO'),{status:409});
+ }
+}
+
 export async function onRequest({request,env}){
  if(!['POST','PATCH'].includes(request.method))return json({ok:false,error:'METHOD_NOT_ALLOWED'},405);
  if(!env.NEON_DATABASE_URL)return json({ok:false,error:'DATABASE_NOT_CONFIGURED'},503);
@@ -27,6 +43,7 @@ export async function onRequest({request,env}){
     if(!Array.isArray(body.services)||body.services.length<1||body.services.length>30)return json({ok:false,error:'SERVICES_REQUIRED'},400);
     const start=new Date(body.starts_at),end=new Date(body.ends_at);
     if(!Number.isFinite(start.getTime())||!Number.isFinite(end.getTime())||end<=start)return json({ok:false,error:'INVALID_PERIOD'},400);
+    await assertWithinSchedule(sql,start,end);
     const status=String(body.status||'confirmed');
     if(!['requested','confirmed','rescheduled','in_progress','completed','cancelled','no_show'].includes(status))return json({ok:false,error:'INVALID_STATUS'},400);
     const seen=new Set();
@@ -90,6 +107,7 @@ export async function onRequest({request,env}){
     if(!hasStart||!hasEnd)return json({ok:false,error:'INVALID_PERIOD'},400);
     const start=new Date(body.starts_at),end=new Date(body.ends_at);
     if(!Number.isFinite(start.getTime())||!Number.isFinite(end.getTime())||end<=start)return json({ok:false,error:'INVALID_PERIOD'},400);
+    await assertWithinSchedule(sql,start,end);
     const status=hasStatus?String(body.status):null;
     const changed=await sql`
      WITH lock_professional AS MATERIALIZED (
@@ -138,6 +156,7 @@ export async function onRequest({request,env}){
   if(!Array.isArray(services)||services.length<1||services.length>30)return json({ok:false,error:'SERVICES_REQUIRED'},400);
   if(!['requested','confirmed'].includes(String(body.status||'confirmed')))return json({ok:false,error:'INVALID_STATUS'},400);
   const start=new Date(body.starts_at),end=new Date(body.ends_at);if(!Number.isFinite(start.getTime())||!Number.isFinite(end.getTime())||end<=start)return json({ok:false,error:'INVALID_PERIOD'},400);
+  await assertWithinSchedule(sql,start,end);
   const cleaned=services.map(s=>{if(!uuid(s.service_id)||!Number.isFinite(Number(s.price))||Number(s.price)<0||!Number.isInteger(Number(s.duration_minutes))||Number(s.duration_minutes)<1)throw new Error('INVALID_SERVICE');return {service_id:s.service_id,price:Number(s.price),duration_minutes:Number(s.duration_minutes)};});
   const rows=await sql`
    WITH lock_professional AS MATERIALIZED (
