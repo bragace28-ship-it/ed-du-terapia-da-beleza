@@ -19,10 +19,11 @@ async function appUser(sql,auth){
  if(!u.auth_user_id){const linked=await sql`UPDATE public.app_users SET auth_user_id=${auth.id},updated_at=now() WHERE id=${u.id} AND auth_user_id IS NULL RETURNING id,role,permissions,status`;if(linked.length!==1)return null;return linked[0];}
  return u;
 }
-function permitted(user){
+function permitted(user,method){
  if(['admin','owner','super_admin','administrator'].includes(String(user.role||'').toLowerCase()))return true;
- const p=user.permissions;if(Array.isArray(p))return p.includes('*')||p.includes('commands')||p.includes('commands.create')||p.includes('commands.update');
- return !!(p&&typeof p==='object'&&(p['*']===true||p.commands===true||p['commands.create']===true||p['commands.update']===true));
+ const p=user.permissions,keys=method==='DELETE'?['commands.delete']:['commands','commands.create','commands.update'];
+ if(Array.isArray(p))return p.includes('*')||keys.some(k=>p.includes(k));
+ return !!(p&&typeof p==='object'&&(p['*']===true||keys.some(k=>p[k]===true)));
 }
 function validUuid(v){return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(v||''));}
 function validate(body){
@@ -35,8 +36,8 @@ function validate(body){
   if(!String(x.description||'').trim())throw new Error('Descrição do item obrigatória.');
   const quantity=Number(x.quantity),unit_price=Number(x.unit_price),total=Number(x.total);
   if(!Number.isFinite(quantity)||quantity<=0||!Number.isFinite(unit_price)||unit_price<0||!Number.isFinite(total)||total<0||Math.abs(total-quantity*unit_price)>0.01)throw new Error('Confira quantidades, preços e totais dos itens.');
-  if(x.service_id&&!validUuid(x.service_id))throw new Error('Serviço inválido.');
-  if(x.product_id&&!validUuid(x.product_id))throw new Error('Produto inválido.');
+  if(x.item_type==='service'&&(!validUuid(x.service_id)||x.product_id))throw new Error('Selecione um serviço cadastrado válido.');
+  if(x.item_type==='product'&&(!validUuid(x.product_id)||x.service_id))throw new Error('Selecione um produto cadastrado válido.');
   return {item_type:x.item_type,service_id:x.service_id||null,product_id:x.product_id||null,description:String(x.description).trim(),quantity,unit_price,total,professional_id:body.professional_id,unit_cost:Number(x.unit_cost||0),commission_percent:Number(x.commission_percent||0)};
  });
  const subtotal=items.reduce((n,x)=>n+x.total,0),discount=Math.min(subtotal,Math.max(0,Number(body.discount||0))),total=subtotal-discount;
@@ -51,7 +52,7 @@ export async function onRequest({request,env}){
  if(!auth)return json({ok:false,error:'UNAUTHORIZED'},401);
  try{
   const sql=neon(env.NEON_DATABASE_URL),user=await appUser(sql,auth);
-  if(!user)return json({ok:false,error:'APPLICATION_USER_NOT_ACTIVE'},403);if(!permitted(user))return json({ok:false,error:'FORBIDDEN'},403);
+  if(!user)return json({ok:false,error:'APPLICATION_USER_NOT_ACTIVE'},403);if(!permitted(user,request.method))return json({ok:false,error:'FORBIDDEN'},403);
   const body=await request.json();
   if(request.method==='DELETE'){
    if(!validUuid(body.id))return json({ok:false,error:'ID_REQUIRED'},400);
