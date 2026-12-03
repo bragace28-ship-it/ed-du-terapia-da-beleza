@@ -232,9 +232,9 @@ Nenhum item foi aprovado sem execução real.
 ## Preview Cloudflare Pages da branch QA
 
 - Projeto: `ed-du-terapia-da-beleza-master-v46-qa`.
-- URL do deployment associado ao commit deste relatório: https://bb669d1f.ed-du-terapia-da-beleza-master-v46-qa.pages.dev
-- Deployment ID: `bb669d1f-ae8b-468d-b3c4-8de8bdb28186`.
+- URL do preview mais recente da branch QA: https://9b8f88e0.ed-du-terapia-da-beleza-master-v46-qa.pages.dev
+- Deployment ID: `9b8f88e0-96da-41bc-82e4-2e2caea26ab3`.
 - Ambiente: `preview` (não produção).
-- Commit associado: `d4131436a61a5d5b7af7d42c85620f99177388fb`.
-- Estado verificado após criação do relatório: `idle`.
+- Commit associado: `a97bc9798edab2c0cf0a90441006cc40d0ab60f5`.
+- Estado verificado: `queued/active`; o preview ainda não foi considerado pronto para teste.
 - Sessão autenticada do ED & DU não estava disponível no contexto de navegador; nenhuma operação UI foi executada. A variável `NEON_DATABASE_URL` existe no preview como `secret_text`, mas o Cloudflare mascara seu valor na leitura.
