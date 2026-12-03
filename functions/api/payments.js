@@ -98,8 +98,8 @@ export async function onRequestGet({request,env}){
  const amount=money(u.searchParams.get('amount')),method=clean(u.searchParams.get('method')||'pix').toLowerCase(),installments=Number(u.searchParams.get('installments')||1);
  if(!(amount>0)||!['pix','debit_card','card'].includes(method))return json({ok:false,error:'amount/method inválido'},400);
  if(!Number.isInteger(installments)||installments<1||installments>6)return json({ok:false,error:'O crédito deve ser parcelado entre 1 e 6 vezes.'},400);
- const candidates=method==='debit_card'?[]:method==='pix'?['PagBank','Asaas']:installments>1?['PagBank','Asaas']:['PagBank','Asaas','Stripe'];
- const ranking=candidates.map(g=>({gateway:g,available:enabled(env,g),...estimate(amount,g,method,installments,env)})).filter(x=>x.available).sort((a,b)=>a.fee_known!==b.fee_known?(a.fee_known?-1:1):(a.net_amount??0)-(b.net_amount??0)).map((x,i)=>({...x,position:i+1}));
+ const candidates=method==='debit_card'?['PagBank']:method==='pix'?['PagBank','Asaas']:installments>1?['PagBank','Asaas']:['PagBank','Asaas','Stripe'];
+ const ranking=candidates.map(g=>({gateway:g,available:enabled(env,g),...estimate(amount,g,method,installments,env)})).filter(x=>x.available).sort((a,b)=>a.fee_known!==b.fee_known?(a.fee_known?-1:1):(b.net_amount??0)-(a.net_amount??0)).map((x,i)=>({...x,position:i+1}));
  return json({ok:true,method,installments,currency:'BRL',ranking,generated_at:new Date().toISOString()});
 }
 export async function onRequestPost({request,env}){
@@ -113,7 +113,7 @@ export async function onRequestPost({request,env}){
  const commandId=clean(body.commandId||body.command_id),idem=clean(request.headers.get('Idempotency-Key')||'EDDU-'+commandId+'-'+gatewayName+'-'+method+'-'+installments);
  if(!(amount>0)||!provider||!['pix','debit_card','card','wallet'].includes(method)||!commandId||idem.length>200)return json({ok:false,error:'Dados de cobrança inválidos'},400);
  if(!Number.isInteger(installments)||installments<1||installments>6)return json({ok:false,error:'O crédito deve ser parcelado entre 1 e 6 vezes.'},400);
- if(method==='debit_card')return json({ok:false,error:'Débito online não possui tarifa homologada nem rota de checkout validada.'},400);
+ if(method==='debit_card'&&provider!=='PagBank')return json({ok:false,error:'O débito online está disponível somente pelo PagBank neste fluxo.'},400);
  if(provider==='PicPay')return json({ok:false,error:'PicPay permanece desabilitado até a conclusão da tokenização e homologação do checkout.'},409);
  if(provider==='Stripe'&&method==='card'&&installments>1)return json({ok:false,error:'O parcelamento da Stripe ainda não foi homologado neste checkout.'},400);
  if(method==='wallet')return json({ok:false,error:'PicPay permanece desabilitado até a conclusão da tokenização e homologação do checkout.'},400);
