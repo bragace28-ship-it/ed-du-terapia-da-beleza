@@ -43,6 +43,8 @@ const apiFiles=[
   'functions/api/app-config.js',
   'functions/api/data/[entity].js',
   'functions/api/health.js',
+  'functions/api/appointments.js',
+  'functions/api/agenda-blocks.js',
   'functions/api/payments.js',
   'functions/api/commands.js',
   'functions/api/client/commands.js',
