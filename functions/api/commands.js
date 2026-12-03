@@ -84,14 +84,14 @@ export async function onRequest({request,env}){
    if(body.action==='close'){
     const changed=await sql`
      UPDATE public.commands c
-     SET status='awaiting_payment',closed_at=COALESCE(c.closed_at,now()),updated_at=now()
+     SET status=CASE WHEN c.total=0 THEN 'paid' ELSE 'awaiting_payment' END,
+         closed_at=COALESCE(c.closed_at,now()),updated_at=now()
      WHERE c.id=${body.id} AND c.status IN ('open','in_service')
-      AND c.total>0
       AND EXISTS (SELECT 1 FROM public.command_items i WHERE i.command_id=c.id)
       AND NOT EXISTS (SELECT 1 FROM public.payments p WHERE p.command_id=c.id AND lower(btrim(p.status)) NOT IN ('cancelled','canceled','failed','refunded','expired','rejected'))
      RETURNING c.*
     `;
-    if(changed.length!==1)return json({ok:false,error:'COMMAND_EMPTY_OR_HAS_ACTIVE_PAYMENT_OR_NOT_OPEN',message:'Para fechar, a comanda precisa estar aberta, ter itens e total maior que zero e não possuir cobrança ativa.'},409);
+    if(changed.length!==1)return json({ok:false,error:'COMMAND_EMPTY_OR_HAS_ACTIVE_PAYMENT_OR_NOT_OPEN',message:'Para fechar, a comanda precisa estar aberta, ter itens e não possuir cobrança ativa.'},409);
     return json({ok:true,command:changed[0]});
    }
    const changed=await sql`
