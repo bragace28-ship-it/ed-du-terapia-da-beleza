@@ -75,7 +75,7 @@ export async function onRequest({request,env}){
     )
     SELECT c.id,(SELECT count(*) FROM removed_items)::int AS deleted_items FROM removed_command c
    `;
-   if(removed.length!==1)return json({ok:false,error:'COMMAND_NOT_FOUND_NOT_OPEN_OR_HAS_PAYMENT'},409);
+   if(removed.length!==1)return json({ok:false,error:'COMMAND_NOT_FOUND_NOT_OPEN_OR_HAS_PAYMENT',message:'A comanda não está aberta ou já possui um pagamento associado; não foi excluída.'},409);
    return json({ok:true,id:removed[0].id,deletedItems:Number(removed[0].deleted_items||0)});
   }
   if(request.method==='PATCH'&&['close','cancel'].includes(String(body.action||''))){
@@ -90,7 +90,7 @@ export async function onRequest({request,env}){
       AND NOT EXISTS (SELECT 1 FROM public.payments p WHERE p.command_id=c.id AND lower(btrim(p.status)) NOT IN ('cancelled','canceled','failed','refunded','expired','rejected'))
      RETURNING c.*
     `;
-    if(changed.length!==1)return json({ok:false,error:'COMMAND_EMPTY_OR_HAS_ACTIVE_PAYMENT_OR_NOT_OPEN'},409);
+    if(changed.length!==1)return json({ok:false,error:'COMMAND_EMPTY_OR_HAS_ACTIVE_PAYMENT_OR_NOT_OPEN',message:'Para fechar, a comanda precisa estar aberta, ter itens e total maior que zero e não possuir cobrança ativa.'},409);
     return json({ok:true,command:changed[0]});
    }
    const changed=await sql`
@@ -104,7 +104,7 @@ export async function onRequest({request,env}){
       )
     RETURNING c.*
    `;
-   if(changed.length!==1)return json({ok:false,error:'COMMAND_HAS_ACTIVE_PAYMENT_OR_NOT_CANCELLABLE'},409);
+   if(changed.length!==1)return json({ok:false,error:'COMMAND_HAS_ACTIVE_PAYMENT_OR_NOT_CANCELLABLE',message:'A comanda não pode ser cancelada enquanto houver cobrança ativa ou quando já estiver encerrada.'},409);
    return json({ok:true,command:changed[0]});
   }
   const v=validate(body);
