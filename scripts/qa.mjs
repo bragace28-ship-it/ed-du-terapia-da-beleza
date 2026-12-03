@@ -35,6 +35,9 @@ const clientAppointmentApiSource = await readFile('functions/api/client/appointm
 const googleCalendarApiSource = await readFile('functions/api/google-calendar.js','utf8');
 const googleCalendarCallbackSource = await readFile('functions/api/google-calendar/callback.js','utf8');
 const e2eReleaseGateSource = await readFile('scripts/e2e-release-gate.mjs','utf8');
+const buildSource = await readFile('scripts/build.mjs','utf8');
+const clientRegistrationSource = await readFile('master/runtime-client-registration.js','utf8');
+const catalogRuntimeSource = await readFile('master/runtime-neon-catalog-management.js','utf8');
 
 const commandApiSourceForQA = await readFile('functions/api/commands.js','utf8');
 const commandItemInsertStatements = commandApiSourceForQA.split('\n').filter(line=>line.includes('INSERT INTO public.command_items('));
@@ -462,3 +465,39 @@ if (!commandCheckoutSource.includes("!['pix','debit_card','card'].includes(metho
     !commandCheckoutSource.includes("if(!['PagBank','Asaas','Stripe'].includes(gateway))"))
   throw new Error('Gateway checkout must reject disabled methods and providers; inert PDV actions are not permitted.');
 console.log('Agenda full edit, command payment lock and real checkout QA: PASS');
+
+
+if (!catalogRuntimeSource.includes("window.views.serviceCatalog=function()") ||
+    !catalogRuntimeSource.includes("window.views.professionals=function()") ||
+    !catalogRuntimeSource.includes("window.views.productsCatalog=function()") ||
+    !catalogRuntimeSource.includes("window.views.serviceCatalogForm") ||
+    !catalogRuntimeSource.includes("window.views.professionalForm") ||
+    !catalogRuntimeSource.includes("window.views.productForm"))
+  throw new Error('Services, professionals and products must have real catalog routes.');
+if (!catalogRuntimeSource.includes("api().get(entity,{limit:500})") ||
+    !catalogRuntimeSource.includes("api().insert(entity,payload)") ||
+    !catalogRuntimeSource.includes("api().update(entity,state.formId,payload)") ||
+    !catalogRuntimeSource.includes("active:next"))
+  throw new Error('Catalog create, edit, list and active/inactive actions must persist to Neon.');
+if (!catalogRuntimeSource.includes("openSheet('professionals')") ||
+    !catalogRuntimeSource.includes("openSheet('productsCatalog')") ||
+    !catalogRuntimeSource.includes("openSheet('serviceCatalog')") ||
+    !catalogRuntimeSource.includes("const originalMore=window.views.more"))
+  throw new Error('Master More module must expose catalog and team management destinations.');
+if (!catalogRuntimeSource.includes("price_base:base") ||
+    !catalogRuntimeSource.includes("price_long:long") ||
+    !catalogRuntimeSource.includes("duration_minutes:duration") ||
+    !catalogRuntimeSource.includes("commission_rate:commission") ||
+    !catalogRuntimeSource.includes("sale_price:sale") ||
+    !catalogRuntimeSource.includes("cost_price:cost") ||
+    !catalogRuntimeSource.includes("minimum_stock:minimum"))
+  throw new Error('Catalog forms must persist the approved service, professional and product fields.');
+if (!clientRegistrationSource.includes("window.saveNewClient = async function") ||
+    !clientRegistrationSource.includes("api().insert('clients', payload)") ||
+    !clientRegistrationSource.includes("api().update('clients', id") ||
+    !clientRegistrationSource.includes("active:false"))
+  throw new Error('Client registration, edit and inactivation must persist to Neon.');
+if (!buildSource.includes("'master/runtime-neon-catalog-management.js'") ||
+    !buildSource.includes("'master/runtime-neon-reconciliation.js'"))
+  throw new Error('Catalog and reconciliation runtimes must be included in the canonical Cloudflare build.');
+console.log('Client, professional, service and product catalog Neon CRUD QA: PASS');
