@@ -1,24 +1,10 @@
 import { neon } from '@neondatabase/serverless';
+import { getNeonAuthUser } from './_lib/neon-jwt.js';
 const json=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store, private','Vary':'Cookie, Authorization'}});
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const clean=v=>String(v??'').trim();
 const digits=v=>clean(v).replace(/\D/g,'');
 const money=v=>Math.round(Number(v||0)*100)/100;
-const DEFAULT_AUTH_URL='https://ep-sweet-meadow-b43jne0i.neonauth.c-6.us-east-2.aws.neon.tech/neondb/auth';
-async function validateSession(request,env){
- const cookie=request.headers.get('Cookie')||'',authorization=request.headers.get('Authorization')||'';
- if(!cookie&&!/^Bearer\s+\S+/i.test(authorization))return null;
- const headers=new Headers({Accept:'application/json'});if(cookie)headers.set('Cookie',cookie);if(authorization)headers.set('Authorization',authorization);
- try {
-  const r=await fetch(String(env.NEON_AUTH_URL||DEFAULT_AUTH_URL).replace(/\/+$/,'')+'/get-session',{headers,signal:AbortSignal.timeout(8000),redirect:'error'});
-  if(!r.ok)return null;const p=await r.json();if(!p?.user?.id||!p?.session)return null;
-  if(p.session.expiresAt&&new Date(p.session.expiresAt).getTime()<=Date.now())return null;
-  return {id:String(p.user.id),email:String(p.user.email||'').trim().toLowerCase()};
- } catch(error) {
-  console.error('EDDU_PAYMENT_AUTH_VALIDATION_FAILED',String(error?.message||error));
-  return null;
- }
-}
 async function applicationUser(sql,auth){
  const rows=await sql`SELECT id,auth_user_id,name,email,role,status,permissions FROM public.app_users WHERE auth_user_id=${auth.id} OR lower(email)=${auth.email} ORDER BY CASE WHEN auth_user_id=${auth.id} THEN 0 ELSE 1 END LIMIT 2`;
  if(rows.length!==1)return null;let u=rows[0];
@@ -35,9 +21,9 @@ function canCharge(u){
    Only explicitly verified installment points are used; missing points remain unknown.
    No fixed fee was recorded in that approved table. */
 const VERIFIED_GATEWAY_RATES={
- PagBank:{pix:0.99,credit:{1:2.99,12:8.49,24:14.49}},
- Asaas:{pix:0.89,credit:{1:2.99,12:6.29,24:9.89}},
- Stripe:{credit:{1:2.99,12:6.99}},
+ PagBank:{credit:{1:2.99}},
+ Asaas:{credit:{1:2.99}},
+ Stripe:{credit:{1:2.99}},
  PicPay:{}
 };
 function enabled(env,g){
@@ -49,7 +35,8 @@ function enabled(env,g){
 function estimate(amount,gateway,method,installments,env){
  const prefix={PagBank:'PAGBANK',Asaas:'ASAAS',Stripe:'STRIPE'}[gateway];
  if(!prefix)return {fee_known:false,fee_percent:null,fee_amount:null,net_amount:null,fee_source:'not_verified'};
- const kind=method==='pix'?'PIX':method==='debit_card'?'DEBIT':installments===1?'CREDIT':'CREDIT_INSTALLMENT';
+ if(method==='pix')return {fee_known:true,fee_percent:0,fee_amount:0,net_amount:money(amount),fixed_fee_amount:0,fee_source:'salon_no_fee_policy'};
+ const kind=method==='debit_card'?'DEBIT':installments===1?'CREDIT':'CREDIT_INSTALLMENT';
  const configured=env[prefix+'_FEE_'+kind+'_PERCENT'];
  const fixedConfigured=env[prefix+'_FEE_'+kind+'_FIXED'];
  const table=VERIFIED_GATEWAY_RATES[gateway]||{};
@@ -64,7 +51,7 @@ async function createPagBank({env,origin,commandId,amount,method,installments,cu
   const token=env.PAGBANK_TOKEN,base=String(env.PAGBANK_API_BASE||'https://api.pagseguro.com').replace(/\/$/,'');
   if(!token||!base)throw new Error('PagBank não configurado no servidor.');
   const notificationUrl=origin+'/api/webhooks/pagbank';
-  const payload={reference_id:reference,expiration_date:new Date(Date.now()+60*60*1000).toISOString(),customer_modifiable:true,items:[{reference_id:commandId||reference,name:'ED & DU | Terapia da Beleza',quantity:1,unit_amount:Math.round(amount*100)}],payment_methods:[{type:method==='pix'?'PIX':method==='debit_card'?'DEBIT_CARD':'CREDIT_CARD'}],payment_methods_configs:method==='card'?[{type:'CREDIT_CARD',config_options:[{option:'INSTALLMENTS_LIMIT',value:String(Math.max(1,Math.min(12,installments||1)))}]}]:[],soft_descriptor:'EDDU BELEZA',redirect_url:origin+'/?payment=return&command='+encodeURIComponent(commandId),return_url:origin+'/?payment=return&command='+encodeURIComponent(commandId),notification_urls:[notificationUrl],payment_notification_urls:[notificationUrl]};
+  const payload={reference_id:reference,expiration_date:new Date(Date.now()+60*60*1000).toISOString(),customer_modifiable:true,items:[{reference_id:commandId||reference,name:'ED & DU | Terapia da Beleza',quantity:1,unit_amount:Math.round(amount*100)}],payment_methods:[{type:method==='pix'?'PIX':method==='debit_card'?'DEBIT_CARD':'CREDIT_CARD'}],payment_methods_configs:method==='card'?[{type:'CREDIT_CARD',config_options:[{option:'INSTALLMENTS_LIMIT',value:String(Math.max(1,Math.min(6,installments||1)))}]}]:[],soft_descriptor:'EDDU BELEZA',redirect_url:origin+'/?payment=return&command='+encodeURIComponent(commandId),return_url:origin+'/?payment=return&command='+encodeURIComponent(commandId),notification_urls:[notificationUrl],payment_notification_urls:[notificationUrl]};
   const r=await fetch(base+'/checkouts',{method:'POST',headers:{Authorization:'Bearer '+token,Accept:'application/json','Content-Type':'application/json','x-idempotency-key':reference},body:JSON.stringify(payload)});
   const data=await r.json().catch(()=>({}));if(!r.ok)throw new Error(data?.message||'PagBank recusou o Checkout.');
   const url=data?.links?.find(x=>x.rel==='PAY')?.href||'';if(!url)throw new Error('PagBank não retornou o link de pagamento.');
@@ -95,7 +82,7 @@ async function createPicPay({env,commandId,amount,method,installments,customer,r
   const merchantChargeId=reference;
   const phone=digits(customer.phone);const doc=digits(customer.document);if(!customer.name||!customer.email||!doc||phone.length<10)throw new Error('PicPay exige nome, e-mail, CPF/CNPJ e telefone do cliente.');
   const tx={paymentType:method==='pix'?'PIX':method==='wallet'?'WALLET':'CREDIT',amount:Math.round(amount*100)};
-  if(method==='card'){const t=clean(customer.temporary_card_token);if(!t)throw new Error('Para cartão PicPay, o token temporário do cartão é obrigatório.');tx.credit={temporaryCardToken:t,installmentNumber:Math.max(1,Math.min(12,installments||1)),installmentType:'MERCHANT'};}
+  if(method==='card'){const t=clean(customer.temporary_card_token);if(!t)throw new Error('Para cartão PicPay, o token temporário do cartão é obrigatório.');tx.credit={temporaryCardToken:t,installmentNumber:Math.max(1,Math.min(6,installments||1)),installmentType:'MERCHANT'};}
   if(method==='pix')tx.pix={expiration:900};
   const endpoint=method==='card'?'/v1/charge/authorization':method==='wallet'?'/v1/charge/wallet':'/v1/charge/pix';
   const payload={paymentSource:'GATEWAY',merchantChargeId,customer:{name:customer.name,email:customer.email,documentType:doc.length===14?'CNPJ':'CPF',document:doc,phone:{countryCode:'55',areaCode:phone.slice(-11,-9),number:phone.slice(-9),type:'MOBILE'}},transactions:[tx]};
@@ -106,27 +93,29 @@ async function createPicPay({env,commandId,amount,method,installments,customer,r
 export async function onRequestGet({request,env}){
  const u=new URL(request.url);if(u.searchParams.get('mode')!=='rank')return json({ok:false,error:'mode=rank required'},400);
  if(!env.NEON_DATABASE_URL)return json({ok:false,error:'NEON_DATABASE_URL não configurada'},503);
- const auth=await validateSession(request,env);if(!auth)return json({ok:false,error:'UNAUTHORIZED'},401);
+ const auth=await getNeonAuthUser(request,env);if(!auth)return json({ok:false,error:'UNAUTHORIZED'},401);
  const sql=neon(env.NEON_DATABASE_URL),user=await applicationUser(sql,auth);if(!user||!canCharge(user))return json({ok:false,error:'FORBIDDEN'},403);
- const amount=money(u.searchParams.get('amount')),method=clean(u.searchParams.get('method')||'pix').toLowerCase(),installments=Math.max(1,Math.min(12,Number(u.searchParams.get('installments'))||1));
+ const amount=money(u.searchParams.get('amount')),method=clean(u.searchParams.get('method')||'pix').toLowerCase(),installments=Number(u.searchParams.get('installments')||1);
  if(!(amount>0)||!['pix','debit_card','card'].includes(method))return json({ok:false,error:'amount/method inválido'},400);
+ if(!Number.isInteger(installments)||installments<1||installments>6)return json({ok:false,error:'O crédito deve ser parcelado entre 1 e 6 vezes.'},400);
  const candidates=method==='debit_card'?[]:method==='pix'?['PagBank','Asaas']:installments>1?['PagBank','Asaas']:['PagBank','Asaas','Stripe'];
  const ranking=candidates.map(g=>({gateway:g,available:enabled(env,g),...estimate(amount,g,method,installments,env)})).filter(x=>x.available).sort((a,b)=>a.fee_known!==b.fee_known?(a.fee_known?-1:1):(a.net_amount??0)-(b.net_amount??0)).map((x,i)=>({...x,position:i+1}));
  return json({ok:true,method,installments,currency:'BRL',ranking,generated_at:new Date().toISOString()});
 }
 export async function onRequestPost({request,env}){
  if(!env.NEON_DATABASE_URL)return json({ok:false,error:'NEON_DATABASE_URL não configurada'},503);
- const auth=await validateSession(request,env);if(!auth)return json({ok:false,error:'UNAUTHORIZED'},401);
+ const auth=await getNeonAuthUser(request,env);if(!auth)return json({ok:false,error:'UNAUTHORIZED'},401);
  let body;try{body=await request.json()}catch{return json({ok:false,error:'INVALID_JSON'},400)}
  if(!body||typeof body!=='object'||Array.isArray(body))return json({ok:false,error:'INVALID_BODY'},400);
  const sql=neon(env.NEON_DATABASE_URL),user=await applicationUser(sql,auth);if(!user||!canCharge(user))return json({ok:false,error:'FORBIDDEN'},403);
  const amount=money(body.amount),gatewayName=clean(body.gateway).toLowerCase(),provider=({pagbank:'PagBank',asaas:'Asaas',stripe:'Stripe',picpay:'PicPay'})[gatewayName];
- const method=clean(body.method||'pix').toLowerCase(),installments=Math.max(1,Math.min(12,Number(body.installments)||1));
+ const method=clean(body.method||'pix').toLowerCase(),installments=Number(body.installments??1);
  const commandId=clean(body.commandId||body.command_id),idem=clean(request.headers.get('Idempotency-Key')||'EDDU-'+commandId+'-'+gatewayName+'-'+method+'-'+installments);
  if(!(amount>0)||!provider||!['pix','debit_card','card','wallet'].includes(method)||!commandId||idem.length>200)return json({ok:false,error:'Dados de cobrança inválidos'},400);
+ if(!Number.isInteger(installments)||installments<1||installments>6)return json({ok:false,error:'O crédito deve ser parcelado entre 1 e 6 vezes.'},400);
  if(method==='debit_card')return json({ok:false,error:'Débito online não possui tarifa homologada nem rota de checkout validada.'},400);
  if(provider==='PicPay')return json({ok:false,error:'PicPay permanece desabilitado até a conclusão da tokenização e homologação do checkout.'},409);
- if(method==='card'&&![1,12].includes(installments))return json({ok:false,error:'O Smart Gateway só libera parcelamentos com taxa homologada: 1x ou 12x.'},400);
+ if(provider==='Stripe'&&method==='card'&&installments>1)return json({ok:false,error:'O parcelamento da Stripe ainda não foi homologado neste checkout.'},400);
  if(method==='wallet')return json({ok:false,error:'PicPay permanece desabilitado até a conclusão da tokenização e homologação do checkout.'},400);
  if(method==='pix'&&!['PagBank','Asaas'].includes(provider))return json({ok:false,error:'Gateway sem PIX habilitado.'},400);
  const [existing]=await sql`SELECT * FROM public.payments WHERE idempotency_key=${idem} LIMIT 1`;
