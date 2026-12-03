@@ -38,8 +38,8 @@ const e2eReleaseGateSource = await readFile('scripts/e2e-release-gate.mjs','utf8
 
 const commandApiSourceForQA = await readFile('functions/api/commands.js','utf8');
 const commandItemInsertStatements = commandApiSourceForQA.split('\n').filter(line=>line.includes('INSERT INTO public.command_items('));
-if (commandItemInsertStatements.length!==2 || commandItemInsertStatements.some(line=>line.includes(',total,')))
-  throw new Error('Command item writes must omit the database-generated total column for both create and update.');
+if (commandItemInsertStatements.length!==2 || commandItemInsertStatements.some(line=>!line.includes(',total,')) || (commandApiSourceForQA.match(/x\.total,x\.professional_id/g)||[]).length!==2)
+  throw new Error('Command item writes must persist total for both create and update.');
 const safeModalSource = await readFile('master/runtime-safe-modal.js','utf8');
 const navigationHardeningSource = await readFile('master/runtime-navigation-hardening.js','utf8');
 
@@ -224,6 +224,8 @@ if (!paymentApiSource.includes("gatewayConfigAllows(config,method)") ||
     !paymentApiSource.includes("gatewayConfigAllows(gatewayConfig,method)") ||
     !paymentApiSource.includes("neon_gateway_config"))
   throw new Error('Checkout ranking and payment creation must enforce persisted gateway rules and rates.');
+if (!dataApiSource.includes("command_items: ['command_id','item_type','service_id','product_id','description','quantity','unit_price','total','professional_id','unit_cost','commission_percent']"))
+  throw new Error('Command item total must be included in the Neon data API.');
 if (!dataApiSource.includes("payment_gateway_configs: ['gateway','active','pix_enabled','debit_enabled','credit_card_enabled','fee_config']"))
   throw new Error('Generic Neon API must support persisted gateway settings.');
 if (!payablesApiSource.includes("const FINANCE_ADMIN_EMAILS = new Set") ||
@@ -363,8 +365,10 @@ if (!commandCheckoutSource.includes("fetch('/api/commands'") || !commandCheckout
   throw new Error('Gateway checkout must preserve command appointment relationship through the atomic command API.');
 if (!commandCheckoutSource.includes('O gateway criou a cobrança, mas a comanda não confirmou o status de pagamento pendente no Neon.'))
   throw new Error('Gateway checkout must verify the persisted payment_pending status.');
-if (!commandApiSourceForQA.includes('jsonb_to_recordset') || !commandApiSourceForQA.includes('INSERT INTO public.command_items'))
-  throw new Error('Command save must persist command and items in one transaction.');
+if (!commandApiSourceForQA.includes('jsonb_to_recordset') || !commandApiSourceForQA.includes('INSERT INTO public.command_items') || !commandApiSourceForQA.includes("request.method==='DELETE'") || !commandApiSourceForQA.includes('removed_items'))
+  throw new Error('Command save must persist items and delete commands atomically.');
+if (!appointmentApiSource.includes("request.method==='PATCH'") || !appointmentApiSource.includes('TIME_CONFLICT') || !agendaWorkflowSource.includes("fetch('/api/appointments',{method:'PATCH'"))
+  throw new Error('Appointment updates and rescheduling must enforce conflicts on the server.');
 if (!agendaWorkflowSource.includes('A comanda não foi localizada após a sincronização confirmada com o Neon.'))
   throw new Error('Agenda start flow must synchronize Neon before opening the linked command.');
 if (!agendaSyncSource.includes('.eddu-agenda-service-dropdown[hidden]') || !agendaSyncSource.includes('.eddu-agenda-service-option') || !agendaSyncSource.includes('grid-template-columns:minmax(0,1fr)'))
