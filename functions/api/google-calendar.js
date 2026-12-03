@@ -64,6 +64,7 @@ async function beginOAuth(request,env,ctx){
  const url=new URL('https://accounts.google.com/o/oauth2/v2/auth');
  url.searchParams.set('client_id',cfg.clientId);url.searchParams.set('redirect_uri',cfg.redirectUri);url.searchParams.set('response_type','code');
  url.searchParams.set('scope','https://www.googleapis.com/auth/calendar.events');url.searchParams.set('access_type','offline');url.searchParams.set('prompt','consent');url.searchParams.set('include_granted_scopes','true');url.searchParams.set('state',state);
+ if(String(request.headers.get('Accept')||'').includes('application/json'))return Response.json({ok:true,url:url.toString()},{status:200,headers:{'Set-Cookie':stateCookie(state),'Cache-Control':'no-store'}});
  return new Response(null,{status:302,headers:{Location:url.toString(),'Set-Cookie':stateCookie(state),'Cache-Control':'no-store'}});
 }
 async function callback(request,env,ctx){
@@ -97,8 +98,17 @@ async function accessToken(sql,user,env){
  return tokens.access_token;
 }
 export async function handleGoogleCalendarCallback(request,env){
- try{const ctx=await adminContext(request,env);return await callback(request,env,ctx);}
- catch(error){const message=String(error?.message||error);console.error('EDDU_GOOGLE_OAUTH_CALLBACK_ERROR',message);return htmlResponse('Não foi possível concluir a conexão: '+message,false);}
+ try{
+  if(!env.NEON_DATABASE_URL)return htmlResponse('Banco Neon não configurado.',false);
+  const url=new URL(request.url),state=url.searchParams.get('state'),saved=cookie(request,'eddu_google_oauth_state');
+  if(!state||!saved||state!==saved)return htmlResponse('Estado OAuth inválido ou expirado. Inicie a conexão novamente.',false);
+  const verified=await verifyState(state,env.GOOGLE_OAUTH_STATE_SECRET);
+  if(!verified||!ADMIN_EMAILS.has(verified.email))return htmlResponse('A autorização não pertence a um administrador autorizado.',false);
+  const sql=neon(env.NEON_DATABASE_URL);
+  const rows=await sql`SELECT id,auth_user_id,email,role,status FROM public.app_users WHERE auth_user_id=${verified.sub} AND lower(email)=${verified.email} LIMIT 2`;
+  if(rows.length!==1||String(rows[0].role).toLowerCase()!=='admin'||!['active','ativo'].includes(String(rows[0].status).toLowerCase()))return htmlResponse('A conta administrativa não está mais ativa.',false);
+  return await callback(request,env,{sql,user:{id:verified.sub,email:verified.email}});
+ }catch(error){const message=String(error?.message||error);console.error('EDDU_GOOGLE_OAUTH_CALLBACK_ERROR',message);return htmlResponse('Não foi possível concluir a conexão: '+message,false);}
 }
 export async function onRequest({request,env}){
  const url=new URL(request.url),method=request.method.toUpperCase();
