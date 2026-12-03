@@ -373,9 +373,24 @@ console.log('Agenda and Command atomic save, checkout handoff and responsive QA:
 
 if (!appointmentApiSource.includes("b.professional_id=${body.professional_id} OR b.professional_id IS NULL") ||
     !agendaSyncSource.includes('function blockOverlaps(block, professionalId, startDate, endDate)') ||
-    !agendaSyncSource.includes('block.starts_at || block.startsAt') ||
+    !agendaSyncSource.includes('block?.starts_at || block?.startsAt') ||
     !agendaSyncSource.includes("rows('blocks').some(block => blockOverlaps(block, professionalId, startDate, endDate))"))
   throw new Error('Agenda must block time intervals for both a specific professional and global Neon blocks.'); 
 console.log('Agenda global and professional-specific time-block regression QA: PASS');
+
+if (!appointmentApiSource.includes("if(!['POST','PATCH'].includes(request.method))") ||
+    !appointmentApiSource.includes('pg_advisory_xact_lock') ||
+    (appointmentApiSource.match(/professional_id IS NULL/g)||[]).length < 2)
+  throw new Error('Agenda create, reschedule and status actions must use the authenticated, serialized server API with global block checks.');
+if (!commandApiSourceForQA.includes("request.method==='DELETE'") ||
+    !commandApiSourceForQA.includes("body.action||''") ||
+    !commandApiSourceForQA.includes("status='awaiting_payment'") ||
+    !commandApiSourceForQA.includes("status='cancelled'"))
+  throw new Error('Command close, cancel and delete actions must be enforced by atomic server operations.');
+if (!commandRuntimeSource.includes("commandRequest('PATCH',{id,action:'close'})") ||
+    !commandRuntimeSource.includes("commandRequest('PATCH',{id,action:'cancel'})") ||
+    !commandRuntimeSource.includes("commandRequest('DELETE',{id})"))
+  throw new Error('Command action buttons must call the authenticated lifecycle API instead of independent row writes.');
+console.log('Agenda PATCH lifecycle and atomic Command action QA: PASS');
 
 
