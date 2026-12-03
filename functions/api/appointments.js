@@ -28,7 +28,7 @@ export async function onRequest({request,env}){
     const start=new Date(body.starts_at),end=new Date(body.ends_at);
     if(!Number.isFinite(start.getTime())||!Number.isFinite(end.getTime())||end<=start)return json({ok:false,error:'INVALID_PERIOD'},400);
     const status=String(body.status||'confirmed');
-    if(!['requested','confirmed','rescheduled','in_progress','completed','cancelled','no_show'].includes(status))return json({ok:false,error:'INVALID_STATUS'},400);
+    if(!['requested','confirmed','rescheduled'].includes(status))return json({ok:false,error:'INVALID_STATUS'},400);
     const seen=new Set();
     const cleaned=body.services.map(item=>{
      if(!uuid(item.service_id)||!Number.isFinite(Number(item.price))||Number(item.price)<0||!Number.isInteger(Number(item.duration_minutes))||Number(item.duration_minutes)<1)throw new Error('INVALID_SERVICE');
