@@ -8,7 +8,8 @@ const json=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control
 const jwksCache=new Map();
 function bearer(request){const m=String(request.headers.get('Authorization')||'').match(/^Bearer\s+(.+)$/i);return m?.[1]||null;}
 function authJwks(base){const url=String(base||DEFAULT_AUTH_URL).replace(/\/+$/,'');if(!jwksCache.has(url))jwksCache.set(url,createRemoteJWKSet(new URL(url+'/.well-known/jwks.json')));return {resolver:jwksCache.get(url),issuer:new URL(url).origin};}
-async function authenticate(request,env){
+async function authenticate(request,env,sql){
+ const qa=await qaAdminForRequest(request,env,sql);if(qa)return qa;
  const token=bearer(request);if(!token)return null;
  try{const {resolver,issuer}=authJwks(authUrlForRequest(request,env));const {payload}=await jwtVerify(token,resolver,{issuer});if(!payload?.sub)return null;return {id:String(payload.sub),email:String(payload.email||'').trim().toLowerCase()};}catch(e){console.warn('EDDU_COMMAND_AUTH_REJECTED',String(e?.code||e?.message||'JWT_INVALID'));return null;}
 }
