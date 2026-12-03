@@ -153,7 +153,7 @@ if (!agendaWorkflowSource.includes("button.closest('.option,.card,article")) thr
 if (!agendaWorkflowSource.includes('window.__EDDU_SELECTED_DAY')) throw new Error('Agenda lifecycle does not track the selected calendar day.');
 console.log('Persistent command authentication and per-appointment lifecycle regression QA: PASS');
 const clientAgendaSource = agendaSyncSource.slice(agendaSyncSource.indexOf('function clientAppointmentsView'),agendaSyncSource.indexOf("window.addEventListener('eddu-neon-data-loaded'"));
-for (const token of ['apt-service-checkbox','aptServicesSummary','for (const selected of selectedServices)','appointment_services','price_base','service_names'])
+for (const token of ['aptServiceSelect','edduAddAppointmentService','data-eddu-apt-service-remove','aptServicesSummary','for (const selected of selectedServices)','appointment_services','price_base','service_names'])
   if (!agendaSyncSource.includes(token)) throw new Error('Professional multi-service booking or pricing is missing: '+token);
 if (/money\(|unit_price|price_base|R\$/i.test(clientAgendaSource))
   throw new Error('Professional service prices leaked into the client appointment view.');
@@ -176,7 +176,11 @@ if (!commandApiSourceForQA.includes('jsonb_to_recordset') || !commandApiSourceFo
   throw new Error('Command save must persist command and items in one transaction.');
 if (!agendaWorkflowSource.includes('A comanda não foi localizada após a sincronização confirmada com o Neon.'))
   throw new Error('Agenda start flow must synchronize Neon before opening the linked command.');
-if (!agendaSyncSource.includes('#shade #aptServicesList>label:has(.apt-service-checkbox)') || !agendaSyncSource.includes('grid-template-columns:44px minmax(0,1fr)'))
-  throw new Error('Agenda mobile service rows must render checkbox and description in separate responsive columns.');
+if (!agendaSyncSource.includes('aptServiceSelect') || !agendaSyncSource.includes('edduAddAppointmentService') || !agendaSyncSource.includes('data-eddu-apt-service-remove'))
+  throw new Error('Agenda must use a service dropdown with multi-item add/remove controls.');
+if (!commandRuntimeSource.includes('eddu-command-card') || !commandRuntimeSource.includes('eddu-command-buttons') || !commandRuntimeSource.includes('Fechar comanda') || !commandRuntimeSource.includes("action==='close'"))
+  throw new Error('Command workspace must show stacked action buttons and an explicit close-to-payment transition.');
+if (!authRuntimeSource.includes('QA_VISUAL_ONLY') || !authRuntimeSource.includes("host.endsWith('.pages.dev')") || !authRuntimeSource.includes("host!=='ed-du-terapia-da-beleza.pages.dev'") || !authRuntimeSource.includes("dispatch('eddu-neon-qa-visual-only',{authenticated:false,readOnly:true})"))
+  throw new Error('QA visual access must be restricted to non-production Pages previews and remain read-only.');
 console.log('Agenda and Command atomic save, checkout handoff and responsive QA: PASS');
 
