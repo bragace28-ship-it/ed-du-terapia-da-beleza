@@ -234,7 +234,7 @@
     const date = $('aptDate')?.value, start = $('aptStart')?.value, end = $('aptEnd')?.value;
     const clientId = $('aptClientId')?.value || null;
     const professionalId = $('aptProfessionalId')?.value || null;
-    const selectedServices = Array.from(document.querySelectorAll('.apt-service-checkbox:checked')).map(input => rows('services').find(x => x.id === input.value)).filter(Boolean);
+    const selectedServices = Array.from(document.querySelectorAll('.apt-service-checkbox:checked')).map(input => { const item=rows('services').find(x => x.id === input.value); if(!item)return null; return {...item,appointment_price:Number(input.dataset.price ?? item.price_base ?? item.price ?? 0),appointment_duration:Number(input.dataset.duration ?? item.duration_minutes ?? 60)}; }).filter(Boolean);
     const client = clientId ? rows('clients').find(x => x.id === clientId) : null;
     const professional = professionalId ? rows('professionals').find(x => x.id === professionalId) : null;
     const service = selectedServices[0] || null;
@@ -242,6 +242,7 @@
     const professionalName = professional?.name || '';
     const serviceName = selectedServices.map(x => x.name).join(' + ');
     if (!date || !start || !end || !clientId || !professionalId || !clientName || !professionalName || !selectedServices.length) return toast('Selecione cliente, profissional e pelo menos um serviço, além de data e horários.');
+    if (selectedServices.some(item => !Number.isFinite(item.appointment_price) || item.appointment_price < 0 || !Number.isInteger(item.appointment_duration) || item.appointment_duration < 1)) return toast('Confira os preços e as durações dos serviços selecionados.');
     // Client email is optional for an in-salon booking. When present, the client portal can match it to the signed-in account; it must never block the salon from saving an appointment.
     if (end <= start) return toast('O término deve ser posterior ao início.');
     try { await requireSession(); } catch (sessionError) { return toast(String(sessionError?.message || sessionError)); }
@@ -268,7 +269,7 @@
       const response = await fetch('/api/appointments', {
         method:'POST', credentials:'same-origin', cache:'no-store',
         headers:{'Content-Type':'application/json','Accept':'application/json','Authorization':'Bearer '+authToken},
-        body:JSON.stringify({...payload, services:selectedServices.map(selected=>({service_id:selected.id,price:Number(selected.price_base ?? selected.price ?? 0),duration_minutes:Number(selected.duration_minutes||60)}))})
+        body:JSON.stringify({...payload, services:selectedServices.map(selected=>({service_id:selected.id,price:Number(selected.appointment_price),duration_minutes:Number(selected.appointment_duration)}))})
       });
       const result = await response.json().catch(()=>({}));
       if (!response.ok || result.ok===false) throw new Error(result.message||result.error||('Falha na API ('+response.status+').'));
@@ -365,12 +366,18 @@
     const polish=document.createElement('style');polish.id='eddu-agenda-form-polish-v46';
     polish.textContent=`
       #shade #aptClientId,#shade #aptProfessionalId,#shade #aptDate,#shade #aptStart,#shade #aptEnd,#shade #aptStatus{display:block!important;box-sizing:border-box!important;width:100%!important;max-width:100%!important;min-width:0!important;min-height:48px!important;padding:12px!important}
-      #shade #aptServicesList{display:flex!important;flex-direction:column!important;gap:12px!important;width:100%!important;min-width:0!important}
-      #shade #aptServicesList>label.apt-service-checkbox-row,#shade #aptServicesList>label:has(.apt-service-checkbox){display:grid!important;grid-template-columns:44px minmax(0,1fr)!important;align-items:center!important;gap:12px!important;width:100%!important;min-width:0!important;max-width:100%!important;box-sizing:border-box!important;margin:0!important;padding:14px!important;overflow:visible!important}
-      #shade #aptServicesList>label:has(.apt-service-checkbox)>input.apt-service-checkbox{width:24px!important;height:24px!important;min-width:24px!important;margin:0 auto!important;flex:0 0 24px!important}
-      #shade #aptServicesList>label:has(.apt-service-checkbox)>span{display:block!important;min-width:0!important;width:100%!important;flex:initial!important;overflow-wrap:anywhere!important;word-break:normal!important}
-      #shade #aptServicesList>label:has(.apt-service-checkbox) b{display:block!important;font-size:16px!important;line-height:1.35!important;overflow-wrap:anywhere!important}
-      #shade #aptServicesList>label:has(.apt-service-checkbox) small{display:block!important;font-size:14px!important;line-height:1.45!important;margin-top:4px!important;white-space:normal!important;overflow-wrap:anywhere!important}
+      #shade #aptServicesList{display:block!important;width:100%!important;min-width:0!important}
+      #shade .eddu-agenda-service-picker{display:grid!important;gap:10px!important;width:100%!important;min-width:0!important}
+      #shade .eddu-agenda-service-toggle{width:100%!important;min-height:48px!important;text-align:left!important}
+      #shade .eddu-agenda-service-dropdown{width:100%!important;max-height:42vh!important;overflow-y:auto!important;border:1px solid var(--border,#ddd)!important;border-radius:12px!important;padding:8px!important;background:var(--card,#fff)!important;box-sizing:border-box!important}
+      #shade .eddu-agenda-service-dropdown[hidden]{display:none!important}
+      #shade .eddu-agenda-service-option{display:grid!important;grid-template-columns:minmax(0,1fr) minmax(112px,140px)!important;gap:10px!important;align-items:center!important;padding:10px!important;border-bottom:1px solid var(--border,#eee)!important}
+      #shade .eddu-agenda-service-choice{display:flex!important;align-items:center!important;gap:10px!important;min-width:0!important}
+      #shade .eddu-agenda-service-choice input{width:22px!important;height:22px!important;flex:0 0 22px!important}
+      #shade .eddu-agenda-service-choice b,#shade .eddu-agenda-service-choice small{display:block!important;overflow-wrap:anywhere!important}
+      #shade .eddu-agenda-service-price{display:grid!important;gap:4px!important;min-width:0!important;font-size:12px!important}
+      #shade .eddu-agenda-service-price input{width:100%!important;min-width:0!important;box-sizing:border-box!important;min-height:42px!important;padding:8px!important}
+      @media(max-width:480px){#shade .eddu-agenda-service-option{grid-template-columns:minmax(0,1fr)!important}}
       #shade label{box-sizing:border-box!important;max-width:100%!important}
       #shade #aptServicesSummary{width:100%!important;min-width:0!important;box-sizing:border-box!important}
       #shade .row:has(#aptDate),#shade .row:has(#aptEnd){display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:12px!important;align-items:start!important}
