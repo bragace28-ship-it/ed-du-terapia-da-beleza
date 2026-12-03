@@ -37,7 +37,24 @@ async function main() {
     return;
   }
 
+  const expectedBranchId = process.env.QA_BRANCH_ID || 'br-square-term-b4stibgs';
+  if (!/^br-[a-z0-9-]+$/i.test(expectedBranchId)) {
+    fail('QA_BRANCH_ID must be a Neon branch ID.');
+    return;
+  }
+
   const sql = neon(connectionString);
+  const branchRows = await sql.query(
+    "SELECT current_setting('neon.branch_id', true) AS branch_id",
+    []
+  );
+  const actualBranchId = String(branchRows[0]?.branch_id || '');
+  if (actualBranchId !== expectedBranchId) {
+    fail('Refusing to run: connected Neon branch is ' + (actualBranchId || '(unknown)') +
+      ', expected QA branch ' + expectedBranchId + '.');
+    return;
+  }
+  console.log('[backfill-appointments] Connected to verified QA branch:', actualBranchId);
   const orphans = await sql.query(
     "SELECT a.id, a.client_id, a.professional_id, a.starts_at, a.ends_at, a.status, a.notes, a.created_by, a.created_at " +
     "FROM public.appointments a " +
