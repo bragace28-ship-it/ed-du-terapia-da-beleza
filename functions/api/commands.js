@@ -73,6 +73,32 @@ export async function onRequest({request,env}){
    if(removed.length!==1)return json({ok:false,error:'COMMAND_NOT_FOUND_NOT_OPEN_OR_HAS_PAYMENT'},409);
    return json({ok:true,id:removed[0].id,deletedItems:Number(removed[0].deleted_items||0)});
   }
+  if(request.method==='PATCH'&&['close','cancel'].includes(String(body.action||''))){
+   if(!validUuid(body.id))return json({ok:false,error:'ID_REQUIRED'},400);
+   if(body.action==='close'){
+    const changed=await sql`
+     UPDATE public.commands c
+     SET status='awaiting_payment',closed_at=COALESCE(c.closed_at,now()),updated_at=now()
+     WHERE c.id=${body.id} AND c.status IN ('open','in_service')
+     RETURNING c.*
+    `;
+    if(changed.length!==1)return json({ok:false,error:'COMMAND_NOT_OPEN_OR_NOT_FOUND'},409);
+    return json({ok:true,command:changed[0]});
+   }
+   const changed=await sql`
+    UPDATE public.commands c
+    SET status='cancelled',closed_at=COALESCE(c.closed_at,now()),updated_at=now()
+    WHERE c.id=${body.id} AND c.status IN ('open','in_service','awaiting_payment')
+      AND NOT EXISTS (
+       SELECT 1 FROM public.payments p
+       WHERE p.command_id=c.id
+         AND lower(btrim(p.status)) NOT IN ('cancelled','canceled','failed','refunded','expired','rejected')
+      )
+    RETURNING c.*
+   `;
+   if(changed.length!==1)return json({ok:false,error:'COMMAND_HAS_ACTIVE_PAYMENT_OR_NOT_CANCELLABLE'},409);
+   return json({ok:true,command:changed[0]});
+  }
   const v=validate(body);
   if(request.method==='POST'){
    const rows=await sql`
