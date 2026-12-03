@@ -4,6 +4,7 @@ const html = await readFile('dist/index.html','utf8');
 const release = JSON.parse(await readFile('dist/version.json','utf8'));
 const legacyFree=html.replace(/data:image\/[^;]+;base64,[A-Za-z0-9+/=]+/gi,'');
 const commandApiSource = await readFile('functions/api/commands.js','utf8');
+const neonJwtHelperSource = await readFile('functions/api/_lib/neon-jwt.js','utf8');
 const clientCommandApiSource = await readFile('functions/api/client/commands.js','utf8');
 const agendaWorkflowSource = await readFile('master/runtime-agenda-workflow.js','utf8');
 const agendaSyncSource = await readFile('master/runtime-agenda-sync.js','utf8');
@@ -48,6 +49,8 @@ if (!commandRuntimeSource.includes('await window.EDDU_NEON_REFRESH_SESSION()'))
 
 if (!payablesRuntimeSource.includes('EDDU_PAYABLES_RUNTIME_READY') || !payablesRuntimeSource.includes("'/api/payables'"))
   throw new Error('Payables dashboard must use the authenticated Neon API.');
+if (!html.includes('EDDU_PAYABLES_RUNTIME_READY'))
+  throw new Error('Payables dashboard runtime is missing from the built MASTER artifact.');
 if (!payablesApiSource.includes('public.payable_payments') || !payablesApiSource.includes('PAYMENT_EXCEEDS_BALANCE_OR_ACCOUNT_CLOSED') || !payablesApiSource.includes("status='Cancelada'"))
   throw new Error('Payables API must persist partial payments, cancellation and protected hard delete.');
 if (!payablesApiSource.includes('public.financial_transactions'))
@@ -132,10 +135,10 @@ if (html.includes('Vincule o mesmo e-mail usado no acesso do cliente antes de ag
 console.log('Agenda professional/service registration and optional client email QA: PASS');
 if (!html.includes('EDDU_COMMANDS_RUNTIME_READY') || !html.includes('edduCreateCommand') || !html.includes('edduCancelCommand') || !html.includes('edduSendCommandToPayment'))
   throw new Error('Real Neon command create/cancel/payment actions are missing from production artifact.');
-if (!html.includes('Lançar comanda no Neon') || !html.includes('Cancelar comanda') || !html.includes('Enviar para pagamento'))
+if (!html.includes('Lançar comanda') || !html.includes('Cancelar comanda') || !html.includes('Enviar para pagamento'))
   throw new Error('Command lifecycle UI controls are missing from production artifact.');
 console.log('Neon command lifecycle create, cancel and checkout QA: PASS');
-for (const token of ['Comandas em aberto','Adicionar item','Cupom de desconto','Editar comanda','Excluir comanda','add-draft-item','edduClientPendingCommands','/api/client/commands','Pagar agora'])
+for (const token of ['Comandas em aberto','Adicionar item','Cupom de desconto','Editar comanda','Fechar comanda','Cancelar comanda','add-draft-item','edduClientPendingCommands','/api/client/commands','Pagar agora'])
   if (!html.includes(token)) throw new Error('Command multi-item, coupon, edit/delete or client checkout flow is missing: '+token);
 console.log('Command workspace multi-item, coupons, CRUD and client-app payment QA: PASS');
 for (const token of ['/api/commands','saveCommandTransaction','edduCreateCommandFromAppointment','edduCommandError'])
@@ -143,14 +146,14 @@ for (const token of ['/api/commands','saveCommandTransaction','edduCreateCommand
 for (const token of ['Iniciar atendimento','Cancelar atendimento','Reagendar atendimento','eddu-agenda-save-reschedule','in_progress','rescheduled'])
   if (!html.includes(token)) throw new Error('Agenda lifecycle controls are missing: '+token);
 console.log('Atomic Neon command transaction and agenda lifecycle QA: PASS');
-if (!commandApiSource.includes("match(/^Bearer\\s+(.+)$/i)")) throw new Error('Atomic command API bearer token parser is invalid.');
+if (!neonJwtHelperSource.includes("match(/^Bearer\\s+(.+)$/i)") || !commandApiSource.includes("getNeonAuthUser")) throw new Error('Atomic command API must use the shared Neon JWT bearer verifier.');
 if (!commandApiSource.includes('${auth.id})') || commandApiSource.includes('${user.id})')) throw new Error('Command creator must use Neon Auth user ID to satisfy commands.created_by foreign key.');
-if (!clientCommandApiSource.includes('!/^Bearer\\s+\\S+/i.test(authorization)')) throw new Error('Client command API bearer token parser is invalid.');
+if (!clientCommandApiSource.includes('getNeonAuthUser') || !neonJwtHelperSource.includes("match(/^Bearer\\s+(.+)$/i)")) throw new Error('Client command API must use the shared Neon JWT bearer verifier.');
 if (!agendaWorkflowSource.includes("button.closest('.option,.card,article")) throw new Error('Agenda lifecycle controls are not attached to each appointment card.');
 if (!agendaWorkflowSource.includes('window.__EDDU_SELECTED_DAY')) throw new Error('Agenda lifecycle does not track the selected calendar day.');
 console.log('Persistent command authentication and per-appointment lifecycle regression QA: PASS');
 const clientAgendaSource = agendaSyncSource.slice(agendaSyncSource.indexOf('function clientAppointmentsView'),agendaSyncSource.indexOf("window.addEventListener('eddu-neon-data-loaded'"));
-for (const token of ['apt-service-checkbox','aptServicesSummary','for (const selected of selectedServices)','appointment_services','price_base','service_names'])
+for (const token of ['aptServiceSelect','edduAddAppointmentService','data-eddu-apt-service-remove','aptServicesSummary','for (const selected of selectedServices)','appointment_services','price_base','service_names'])
   if (!agendaSyncSource.includes(token)) throw new Error('Professional multi-service booking or pricing is missing: '+token);
 if (/money\(|unit_price|price_base|R\$/i.test(clientAgendaSource))
   throw new Error('Professional service prices leaked into the client appointment view.');
@@ -173,7 +176,11 @@ if (!commandApiSourceForQA.includes('jsonb_to_recordset') || !commandApiSourceFo
   throw new Error('Command save must persist command and items in one transaction.');
 if (!agendaWorkflowSource.includes('A comanda não foi localizada após a sincronização confirmada com o Neon.'))
   throw new Error('Agenda start flow must synchronize Neon before opening the linked command.');
-if (!agendaSyncSource.includes('#shade #aptServicesList>label:has(.apt-service-checkbox)') || !agendaSyncSource.includes('grid-template-columns:44px minmax(0,1fr)'))
-  throw new Error('Agenda mobile service rows must render checkbox and description in separate responsive columns.');
+if (!agendaSyncSource.includes('aptServiceSelect') || !agendaSyncSource.includes('edduAddAppointmentService') || !agendaSyncSource.includes('data-eddu-apt-service-remove'))
+  throw new Error('Agenda must use a service dropdown with multi-item add/remove controls.');
+if (!commandRuntimeSource.includes('eddu-command-card') || !commandRuntimeSource.includes('eddu-command-buttons') || !commandRuntimeSource.includes('Fechar comanda') || !commandRuntimeSource.includes("action==='close'"))
+  throw new Error('Command workspace must show stacked action buttons and an explicit close-to-payment transition.');
+if (!authRuntimeSource.includes('QA_VISUAL_ONLY') || !authRuntimeSource.includes("host.endsWith('.ed-du-terapia-da-beleza.pages.dev')") || !authRuntimeSource.includes("dispatch('eddu-neon-qa-visual-only',{authenticated:false,readOnly:true})"))
+  throw new Error('QA visual access must be restricted to non-production Pages previews and remain read-only.');
 console.log('Agenda and Command atomic save, checkout handoff and responsive QA: PASS');
 
