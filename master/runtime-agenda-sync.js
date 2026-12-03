@@ -494,7 +494,7 @@
       if(!Number.isFinite(startDate.getTime())||!Number.isFinite(endDate.getTime())||endDate<=startDate)throw new Error('Data ou horário inválido.');
       if(rows('blocks').some(block=>blockOverlaps(block,professionalId,startDate,endDate)))throw new Error('Este horário está bloqueado na Agenda.');
       if(rows('appointments').map(hydrateAppointment).some(item=>item.id!==id&&item.professional_id===professionalId&&!['cancelled','canceled','completed','no_show'].includes(String(item.status||'').toLowerCase())&&new Date(item.starts_at)<endDate&&new Date(item.ends_at)>startDate))throw new Error('Já existe atendimento nesse intervalo para o profissional selecionado.');
-      const client=clients.find(item=>item.id===clientId),professional=professionals.find(item=>item.id===professionalId);
+      const client=rows('clients').find(item=>item.id===clientId),professional=rows('professionals').find(item=>item.id===professionalId);
       if(!client||!professional)throw new Error('Cliente ou profissional não encontrado no cadastro do Neon.');
       const session=await requireSession(),token=session?.session?.token||session?.session?.access_token||session?.token||session?.accessToken||session?.session?.accessToken;
       if(!token)throw new Error('Sessão autenticada inválida. Entre novamente.');
