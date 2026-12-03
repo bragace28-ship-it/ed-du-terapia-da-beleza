@@ -43,13 +43,17 @@ export async function onRequest({request,env}){
       console.error('EDDU_QA_APP_CONFIG_BRANCH_CHECK_FAILED',{errorType:databaseCheckErrorType,errorCode:databaseCheckErrorCode,flagPresent,flagEnabled,neonUrlPresent,hostnameAllowed:isQaPreview,pagesBranch:env?.CF_PAGES_BRANCH||null});
     }
   }
-  qaAuthBypass=isQaPreview&&flagEnabled&&databaseBranchVerified;
+  // QA preview may open the interface for visual inspection without a DB secret.
+  // Every write-capable API must independently validate the QA branch in qa-auth.js.
+  qaAuthBypass=isQaPreview&&flagEnabled;
+  const qaWriteBypassReady=qaAuthBypass&&databaseBranchVerified&&neonUrlPresent;
   const failureReason=!isQaPreview?'hostname_not_allowed':!neonUrlPresent?'neon_database_url_missing':databaseCheckFailed?'database_branch_check_failed':!databaseBranchVerified?'database_branch_mismatch':!flagPresent?'qa_flag_missing':!flagEnabled?'qa_flag_not_true':null;
   console.info('EDDU_QA_APP_CONFIG_DIAGNOSTICS',{flagPresent,flagEnabled,neonUrlPresent,hostnameAllowed:isQaPreview,pagesBranch:env?.CF_PAGES_BRANCH||null,databaseBranchVerified,qaAuthBypass,failureReason});
   return json({
     ok:true,
     environment:isQaPreview?'qa-preview':'production',
     qaAuthBypass,
+    qaWriteBypassReady,
     qaDiagnostics:{
       flagPresent,
       flagEnabled,
