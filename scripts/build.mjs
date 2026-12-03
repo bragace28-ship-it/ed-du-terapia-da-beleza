@@ -31,6 +31,7 @@ const validationFiles=[
   'master/runtime-neon-persistence.js',
   'master/runtime-client-registration.js',
   'master/runtime-neon-catalog-management.js',
+  'master/runtime-neon-coupons.js',
   'master/runtime-agenda-sync.js',
   'master/runtime-command-operations.js',
   'master/runtime-agenda-workflow.js',
