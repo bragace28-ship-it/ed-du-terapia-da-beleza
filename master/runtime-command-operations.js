@@ -42,17 +42,19 @@
     const isPaid=terminal.includes(status);
     const client=typeof c.client==='string'?c.client:c.client?.name||'Cliente';
     const professional=typeof c.professional==='string'?c.professional:c.professional?.name||'Profissional';
-    const hasPendingPayment=rows('payments').some(p=>p.command_id===c.id&&['CHECKOUT_PENDING','PENDING','AWAITING_PAYMENT'].includes(String(p.status||'').toUpperCase()));
-    const actions=isEditable
-      ? '<button type="button" class="btn" data-eddu-command-action="edit" data-command-id="'+esc(c.id)+'">Editar comanda</button>'+
-        '<button type="button" class="btn" data-eddu-command-action="close" data-command-id="'+esc(c.id)+'">Fechar comanda</button>'+
-        '<button type="button" class="btn primary" data-eddu-command-action="payment" data-command-id="'+esc(c.id)+'">Enviar para pagamento</button>'+
-        '<button type="button" class="btn" data-eddu-command-action="cancel" data-command-id="'+esc(c.id)+'">Cancelar comanda</button>' +
+    const hasPendingPayment=rows('payments').some(p=>{
+      if(p.command_id!==c.id)return false;
+      const paymentStatus=String(p.status||'').trim().toLowerCase();
+      return !['cancelled','canceled','failed','refunded','expired','rejected','paid','approved','succeeded','captured'].includes(paymentStatus);
+    });
+    const actions=isEditable&&!hasPendingPayment
+      ? '<button type="button" class="btn" data-eddu-command-action="edit" data-command-id="'+esc(c.id)+'">Editar comanda</button>'+'<button type="button" class="btn" data-eddu-command-action="close" data-command-id="'+esc(c.id)+'">Fechar comanda</button>'+'<button type="button" class="btn primary" data-eddu-command-action="payment" data-command-id="'+esc(c.id)+'">Enviar para pagamento</button>'+'<button type="button" class="btn" data-eddu-command-action="cancel" data-command-id="'+esc(c.id)+'">Cancelar comanda</button>' +
         (status==='open' ? '<button type="button" class="btn" data-eddu-command-action="delete" data-command-id="'+esc(c.id)+'">Excluir comanda</button>' : '')
-      : isAwaitingPayment
-        ? '<button type="button" class="btn primary" data-eddu-command-action="payment" data-command-id="'+esc(c.id)+'">Enviar para pagamento</button>'+
-          '<button type="button" class="btn" data-eddu-command-action="cancel" data-command-id="'+esc(c.id)+'">Cancelar comanda</button>'
-        : status==='payment_pending'||hasPendingPayment
+      : isEditable&&hasPendingPayment
+        ? '<p class="sub">Já existe cobrança ativa para esta comanda. Aguarde a confirmação do gateway antes de editar, enviar novamente ou cancelar.</p>'
+      : isAwaitingPayment&&!hasPendingPayment
+        ? '<button type="button" class="btn primary" data-eddu-command-action="payment" data-command-id="'+esc(c.id)+'">Enviar para pagamento</button>'+'<button type="button" class="btn" data-eddu-command-action="cancel" data-command-id="'+esc(c.id)+'">Cancelar comanda</button>'
+        : isAwaitingPayment||status==='payment_pending'||hasPendingPayment
           ? '<p class="sub">Pagamento enviado. Aguardando confirmação do gateway.</p>'
           : isPaid ? '<span class="sub">Registro encerrado</span>' : '';
     return '<article class="card eddu-command-card" style="margin:10px 0"><div class="row"><b>Comanda '+esc(String(c.id).slice(0,8))+'</b><b>'+esc(statusLabel(c.status))+'</b></div>'+
