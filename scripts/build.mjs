@@ -35,6 +35,7 @@ const validationFiles=[
   'functions/api/client/session.js',
   'functions/api/client/link.js',
   'functions/api/client/dashboard.js',
+  'functions/api/client/loyalty.js',
   'functions/api/payables.js',
   'functions/api/_lib/payment-settlement.js',
   'functions/api/webhooks/asaas.js',
