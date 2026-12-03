@@ -76,6 +76,11 @@ if (!clientCommandApiSource.includes('cl.user_id::text=') || clientCommandApiSou
 if (!clientPortalRuntimeSource.includes('EDDU_CLIENT_PORTAL_RUNTIME_READY') || !neonBridgeSource.includes('CLIENT_PROFILE_REQUIRES_SCOPED_API'))
   throw new Error('Client app must use the scoped API instead of the professional data bridge.');
 
+if (!agendaSyncSource.includes('async function requireSession()') || !agendaSyncSource.includes('await requireSession();'))
+  throw new Error('Agenda writes must refresh the Neon session instead of trusting a stale session flag.');
+if (!commandRuntimeSource.includes('await window.EDDU_NEON_REFRESH_SESSION()'))
+  throw new Error('Command operations must refresh the Neon session before checking sync state.');
+
 if (/(?:V33|v33|fin33|eddu_v33)/i.test(legacyFree))
   throw new Error('Legacy version reference found in built Master artifact.');
 
