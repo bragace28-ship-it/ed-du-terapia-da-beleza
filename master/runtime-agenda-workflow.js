@@ -134,7 +134,7 @@
    else{window.__EDDU_COMMAND_MODE='list';window.__EDDU_COMMAND_DRAFT=null;window.state=window.state||{};window.state.activeCommandId=created.id;if(typeof window.render==='function')window.render('command');else window.openSheet?.('command');}
    toast('Atendimento iniciado. Comanda e serviços gravados no Neon e abertos para edição.');
   }catch(error){
-   try{await updateAppointment(id,{status:previousStatus||'confirmed'});}catch(rollbackError){console.error('[EDDU] appointment status rollback failed',rollbackError);}
+   try{await updateAppointment(id,{status:previousStatus||'confirmed',rollback:true});}catch(rollbackError){console.error('[EDDU] appointment status rollback failed',rollbackError);}
    throw error;
   }
  }
