@@ -14,7 +14,7 @@ export async function qaAdminForRequest(request,env,sql){
     const rows=await sql`
       SELECT auth_user_id AS id,lower(email) AS email
       FROM public.app_users
-      WHERE lower(email)=ANY(${QA_ADMIN_EMAILS})
+      WHERE lower(email) IN ('bragace28@gmail.com','fedgard67@gmail.com')
         AND lower(role)='admin'
         AND lower(status) IN ('active','ativo')
         AND auth_user_id IS NOT NULL
