@@ -1,18 +1,10 @@
 import { neon } from '@neondatabase/serverless';
-const DEFAULT_AUTH_URL='https://ep-sweet-meadow-b43jne0i.neonauth.c-6.us-east-2.aws.neon.tech/neondb/auth';
+import { getNeonAuthUser } from '../_lib/neon-jwt.js';
 const json=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store, private','Vary':'Cookie, Authorization'}});
-async function session(request,env){
- const auth=request.headers.get('Authorization')||'',cookie=request.headers.get('Cookie')||'';
- if(!auth&&!cookie)return null;
- const h=new Headers({Accept:'application/json'});if(auth)h.set('Authorization',auth);if(cookie)h.set('Cookie',cookie);
- const r=await fetch(String(env.NEON_AUTH_URL||DEFAULT_AUTH_URL).replace(/\/+$/,'')+'/get-session',{headers:h,signal:AbortSignal.timeout(8000),redirect:'error'});
- if(!r.ok)return null;const p=await r.json();if(!p?.user?.id||!p?.session)return null;
- return {id:String(p.user.id),email:String(p.user.email||'').trim().toLowerCase(),emailVerified:p.user.emailVerified===true};
-}
 export async function onRequestPost({request,env}){
  if(!env.NEON_DATABASE_URL)return json({ok:false,error:'DATABASE_NOT_CONFIGURED'},503);
  const origin=request.headers.get('Origin');try{if(!origin||new URL(origin).origin!==new URL(request.url).origin)return json({ok:false,error:'INVALID_ORIGIN'},403);}catch{return json({ok:false,error:'INVALID_ORIGIN'},403);}
- const auth=await session(request,env);if(!auth)return json({ok:false,error:'UNAUTHORIZED'},401);
+ const auth=await getNeonAuthUser(request,env);if(!auth)return json({ok:false,error:'UNAUTHORIZED'},401);
  if(!auth.emailVerified)return json({ok:false,error:'EMAIL_NOT_VERIFIED'},403);
  let body;try{body=await request.json()}catch{return json({ok:false,error:'INVALID_BODY'},400);}
  const name=String(body.name||'').trim().slice(0,160),phone=String(body.phone||'').trim().slice(0,40);
