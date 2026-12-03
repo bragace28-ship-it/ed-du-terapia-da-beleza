@@ -49,6 +49,8 @@ if (!commandRuntimeSource.includes('await window.EDDU_NEON_REFRESH_SESSION()'))
 
 if (!payablesRuntimeSource.includes('EDDU_PAYABLES_RUNTIME_READY') || !payablesRuntimeSource.includes("'/api/payables'"))
   throw new Error('Payables dashboard must use the authenticated Neon API.');
+if (!html.includes('EDDU_PAYABLES_RUNTIME_READY'))
+  throw new Error('Payables dashboard runtime is missing from the built MASTER artifact.');
 if (!payablesApiSource.includes('public.payable_payments') || !payablesApiSource.includes('PAYMENT_EXCEEDS_BALANCE_OR_ACCOUNT_CLOSED') || !payablesApiSource.includes("status='Cancelada'"))
   throw new Error('Payables API must persist partial payments, cancellation and protected hard delete.');
 if (!payablesApiSource.includes('public.financial_transactions'))
