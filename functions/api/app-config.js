@@ -27,6 +27,8 @@ export async function onRequest({request,env}){
   let qaAuthBypass=false;
   let databaseBranchVerified=false;
   let databaseCheckFailed=false;
+  let databaseCheckErrorType=null;
+  let databaseCheckErrorCode=null;
   if(isQaPreview&&neonUrlPresent){
     try{
       const sql=neon(env.NEON_DATABASE_URL);
@@ -34,7 +36,10 @@ export async function onRequest({request,env}){
       databaseBranchVerified=String(branch?.[0]?.branch_id||'')===QA_BRANCH_ID;
     }catch(error){
       databaseCheckFailed=true;
-      console.error('EDDU_QA_APP_CONFIG_BRANCH_CHECK_FAILED',{errorType:String(error?.name||'Error'),flagPresent,flagEnabled,neonUrlPresent,hostnameAllowed:isQaPreview,pagesBranch:env?.CF_PAGES_BRANCH||null});
+      databaseCheckErrorType=String(error?.name||'Error');
+      const code=String(error?.cause?.code||error?.code||'');
+      if(/^[A-Z0-9_]{1,40}$/.test(code))databaseCheckErrorCode=code;
+      console.error('EDDU_QA_APP_CONFIG_BRANCH_CHECK_FAILED',{errorType:databaseCheckErrorType,errorCode:databaseCheckErrorCode,flagPresent,flagEnabled,neonUrlPresent,hostnameAllowed:isQaPreview,pagesBranch:env?.CF_PAGES_BRANCH||null});
     }
   }
   qaAuthBypass=isQaPreview&&flagEnabled&&databaseBranchVerified;
@@ -51,6 +56,8 @@ export async function onRequest({request,env}){
       hostnameAllowed:isQaPreview,
       pagesBranch:env?.CF_PAGES_BRANCH||null,
       databaseBranchVerified,
+      databaseCheckErrorType,
+      databaseCheckErrorCode,
       failureReason
     },
     authUrl:isQaPreview?QA_AUTH_URL:endpoint(env?.NEON_AUTH_URL,DEFAULT_AUTH_URL,'/neondb/auth'),
