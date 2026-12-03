@@ -39,8 +39,10 @@ export async function onRequest({request,env}){
     if(!current.length)return json({ok:false,error:'APPOINTMENT_NOT_FOUND'},404);
     if(['in_progress','completed','cancelled','no_show'].includes(String(current[0].status||'').toLowerCase()))return json({ok:false,error:'APPOINTMENT_LOCKED',message:'Este atendimento já foi iniciado ou encerrado e não pode ter cliente, profissional ou serviços alterados.'},409);
     const updated=await sql`
-     WITH target AS MATERIALIZED (
-      SELECT id,professional_id FROM public.appointments WHERE id=${body.id} FOR UPDATE
+     WITH global_lock AS MATERIALIZED (
+      SELECT pg_advisory_xact_lock(hashtext('eddu_agenda_global'))
+     ), target AS MATERIALIZED (
+      SELECT a.id,a.professional_id FROM public.appointments a CROSS JOIN global_lock WHERE a.id=${body.id} FOR UPDATE
      ), lock_professionals AS MATERIALIZED (
       SELECT pg_advisory_xact_lock(hashtextextended(p.professional_id::text,0))
       FROM (
@@ -93,9 +95,11 @@ export async function onRequest({request,env}){
     if(!Number.isFinite(start.getTime())||!Number.isFinite(end.getTime())||end<=start)return json({ok:false,error:'INVALID_PERIOD'},400);
     const status=hasStatus?String(body.status):null;
     const changed=await sql`
-     WITH lock_professional AS MATERIALIZED (
+     WITH global_lock AS MATERIALIZED (
+      SELECT pg_advisory_xact_lock(hashtext('eddu_agenda_global'))
+     ), lock_professional AS MATERIALIZED (
       SELECT pg_advisory_xact_lock(hashtextextended(a.professional_id::text,0))
-      FROM public.appointments a WHERE a.id=${body.id}
+      FROM public.appointments a CROSS JOIN global_lock WHERE a.id=${body.id}
      ), conflicts AS (
       SELECT 1 FROM public.appointments current
       JOIN public.appointments other ON other.professional_id=current.professional_id
@@ -154,8 +158,10 @@ export async function onRequest({request,env}){
   const start=new Date(body.starts_at),end=new Date(body.ends_at);if(!Number.isFinite(start.getTime())||!Number.isFinite(end.getTime())||end<=start)return json({ok:false,error:'INVALID_PERIOD'},400);
   const cleaned=services.map(s=>{if(!uuid(s.service_id)||!Number.isFinite(Number(s.price))||Number(s.price)<0||!Number.isInteger(Number(s.duration_minutes))||Number(s.duration_minutes)<1)throw new Error('INVALID_SERVICE');return {service_id:s.service_id,price:Number(s.price),duration_minutes:Number(s.duration_minutes)};});
   const rows=await sql`
-   WITH lock_professional AS MATERIALIZED (
-     SELECT pg_advisory_xact_lock(hashtextextended(${body.professional_id}::text,0))
+   WITH global_lock AS MATERIALIZED (
+     SELECT pg_advisory_xact_lock(hashtext('eddu_agenda_global'))
+   ), lock_professional AS MATERIALIZED (
+     SELECT pg_advisory_xact_lock(hashtextextended(${body.professional_id}::text,0)) FROM global_lock
    ), conflicts AS (
      SELECT 1 FROM public.appointments a CROSS JOIN lock_professional WHERE a.professional_id=${body.professional_id} AND a.starts_at < ${end.toISOString()}::timestamptz AND a.ends_at > ${start.toISOString()}::timestamptz AND a.status NOT IN ('cancelled','canceled','no_show','completed')
      UNION ALL SELECT 1 FROM public.agenda_blocks b CROSS JOIN lock_professional WHERE (b.professional_id=${body.professional_id} OR b.professional_id IS NULL) AND b.starts_at < ${end.toISOString()}::timestamptz AND b.ends_at > ${start.toISOString()}::timestamptz
