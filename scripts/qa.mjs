@@ -435,7 +435,7 @@ if (!commandApiSourceForQA.includes('!Number.isFinite(discount)') ||
     !commandApiSourceForQA.includes('COMMAND_EMPTY_OR_HAS_ACTIVE_PAYMENT_OR_NOT_OPEN'))
   throw new Error('Command API must validate financial totals and refuse invalid close operations.');
 console.log('Neon source-of-truth and command financial guard QA: PASS');
-if (!commandApiSourceForQA.includes("status IN ('open','in_service')") || !commandApiSourceForQA.includes('NOT EXISTS (SELECT 1 FROM public.payments p WHERE p.command_id=${body.id}')))
+if (!commandApiSourceForQA.includes("status IN ('open','in_service')") || !commandApiSourceForQA.includes('NOT EXISTS (SELECT 1 FROM public.payments p WHERE p.command_id=${body.id}'))
   throw new Error('In-service commands remain editable only while no active or settled payment exists.');
 if (!commandRuntimeSource.includes("const paymentState=paymentStateForCommand(c.id)") || !commandRuntimeSource.includes('hasSettledPayment') || !commandRuntimeSource.includes('status===\'open\'&&!hasAnyPaymentRecord'))
   throw new Error('Command cards must distinguish pending/settled payments and hide unsafe delete actions.');
