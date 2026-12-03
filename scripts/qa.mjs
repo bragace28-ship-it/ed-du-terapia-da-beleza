@@ -371,3 +371,11 @@ if (!agendaSyncSource.includes('.eddu-agenda-service-dropdown[hidden]') || !agen
   throw new Error('Agenda mobile service rows must render checkbox and description in separate responsive columns.');
 console.log('Agenda and Command atomic save, checkout handoff and responsive QA: PASS');
 
+if (!appointmentApiSource.includes("b.professional_id=${body.professional_id} OR b.professional_id IS NULL") ||
+    !agendaSyncSource.includes('function blockOverlaps(block, professionalId, startDate, endDate)') ||
+    !agendaSyncSource.includes('block.starts_at || block.startsAt') ||
+    !agendaSyncSource.includes("rows('blocks').some(block => blockOverlaps(block, professionalId, startDate, endDate))"))
+  throw new Error('Agenda must block time intervals for both a specific professional and global Neon blocks.'); 
+console.log('Agenda global and professional-specific time-block regression QA: PASS');
+
+
