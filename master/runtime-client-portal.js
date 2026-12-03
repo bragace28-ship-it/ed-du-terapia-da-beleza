@@ -236,6 +236,7 @@
   for(const appointment of list){
    if(appointment.googleSync==='synced'||appointment.googleSync==='cancelled')continue;
    const status=String(appointment.status||'').toLowerCase();
+   if(['requested','pending','solicitado'].includes(status))continue;
    const action=['cancelled','cancelado'].includes(status)?'cancel':appointment.googleEventId?'update':'create';
    const result=await window.edduGoogleCalendarSync?.(appointment,action);
    if(result?.ok)synced++;else failed++;
