@@ -227,3 +227,14 @@ Nenhuma configuração criada. A tabela \`payment_gateway_configs\` estava vazia
 \`\`\`text
 Nenhum item foi aprovado sem execução real.
 \`\`\`
+
+
+## Preview Cloudflare Pages da branch QA
+
+- Projeto: `ed-du-terapia-da-beleza-master-v46-qa`.
+- URL do deployment associado ao commit deste relatório: https://bb669d1f.ed-du-terapia-da-beleza-master-v46-qa.pages.dev
+- Deployment ID: `bb669d1f-ae8b-468d-b3c4-8de8bdb28186`.
+- Ambiente: `preview` (não produção).
+- Commit associado: `d4131436a61a5d5b7af7d42c85620f99177388fb`.
+- Estado verificado após criação do relatório: `idle`.
+- Sessão autenticada do ED & DU não estava disponível no contexto de navegador; nenhuma operação UI foi executada.
