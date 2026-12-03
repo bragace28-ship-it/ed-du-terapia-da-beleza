@@ -49,6 +49,14 @@
       .eddu-command-buttons{display:flex;flex-direction:column;gap:8px;width:100%}
       .eddu-command-buttons .btn{width:100%;min-height:42px;box-sizing:border-box}
       .eddu-command-status{display:inline-flex;align-self:flex-start;padding:5px 10px;border-radius:999px;background:#f3edf8;color:#5b1b86;font-size:12px;font-weight:750}
+      .eddu-command-form{display:flex;flex-direction:column;gap:12px}
+      .eddu-command-form>label{display:flex;flex-direction:column;gap:6px;font-weight:700}
+      .eddu-command-form input,.eddu-command-form select{width:100%;max-width:100%;min-width:0;min-height:46px;box-sizing:border-box}
+      .eddu-command-form .card{display:flex;flex-direction:column;gap:10px;padding:14px;border-radius:14px}
+      .eddu-command-form .row{align-items:flex-end;gap:10px;min-width:0}
+      .eddu-command-form .grid2{display:flex;flex-direction:column;gap:8px}
+      .eddu-command-form .grid2 .btn{width:100%;min-height:46px}
+
       @media(max-width:640px){.eddu-command-actions{grid-template-columns:1fr}.eddu-command-card{padding:13px}.eddu-command-total{font-size:18px}}
     `;
     document.head.appendChild(style);
@@ -109,7 +117,7 @@
     const sum=totals(d);
     const appointmentOptions=appointments.map(a=>{const c=clients.find(x=>x.id===a.client_id),p=professionals.find(x=>x.id===a.professional_id);return '<option value="'+esc(a.id)+'" data-client="'+esc(a.client_id||'')+'" data-professional="'+esc(a.professional_id||'')+'" '+(d.appointmentId===a.id?'selected':'')+'>'+esc((c?.name||'Cliente')+' · '+(p?.name||'Profissional')+' · '+new Date(a.starts_at).toLocaleString('pt-BR'))+'</option>';}).join('');
     const itemRows=d.items.map((i,n)=>'<div class="row" style="padding:8px 0;border-bottom:1px solid #eee"><span>'+esc(i.description)+'<small style="display:block">'+esc(i.quantity)+' × '+money(i.unit_price)+'</small></span><b>'+money(i.total)+'</b><button type="button" class="btn" data-eddu-command-action="remove-item" data-item-index="'+n+'">Remover</button></div>').join('');
-    return '<h2>'+(d.id?'Editar comanda':'Lançar nova comanda')+'</h2><p class="sub">Selecione o cliente e profissional e adicione quantos serviços e produtos forem necessários.</p><div id="edduCommandError" role="alert" style="display:none;color:#b42318;margin:10px 0"></div>'+
+    return '<div class="eddu-command-shell eddu-command-form"><h2>'+(d.id?'Editar comanda':'Lançar nova comanda')+'</h2><p class="sub">Selecione o cliente e profissional e adicione quantos serviços e produtos forem necessários.</p><div id="edduCommandError" role="alert" style="display:none;color:#b42318;margin:10px 0"></div>'+
       '<label>Vincular agendamento (opcional)</label><select id="edduCommandAppointment"><option value="">Sem agendamento</option>'+appointmentOptions+'</select>'+
       '<label>Cliente *</label><select id="edduCommandClient">'+options(clients,'Selecione o cliente',d.clientId)+'</select>'+
       '<label>Profissional *</label><select id="edduCommandProfessional">'+options(professionals,'Selecione o profissional',d.professionalId)+'</select>'+
@@ -118,7 +126,7 @@
       '<div class="card"><b>Cupom de desconto</b><div class="row"><div style="flex:1"><input id="edduCommandCoupon" value="'+esc(d.couponCode||'')+'" placeholder="Digite o código do cupom"></div><button type="button" class="btn" data-eddu-command-action="coupon">Aplicar</button></div>'+
       (d.coupon?'<p>Aplicado: <b>'+esc(d.coupon.code)+'</b> · − '+money(sum.discount)+' <button type="button" class="btn" data-eddu-command-action="remove-coupon">Remover cupom</button></p>':'<p class="sub">O desconto será validado com os cupons ativos cadastrados no Neon.</p>')+'</div>'+
       '<div class="card"><div class="row"><span>Subtotal</span><b>'+money(sum.subtotal)+'</b></div><div class="row"><span>Desconto</span><b>− '+money(sum.discount)+'</b></div><div class="row"><b>Total da comanda</b><b>'+money(sum.total)+'</b></div></div>'+
-      '<div class="grid2"><button type="button" class="btn primary" data-eddu-command-action="save-and-pay">Salvar e enviar para pagamento</button><button type="button" class="btn" data-eddu-command-action="save">Salvar comanda</button><button type="button" class="btn" data-eddu-command-action="back">Cancelar</button></div>';
+      '<div class="grid2"><button type="button" class="btn primary" data-eddu-command-action="save-and-pay">Salvar e enviar para pagamento</button><button type="button" class="btn" data-eddu-command-action="save">Salvar comanda</button><button type="button" class="btn" data-eddu-command-action="back">Cancelar</button></div></div>';
   }
   window.views=window.views||{};
   window.views.command=function(){return window.__EDDU_COMMAND_MODE==='form'?renderForm():renderList();};
