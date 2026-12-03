@@ -399,5 +399,120 @@
     `;document.head.appendChild(polish);
   }
   refreshLocalAppointments();
+  // Full appointment editing stays on the approved Master sheet, but persists all fields and service links in Neon.
+  let editingAppointment = false;
+  window.openAgendaEditM = async function (id) {
+    try { await ensureAgendaCatalogReady(); } catch (error) { toast('Não foi possível carregar os dados da Agenda: '+String(error?.message||error)); return; }
+    const appointment = rows('appointments').map(hydrateAppointment).find(item => item.id === id);
+    if (!appointment) return toast('Agendamento não encontrado no Neon. Atualize a Agenda e tente novamente.');
+    if (['in_progress','completed','cancelled','no_show'].includes(String(appointment.status||'').toLowerCase())) return toast('Este atendimento já foi iniciado ou encerrado e não permite alteração de cliente, profissional ou serviços.');
+    const clients = rows('clients'), professionals = rows('professionals'), services = rows('services');
+    const links = rows('appointmentServices').filter(item => item.appointment_id === id);
+    const selectedIds = new Set(links.map(item => item.service_id));
+    if (!selectedIds.size && appointment.service_id) selectedIds.add(appointment.service_id);
+    if (window.__EDDU_EDIT_PENDING_SERVICE_ID) selectedIds.add(window.__EDDU_EDIT_PENDING_SERVICE_ID);
+    const clientOptions = selectOptions(clients, appointment.client_id || '', 'Selecione o cliente');
+    const professionalOptions = selectOptions(professionals, appointment.professional_id || '', 'Selecione o profissional');
+    const serviceRows = services.map(item => {
+      const link = links.find(row => row.service_id === item.id);
+      const checked = selectedIds.has(item.id);
+      const price = Number(link?.price ?? item.price_base ?? item.price ?? 0);
+      const duration = Number(link?.duration_minutes ?? item.duration_minutes ?? 60);
+      return '<div class="apt-edit-service-row" data-service-row="'+escapeHtml(item.id)+'" style="display:grid;grid-template-columns:minmax(0,1fr) minmax(95px,120px) minmax(80px,96px);gap:8px;align-items:center;padding:9px;border:1px solid var(--border,#ddd);border-radius:10px;margin:8px 0">'+
+        '<label style="display:flex;gap:8px;align-items:center;min-width:0"><input class="apt-edit-service-checkbox" type="checkbox" value="'+escapeHtml(item.id)+'" '+(checked?'checked':'')+'><span><b>'+escapeHtml(item.name)+'</b><small style="display:block">'+escapeHtml(item.description||'Serviço cadastrado')+'</small></span></label>'+
+        '<div><label style="font-size:12px">Valor (R$)</label><input class="apt-edit-service-price" type="number" min="0" step="0.01" value="'+price.toFixed(2)+'" style="width:100%;min-width:0;box-sizing:border-box"></div>'+
+        '<div><label style="font-size:12px">Duração (min)</label><input class="apt-edit-service-duration" type="number" min="1" step="1" value="'+duration+'" style="width:100%;min-width:0;box-sizing:border-box"></div></div>';
+    }).join('');
+    const date = appointment.date || localDate(appointment.starts_at), start = appointment.start || localTime(appointment.starts_at), end = appointment.end || localTime(appointment.ends_at);
+    const status = String(appointment.status||'confirmed').toLowerCase();
+    const statusOptions = [['requested','Pendente'],['confirmed','Confirmado'],['rescheduled','Reagendado']];
+    if (!statusOptions.some(item => item[0] === status)) statusOptions.push([status,status==='no_show'?'Não compareceu':status==='completed'?'Concluído':'Status atual']);
+    window.views = window.views || {};
+    window.views.agendaEdit = () => '<h2>Editar agendamento</h2><p class="sub">Alterações salvas diretamente no Neon. Selecione cliente, profissional e um ou mais serviços.</p>'+
+      '<div class="card"><label>Cliente</label><select id="aptEditClientId" required>'+clientOptions+'</select>'+
+      '<label>Profissional</label><select id="aptEditProfessionalId" required>'+professionalOptions+'</select>'+
+      '<label>Serviços do atendimento</label><div id="aptEditServicesList">'+(serviceRows||'<p class="sub">Nenhum serviço cadastrado.</p>')+'</div>'+
+      '<button type="button" class="btn full" onclick="window.openAgendaEditServiceCreateM(\''+escapeHtml(id)+'\')">＋ Cadastrar serviço personalizado</button>'+
+      '<div id="aptEditServicesSummary" class="card" style="margin-top:10px"><b>Selecione um ou mais serviços</b></div>'+
+      '<div class="row"><div><label>Data</label><input id="aptEditDate" type="date" value="'+escapeHtml(date)+'" required></div><div><label>Início</label><select id="aptEditStart" required>'+timeOptions(start)+'</select></div></div>'+
+      '<div class="row"><div><label>Término</label><select id="aptEditEnd" required>'+timeOptions(end)+'</select></div><div><label>Status</label><select id="aptEditStatus">'+statusOptions.map(item=>'<option value="'+escapeHtml(item[0])+'" '+(item[0]===status?'selected':'')+'>'+escapeHtml(item[1])+'</option>').join('')+'</select></div></div>'+
+      '<div id="aptEditError" role="alert" style="display:none;color:#b42318;margin:10px 0"></div>'+
+      '<div class="action-row"><button id="edduSaveAppointmentEdit" type="button" class="btn primary full" onclick="window.saveAgendaEditM(\''+escapeHtml(id)+'\')">Salvar alterações</button><button type="button" class="btn full" onclick="window.openSheet(\'agenda\')">Cancelar</button></div></div>';
+    window.__EDDU_EDIT_PENDING_SERVICE_ID = null;
+    window.openSheet('agendaEdit');
+    const refreshSummary = () => {
+      const root = $('aptEditServicesList'), summary = $('aptEditServicesSummary');
+      if (!root || !summary) return;
+      const chosen = Array.from(root.querySelectorAll('.apt-edit-service-checkbox:checked'));
+      const total = chosen.reduce((sum, checkbox) => { const row=checkbox.closest('[data-service-row]'); return sum+Number(row?.querySelector('.apt-edit-service-price')?.value||0); },0);
+      const duration = chosen.reduce((sum, checkbox) => { const row=checkbox.closest('[data-service-row]'); return sum+Number(row?.querySelector('.apt-edit-service-duration')?.value||0); },0);
+      summary.innerHTML = chosen.length ? '<div class="row"><span>Serviços selecionados</span><b>'+chosen.length+'</b></div><div class="row"><span>Duração total</span><b>'+duration+' min</b></div><div class="row"><b>Total previsto</b><b>'+money(total)+'</b></div>' : '<b>Selecione um ou mais serviços</b>';
+    };
+    setTimeout(() => { $('aptEditServicesList')?.addEventListener('change',refreshSummary); $('aptEditServicesList')?.addEventListener('input',refreshSummary); refreshSummary(); },0);
+  };
+  window.openAgendaEditServiceCreateM = function (id) {
+    window.views = window.views || {};
+    window.views.agendaEditServiceCreate = () => '<h2>Novo serviço personalizado</h2><p class="sub">O serviço será cadastrado no Neon e poderá ser vinculado a este agendamento.</p>'+
+      '<label>Nome do serviço *</label><input id="aptEditNewServiceName" maxlength="160" required placeholder="Ex.: Tratamento personalizado">'+
+      '<label>Descrição</label><textarea id="aptEditNewServiceDescription" rows="2" maxlength="1000"></textarea>'+
+      '<label>Preço (R$) *</label><input id="aptEditNewServicePrice" type="number" min="0" step="0.01" value="0" required>'+
+      '<label>Duração (minutos) *</label><input id="aptEditNewServiceDuration" type="number" min="1" step="1" value="60" required>'+
+      '<div id="aptEditNewServiceError" role="alert" style="display:none;color:#b42318;margin:10px 0"></div>'+
+      '<div class="action-row"><button type="button" class="btn primary full" onclick="window.saveAgendaEditServiceM(\''+escapeHtml(id)+'\')">Salvar serviço</button><button type="button" class="btn full" onclick="window.openAgendaEditM(\''+escapeHtml(id)+'\')">Voltar</button></div>';
+    window.openSheet('agendaEditServiceCreate');
+  };
+  window.saveAgendaEditServiceM = async function (id) {
+    const name=String($('aptEditNewServiceName')?.value||'').trim().replace(/\s+/g,' '),description=String($('aptEditNewServiceDescription')?.value||'').trim();
+    const price=Number($('aptEditNewServicePrice')?.value),duration=Number($('aptEditNewServiceDuration')?.value),error=$('aptEditNewServiceError');
+    try {
+      if(name.length<2)throw new Error('Informe o nome do serviço.');
+      if(!Number.isFinite(price)||price<0||!Number.isInteger(duration)||duration<1)throw new Error('Confira preço e duração do serviço.');
+      await requireSession();
+      const saved=await api().insert('services',{name,description:description||null,price,price_base:price,price_long:price,service_cost:0,duration_minutes:duration,active:true});
+      if(!saved?.id)throw new Error('O Neon não confirmou o cadastro do serviço.');
+      window.data.services=[saved,...rows('services').filter(item=>item.id!==saved.id)];
+      window.__EDDU_EDIT_PENDING_SERVICE_ID=saved.id;
+      toast('Serviço personalizado cadastrado no Neon.');
+      await window.openAgendaEditM(id);
+    } catch(e) { if(error){error.textContent=String(e?.message||e);error.style.display='block';}toast('Não foi possível cadastrar o serviço: '+String(e?.message||e)); }
+  };
+  window.saveAgendaEditM = async function (id) {
+    if (editingAppointment) return;
+    const date=$('aptEditDate')?.value,start=$('aptEditStart')?.value,end=$('aptEditEnd')?.value;
+    const clientId=$('aptEditClientId')?.value,professionalId=$('aptEditProfessionalId')?.value,status=$('aptEditStatus')?.value;
+    const selected=Array.from(document.querySelectorAll('.apt-edit-service-checkbox:checked')).map(checkbox=>{
+      const row=checkbox.closest('[data-service-row]'),service=rows('services').find(item=>item.id===checkbox.value);
+      return {service_id:checkbox.value,price:Number(row?.querySelector('.apt-edit-service-price')?.value),duration_minutes:Number(row?.querySelector('.apt-edit-service-duration')?.value),name:service?.name||''};
+    });
+    const error=$('aptEditError'),button=$('edduSaveAppointmentEdit');
+    const fail=message=>{if(error){error.textContent=message;error.style.display='block';}toast(message);};
+    try {
+      if(!date||!start||!end||!clientId||!professionalId||!status||!selected.length)throw new Error('Selecione cliente, profissional, pelo menos um serviço, data e horários.');
+      if(end<=start)throw new Error('O horário de término deve ser posterior ao início.');
+      if(selected.some(item=>!Number.isFinite(item.price)||item.price<0||!Number.isInteger(item.duration_minutes)||item.duration_minutes<1))throw new Error('Confira os preços e durações dos serviços selecionados.');
+      const startDate=new Date(date+'T'+start+':00'),endDate=new Date(date+'T'+end+':00');
+      if(!Number.isFinite(startDate.getTime())||!Number.isFinite(endDate.getTime())||endDate<=startDate)throw new Error('Data ou horário inválido.');
+      if(rows('blocks').some(block=>blockOverlaps(block,professionalId,startDate,endDate)))throw new Error('Este horário está bloqueado na Agenda.');
+      if(rows('appointments').map(hydrateAppointment).some(item=>item.id!==id&&item.professional_id===professionalId&&!['cancelled','canceled','completed','no_show'].includes(String(item.status||'').toLowerCase())&&new Date(item.starts_at)<endDate&&new Date(item.ends_at)>startDate))throw new Error('Já existe atendimento nesse intervalo para o profissional selecionado.');
+      const client=rows('clients').find(item=>item.id===clientId),professional=rows('professionals').find(item=>item.id===professionalId);
+      if(!client||!professional)throw new Error('Cliente ou profissional não encontrado no cadastro do Neon.');
+      const session=await requireSession(),token=session?.session?.token||session?.session?.access_token||session?.token||session?.accessToken||session?.session?.accessToken;
+      if(!token)throw new Error('Sessão autenticada inválida. Entre novamente.');
+      editingAppointment=true;if(button){button.disabled=true;button.textContent='Salvando…';}
+      const response=await fetch('/api/appointments',{method:'PATCH',credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json','Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({id,client_id:clientId,professional_id:professionalId,starts_at:startDate.toISOString(),ends_at:endDate.toISOString(),status,notes:rows('appointments').find(item=>item.id===id)?.notes||null,services:selected.map(item=>({service_id:item.service_id,price:item.price,duration_minutes:item.duration_minutes}))})});
+      const result=await response.json().catch(()=>({}));
+      if(!response.ok||!result.ok||!result.appointment?.id||!Array.isArray(result.services)||result.services.length!==selected.length)throw new Error(result.message||result.error||'O Neon não confirmou a edição do agendamento e de seus serviços.');
+      window.data.appointmentServices=[...result.services,...rows('appointmentServices').filter(item=>item.appointment_id!==id)];
+      const saved=hydrateAppointment({...result.appointment,client:client.name,professional:professional.name,service:selected.map(item=>item.name).join(' + ')});
+      window.data.appointments=[saved,...rows('appointments').filter(item=>item.id!==id)];
+      try{if(typeof window.edduGoogleCalendarSync==='function'&&!['requested','pending','solicitado'].includes(String(saved.status||'').toLowerCase()))void window.edduGoogleCalendarSync(saved,'update');}catch(calendarError){console.error('[EDDU] Google Calendar edit enqueue failed',calendarError);}
+      try{if(typeof window.EDDU_NEON_SYNC==='function')await window.EDDU_NEON_SYNC();}catch(syncError){console.error('[EDDU] appointment edit post-save sync failed',syncError);}
+      refreshLocalAppointments();window.selectedDayM=date;window.__EDDU_EDIT_PENDING_SERVICE_ID=null;
+      toast('Agendamento e serviços atualizados no Neon.');window.closeSheet();if(typeof window.render==='function')window.render('agenda');else window.openSheet('agenda');
+    } catch(e) { console.error('[EDDU] appointment edit failed',e);fail('Não foi possível salvar as alterações: '+String(e?.message||e)); }
+    finally { editingAppointment=false;if(button){button.disabled=false;button.textContent='Salvar alterações';} }
+  };
+  document.addEventListener('change',event=>{if(event.target?.matches?.('.apt-edit-service-checkbox')){const root=$('aptEditServicesList');root?.dispatchEvent(new Event('change',{bubbles:false}));}});
+  
   window.EDDU_AGENDA_RUNTIME_READY = true;
 })();
