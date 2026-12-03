@@ -207,7 +207,7 @@ if (!recurringPayableRuntimeSource.includes("window.saveRecurringPayable33") ||
   throw new Error('Recurring payable must persist its first occurrence and must not claim an unavailable automatic scheduler.');
 if (!cardInvoiceRuntimeSource.includes("action:'card_invoice'") ||
     !cardInvoiceRuntimeSource.includes("payload.invoice?.payable?.id") ||
-    !dataApiSource.includes("table === 'payables' || table === 'card_invoices'") ||
+    (!dataApiSource.includes("const EXCLUSIVE_FINANCE_TABLES = new Set([") || !dataApiSource.includes("return isExclusivePayableAdmin(user,authUser)")) ||
     !payablesApiSource.includes("body.action==='card_invoice'") ||
     !payablesApiSource.includes("INSERT INTO public.card_invoices") ||
     !payablesApiSource.includes("INSERT INTO public.payables"))
