@@ -46,7 +46,7 @@ export async function onRequest({request,env}){
       UNION ALL
       SELECT 1 FROM public.agenda_blocks b
       CROSS JOIN lock_professional
-      WHERE b.professional_id=(SELECT a.professional_id FROM public.appointments a WHERE a.id=${body.id})
+      WHERE (b.professional_id=(SELECT a.professional_id FROM public.appointments a WHERE a.id=${body.id}) OR b.professional_id IS NULL)
         AND b.starts_at<${end.toISOString()}::timestamptz
         AND b.ends_at>${start.toISOString()}::timestamptz
      ), updated AS (
@@ -84,7 +84,7 @@ export async function onRequest({request,env}){
      SELECT pg_advisory_xact_lock(hashtextextended(${body.professional_id}::text,0))
    ), conflicts AS (
      SELECT 1 FROM public.appointments a CROSS JOIN lock_professional WHERE a.professional_id=${body.professional_id} AND a.starts_at < ${end.toISOString()}::timestamptz AND a.ends_at > ${start.toISOString()}::timestamptz AND a.status NOT IN ('cancelled','no_show','completed')
-     UNION ALL SELECT 1 FROM public.agenda_blocks b CROSS JOIN lock_professional WHERE b.professional_id=${body.professional_id} AND b.starts_at < ${end.toISOString()}::timestamptz AND b.ends_at > ${start.toISOString()}::timestamptz
+     UNION ALL SELECT 1 FROM public.agenda_blocks b CROSS JOIN lock_professional WHERE (b.professional_id=${body.professional_id} OR b.professional_id IS NULL) AND b.starts_at < ${end.toISOString()}::timestamptz AND b.ends_at > ${start.toISOString()}::timestamptz
    ), new_appointment AS (
      INSERT INTO public.appointments(client_id,professional_id,starts_at,ends_at,status,notes,created_by)
      SELECT ${body.client_id},${body.professional_id},${start.toISOString()}::timestamptz,${end.toISOString()}::timestamptz,${body.status},${body.notes||null},${auth.id}
