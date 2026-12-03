@@ -461,9 +461,16 @@ if (!agendaWorkflowSource.includes('Google Calendar start sync failed'))
   throw new Error('Starting an appointment must synchronize its calendar event.');
 if (!agendaWorkflowSource.includes("rollback:true") || !appointmentApiSource.includes('INVALID_STATUS_TRANSITION') || !appointmentApiSource.includes("a.status NOT IN ('in_progress','completed','cancelled','canceled','no_show')"))
   throw new Error('Agenda lifecycle must reject reopening or rescheduling terminal appointments.');
-if (!commandApiSourceForQA.includes("CASE WHEN c.total=0 THEN 'paid' ELSE 'awaiting_payment' END") || !commandRuntimeSource.includes("['awaiting_payment','paid'].includes(String(saved.status||'').toLowerCase())"))
-if (!commandApiSourceForQA.includes('completed_appointment') || !commandApiSourceForQA.includes("SET status='completed',updated_at=now()") || !commandRuntimeSource.includes('appointment completion calendar sync failed'))
-if (!commandApiSourceForQA.includes('cancelled_appointment') || !commandApiSourceForQA.includes("SET status='cancelled',updated_at=now()") || !commandRuntimeSource.includes('appointment cancellation calendar sync failed'))
+if (!commandApiSourceForQA.includes("CASE WHEN c.total=0 THEN 'paid' ELSE 'awaiting_payment' END") ||
+    !commandRuntimeSource.includes("['awaiting_payment','paid'].includes(String(saved.status||'').toLowerCase())"))
+  throw new Error('Zero-balance commands with items must close as paid without sending a gateway charge.');
+if (!commandApiSourceForQA.includes('completed_appointment') ||
+    !commandApiSourceForQA.includes("SET status='completed',updated_at=now()") ||
+    !commandRuntimeSource.includes('appointment completion calendar sync failed'))
+  throw new Error('Closing a command must complete its linked in-progress appointment in Neon and sync the calendar.');
+if (!commandApiSourceForQA.includes('cancelled_appointment') ||
+    !commandApiSourceForQA.includes("SET status='cancelled',updated_at=now()") ||
+    !commandRuntimeSource.includes('appointment cancellation calendar sync failed'))
   throw new Error('Cancelling a command must cancel its linked in-progress appointment and calendar event atomically.');
 if (!commandApiSourceForQA.includes("a.status='in_progress')") || !commandRuntimeSource.includes('Use Cancelar comanda para encerrar os dois registros com segurança.'))
   throw new Error('Deleting a command must not orphan an in-progress appointment.');
