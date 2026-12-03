@@ -46,6 +46,8 @@ const validationFiles=[
   'functions/api/client/link.js',
   'functions/api/client/dashboard.js',
   'functions/api/client/appointments.js',
+  'functions/api/google-calendar.js',
+  'functions/api/google-calendar/callback.js',
   'functions/api/payables.js',
   'functions/api/receivables.js',
   'functions/api/_lib/payment-settlement.js',
