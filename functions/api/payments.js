@@ -5,6 +5,13 @@ const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]
 const clean=v=>String(v??'').trim();
 const digits=v=>clean(v).replace(/\D/g,'');
 const money=v=>Math.round(Number(v||0)*100)/100;
+async function authenticatePayment(request,env){
+ try{return await getNeonAuthUser(request,env);}
+ catch(error){
+  console.error('EDDU_PAYMENT_AUTH_VALIDATION_FAILED',String(error?.code||error?.name||'AUTH_ERROR'));
+  return null;
+ }
+}
 async function applicationUser(sql,auth){
  const rows=await sql`SELECT id,auth_user_id,name,email,role,status,permissions FROM public.app_users WHERE auth_user_id=${auth.id} OR lower(email)=${auth.email} ORDER BY CASE WHEN auth_user_id=${auth.id} THEN 0 ELSE 1 END LIMIT 2`;
  if(rows.length!==1)return null;let u=rows[0];
@@ -93,7 +100,7 @@ async function createPicPay({env,commandId,amount,method,installments,customer,r
 export async function onRequestGet({request,env}){
  const u=new URL(request.url);if(u.searchParams.get('mode')!=='rank')return json({ok:false,error:'mode=rank required'},400);
  if(!env.NEON_DATABASE_URL)return json({ok:false,error:'NEON_DATABASE_URL não configurada'},503);
- const auth=await getNeonAuthUser(request,env);if(!auth)return json({ok:false,error:'UNAUTHORIZED'},401);
+ const auth=await authenticatePayment(request,env);if(!auth)return json({ok:false,error:'UNAUTHORIZED'},401);
  const sql=neon(env.NEON_DATABASE_URL),user=await applicationUser(sql,auth);if(!user||!canCharge(user))return json({ok:false,error:'FORBIDDEN'},403);
  const amount=money(u.searchParams.get('amount')),method=clean(u.searchParams.get('method')||'pix').toLowerCase(),installments=Number(u.searchParams.get('installments')||1);
  if(!(amount>0)||!['pix','debit_card','card'].includes(method))return json({ok:false,error:'amount/method inválido'},400);
@@ -104,7 +111,7 @@ export async function onRequestGet({request,env}){
 }
 export async function onRequestPost({request,env}){
  if(!env.NEON_DATABASE_URL)return json({ok:false,error:'NEON_DATABASE_URL não configurada'},503);
- const auth=await getNeonAuthUser(request,env);if(!auth)return json({ok:false,error:'UNAUTHORIZED'},401);
+ const auth=await authenticatePayment(request,env);if(!auth)return json({ok:false,error:'UNAUTHORIZED'},401);
  let body;try{body=await request.json()}catch{return json({ok:false,error:'INVALID_JSON'},400)}
  if(!body||typeof body!=='object'||Array.isArray(body))return json({ok:false,error:'INVALID_BODY'},400);
  const sql=neon(env.NEON_DATABASE_URL),user=await applicationUser(sql,auth);if(!user||!canCharge(user))return json({ok:false,error:'FORBIDDEN'},403);
