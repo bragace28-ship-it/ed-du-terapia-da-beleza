@@ -428,10 +428,10 @@ if (!commandCheckoutSource.includes('id="v52RankInstallments" style="display:non
   throw new Error('Credit-card checkout must expose a valid 1–6 installment selector.');
 console.log('Agenda edit persistence, generic write guard and installment checkout QA: PASS');
 if (!commandRuntimeSource.includes('Array.isArray(data().commands)?data().commands') ||
-    !commandRuntimeSource.includes('A comanda precisa ter ao menos um item e valor total maior que zero antes de fechar.'))
+    !commandRuntimeSource.includes('A comanda precisa ter ao menos um item e total válido antes de fechar.'))
   throw new Error('Command list must use Neon as the source of truth and reject empty command closure.');
 if (!commandApiSourceForQA.includes('!Number.isFinite(discount)') ||
-    !commandApiSourceForQA.includes('AND c.total>0') ||
+    !commandApiSourceForQA.includes("CASE WHEN c.total=0 THEN 'paid' ELSE 'awaiting_payment' END") ||
     !commandApiSourceForQA.includes('COMMAND_EMPTY_OR_HAS_ACTIVE_PAYMENT_OR_NOT_OPEN'))
   throw new Error('Command API must validate financial totals and refuse invalid close operations.');
 console.log('Neon source-of-truth and command financial guard QA: PASS');
@@ -443,6 +443,10 @@ if (!agendaSyncSource.includes("!['requested','pending','solicitado'].includes(S
   throw new Error('Google Calendar must not receive pending appointment requests as confirmed events.');
 if (!agendaWorkflowSource.includes('Google Calendar start sync failed'))
   throw new Error('Starting an appointment must synchronize its calendar event.');
+if (!agendaWorkflowSource.includes("rollback:true") || !appointmentApiSource.includes('INVALID_STATUS_TRANSITION') || !appointmentApiSource.includes("a.status NOT IN ('in_progress','completed','cancelled','canceled','no_show')"))
+  throw new Error('Agenda lifecycle must reject reopening or rescheduling terminal appointments.');
+if (!commandApiSourceForQA.includes("CASE WHEN c.total=0 THEN 'paid' ELSE 'awaiting_payment' END") || !commandRuntimeSource.includes("['awaiting_payment','paid'].includes(String(saved.status||'').toLowerCase())"))
+  throw new Error('Zero-balance commands with items must close as paid without sending a gateway charge.');
 
 
 
