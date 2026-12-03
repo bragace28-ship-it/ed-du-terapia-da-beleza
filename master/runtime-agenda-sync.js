@@ -277,6 +277,7 @@
       if (!saved?.id || !serviceLinks.length) throw new Error('O Neon não confirmou o agendamento e seus serviços.');
       window.data.appointmentServices = [...serviceLinks, ...rows('appointmentServices').filter(x => x.appointment_id !== saved.id)];
       const hydrated = hydrateAppointment({ ...saved, service:serviceName, client:clientName, professional:professionalName });
+      try { if(typeof window.edduGoogleCalendarSync==='function') void window.edduGoogleCalendarSync(hydrated,'create'); } catch(googleError) { console.error('[EDDU] Google Calendar create enqueue failed',googleError); }
       window.data.appointments = [hydrated, ...rows('appointments').filter(x => x.id !== saved.id)];
       try { if (typeof window.syncAgendaCalendarM === 'function') window.syncAgendaCalendarM(); } catch (_) {}
       try { if (typeof window.EDDU_NEON_SYNC === 'function') await window.EDDU_NEON_SYNC(); } catch (syncError) { console.error('[EDDU] post-appointment refresh failed', syncError); }
