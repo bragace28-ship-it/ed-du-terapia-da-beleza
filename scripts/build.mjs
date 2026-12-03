@@ -30,6 +30,7 @@ const validationFiles=[
   'master/neon-live-bridge.js',
   'master/runtime-neon-persistence.js',
   'master/runtime-client-registration.js',
+  'master/runtime-neon-catalog-management.js',
   'master/runtime-agenda-sync.js',
   'master/runtime-command-operations.js',
   'master/runtime-agenda-workflow.js',
