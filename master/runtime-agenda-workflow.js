@@ -23,8 +23,15 @@
  const localTime=v=>{const d=new Date(v);if(!Number.isFinite(d.getTime()))return '';return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');};
  const refresh=async()=>{try{await window.EDDU_NEON_SYNC?.();}catch(e){console.error('[EDDU] agenda refresh failed',e);}if(typeof window.render==='function')window.render('agenda');};
  const getAppointment=id=>rows('appointments').find(a=>a.id===id);
- function findCardAppointment(card,used){
-  const text=String(card.innerText||card.textContent||'').replace(/\s+/g,' ').trim(),time=(text.match(/\b\d{1,2}:\d{2}\b/)||[])[0];
+ function findCardAppointment(card,editButton,used){
+  const onclick=String(editButton?.getAttribute('onclick')||'');
+  const match=onclick.match(/openAgendaEditM\\s*\\(\\s*['"]([^'"]+)['"]\\s*\\)/);
+  if(match){
+   const exact=getAppointment(match[1]);
+   if(exact&&!used.has(exact.id))return exact;
+  }
+  // Fallback only for legacy cards without an explicit appointment id.
+  const text=String(card.innerText||card.textContent||'').replace(/\\s+/g,' ').trim(),time=(text.match(/\\b\\d{1,2}:\\d{2}\\b/)||[])[0];
   const day=window.__EDDU_SELECTED_DAY||window.selectedDayM||localDate(new Date());
   const candidates=rows('appointments').filter(a=>localDate(a.starts_at)===day&&!used.has(a.id));
   const client=candidates.find(a=>{const name=rows('clients').find(x=>x.id===a.client_id)?.name;return name&&text.toLocaleLowerCase('pt-BR').includes(name.toLocaleLowerCase('pt-BR'))&&(!time||localTime(a.starts_at)===time);});
@@ -51,13 +58,13 @@
   root.querySelectorAll('button,a,[role="button"]').forEach(button=>{
    if(!/editar agendamento/i.test(button.textContent||''))return;
    const card=button.closest('.option,.card,article,[class*="appointment"],[class*="booking"]')||button.parentElement;if(!card||card.querySelector('.eddu-agenda-lifecycle'))return;
-   const apt=findCardAppointment(card,used);if(!apt)return;used.add(apt.id);
-   const status=String(apt.status||'confirmed').toLowerCase(),terminal=['cancelled','completed','no_show'].includes(status);
+   const apt=findCardAppointment(card,button,used);if(!apt)return;used.add(apt.id);
+   const status=String(apt.status||'confirmed').toLowerCase(),terminal=['cancelled','completed','no_show'].includes(status),inProgress=status==='in_progress';
    const box=document.createElement('div');box.className='eddu-agenda-lifecycle';
    const btn=(action,label,primary=false)=>{const b=document.createElement('button');b.type='button';b.className='btn'+(primary?' primary':'');b.textContent=label;b.dataset.edduAgendaAction=action;b.dataset.appointmentId=apt.id;return b;};
-   if(!terminal&&status!=='in_progress')box.appendChild(btn('start','▶ Iniciar atendimento',true));
-   if(!terminal)box.appendChild(btn('cancel','Cancelar atendimento'));
-   if(!terminal)box.appendChild(btn('reschedule','Reagendar atendimento'));
+   if(!terminal&&!inProgress)box.appendChild(btn('start','▶ Iniciar atendimento',true));
+   if(!terminal&&!inProgress){box.appendChild(btn('cancel','Cancelar atendimento'));box.appendChild(btn('reschedule','Reagendar atendimento'));}
+   if(inProgress){const note=document.createElement('p');note.className='sub eddu-agenda-incomplete';note.setAttribute('role','status');note.textContent='Atendimento iniciado. Continue o trabalho pela comanda vinculada.';box.appendChild(note);}
    if(!apt.client_id||!apt.professional_id){const note=document.createElement('p');note.className='sub eddu-agenda-incomplete';note.setAttribute('role','status');note.textContent='Cadastro incompleto: confira cliente e profissional antes de iniciar.';box.appendChild(note);}
    card.style.display='block';card.style.width='100%';card.style.maxWidth='100%';card.style.minWidth='0';card.style.boxSizing='border-box';card.style.overflow='visible';
    card.appendChild(box);
@@ -75,6 +82,10 @@
  }
  async function reschedule(id){
   const apt=getAppointment(id);if(!apt)throw new Error('Agendamento não encontrado.');
+  const currentStatus=String(apt.status||'').toLowerCase();
+  if(['in_progress','completed','cancelled','canceled','no_show'].includes(currentStatus))throw new Error('Este atendimento já foi iniciado ou encerrado e não pode ser reagendado.');
+  const linkedCommand=rows('commands').find(c=>c.appointment_id===id&&!['cancelled','canceled','refunded'].includes(String(c.status||'').toLowerCase()));
+  if(linkedCommand)throw new Error('Este agendamento já possui uma comanda vinculada. Regularize a comanda antes de reagendar.');
   const date=$('edduRescheduleDate')?.value,start=$('edduRescheduleStart')?.value,end=$('edduRescheduleEnd')?.value;
   if(!date||!start||!end||end<=start)throw new Error('Informe uma data e horários válidos.');
   const starts=new Date(date+'T'+start+':00'),ends=new Date(date+'T'+end+':00');
@@ -90,7 +101,10 @@
   const apt=getAppointment(id);if(!apt)throw new Error('Agendamento não encontrado.');
   if(!apt.client_id||!apt.professional_id)throw new Error('Este agendamento está incompleto. Corrija cliente e profissional antes de iniciar.');
   if(['cancelled','completed','no_show'].includes(String(apt.status).toLowerCase()))throw new Error('Este agendamento já foi encerrado.');
-  const existing=rows('commands').find(c=>c.appointment_id===id&&!['cancelled','closed','paid','refunded'].includes(String(c.status||'').toLowerCase()));
+  const linkedCommand=rows('commands').find(c=>c.appointment_id===id&&!['cancelled','canceled','refunded'].includes(String(c.status||'').toLowerCase()));
+  const linkedStatus=String(linkedCommand?.status||'').toLowerCase();
+  if(linkedCommand&&!['open','in_service'].includes(linkedStatus))throw new Error('Este agendamento já possui uma comanda fechada ou enviada ao pagamento. Consulte Comandas antes de continuar.');
+  const existing=rows('commands').find(c=>c.appointment_id===id&&['open','in_service'].includes(String(c.status||'').toLowerCase()));
   if(existing){
    const statusSaved=await updateAppointment(id,{status:'in_progress'});
    if(!statusSaved?.id)throw new Error('O Neon não confirmou o início do atendimento.');
@@ -112,7 +126,7 @@
    if(!window.__EDDU_COMMAND_DRAFT||window.__EDDU_COMMAND_DRAFT.appointmentId!==id)throw new Error('Não foi possível preparar a comanda deste agendamento.');
    await window.edduSaveCommandDraft();
    try{await window.EDDU_NEON_SYNC?.();}catch(e){console.error('[EDDU] start appointment sync failed',e);}
-   const created=rows('commands').find(c=>c.appointment_id===id&&!['cancelled','closed','paid','refunded'].includes(String(c.status||'').toLowerCase()));
+   const created=rows('commands').find(c=>c.appointment_id===id&&['open','in_service'].includes(String(c.status||'').toLowerCase()));
    if(!created?.id)throw new Error('A comanda não foi localizada após a sincronização confirmada com o Neon.');
    if(typeof window.edduOpenCommandForEdit==='function')window.edduOpenCommandForEdit(created.id);
    else{window.__EDDU_COMMAND_MODE='list';window.__EDDU_COMMAND_DRAFT=null;window.state=window.state||{};window.state.activeCommandId=created.id;if(typeof window.render==='function')window.render('command');else window.openSheet?.('command');}
@@ -124,6 +138,10 @@
  }
  async function cancelAppointment(id){
   const apt=getAppointment(id);if(!apt)throw new Error('Agendamento não encontrado.');
+  const currentStatus=String(apt.status||'').toLowerCase();
+  if(['in_progress','completed','cancelled','canceled','no_show'].includes(currentStatus))throw new Error('Este atendimento já foi iniciado ou encerrado e não pode ser cancelado por esta ação.');
+  const linkedCommand=rows('commands').find(c=>c.appointment_id===id&&!['cancelled','canceled','refunded'].includes(String(c.status||'').toLowerCase()));
+  if(linkedCommand)throw new Error('Este agendamento já possui uma comanda vinculada. Regularize a comanda antes de cancelar o atendimento.');
   if(!confirm('Cancelar este atendimento? O cliente também verá o status atualizado.'))return;
   const saved=await updateAppointment(id,{status:'cancelled'});if(!saved?.id)throw new Error('O Neon não confirmou o cancelamento.');
   try{if(typeof window.edduGoogleCalendarSync==='function')void window.edduGoogleCalendarSync({...apt,...saved,status:'Cancelado'},'cancel');}catch(googleError){console.error('[EDDU] Google Calendar cancel enqueue failed',googleError);}
