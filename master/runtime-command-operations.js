@@ -42,11 +42,20 @@
       (isPaid?'<span class="sub">Registro encerrado</span>':'')+'</div></article>';
   }
   function renderList(){
-    const commands=activeCommands(),opened=commands.filter(c=>openStatuses.includes(String(c.status||'open').toLowerCase())),history=commands.filter(c=>!openStatuses.includes(String(c.status||'open').toLowerCase()));
-    return '<h2>Central de Comandas</h2><p class="sub">Acompanhe atendimentos em aberto, lançamentos e pagamentos.</p>'+
-      '<div class="grid2"><button type="button" class="btn primary" data-eddu-command-action="new">＋ Lançar comanda no Neon</button><button type="button" class="btn" data-eddu-command-action="reload">Atualizar comandas</button></div>'+
-      '<h3>Comandas em aberto ('+opened.length+')</h3>'+(opened.length?opened.sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||''))).map(commandCard).join(''):'<p class="sub">Nenhuma comanda em aberto.</p>')+
-      '<h3>Histórico ('+history.length+')</h3>'+(history.length?history.sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||''))).map(commandCard).join(''):'<p class="sub">Nenhuma comanda finalizada ou cancelada.</p>');
+    const commands=activeCommands();
+    const opened=commands.filter(c=>String(c.status||'open').toLowerCase()==='open');
+    const awaiting=commands.filter(c=>['awaiting_payment','payment_pending'].includes(String(c.status||'').toLowerCase()));
+    const history=commands.filter(c=>!openStatuses.includes(String(c.status||'open').toLowerCase()));
+    const filter=['open','awaiting','history'].includes(window.__EDDU_COMMAND_FILTER)?window.__EDDU_COMMAND_FILTER:'open';
+    const list=filter==='awaiting'?awaiting:filter==='history'?history:opened;
+    const title=filter==='awaiting'?'Comandas aguardando pagamento':filter==='history'?'Histórico de comandas':'Comandas em aberto';
+    const sorted=list.slice().sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||'')));
+    const tab=(key,label,count)=>'<button type="button" class="btn '+(filter===key?'primary':'')+'" data-eddu-command-action="filter-'+key+'" aria-pressed="'+String(filter===key)+'">'+label+' ('+count+')</button>';
+    return '<h2>Central de Comandas</h2><p class="sub">Lançamentos, atendimentos em aberto e pagamentos pendentes em áreas separadas.</p>'+
+      '<div class="grid2"><button type="button" class="btn primary" data-eddu-command-action="new">＋ Lançar comanda</button><button type="button" class="btn" data-eddu-command-action="reload">↻ Atualizar comandas</button></div>'+
+      '<div class="grid2" style="margin-top:8px">'+tab('open','Comandas em aberto',opened.length)+tab('awaiting','Aguardando pagamento',awaiting.length)+'</div>'+
+      '<div style="margin-top:8px">'+tab('history','Histórico',history.length)+'</div>'+
+      '<h3>'+title+' ('+list.length+')</h3>'+(sorted.length?sorted.map(commandCard).join(''):'<p class="sub">'+(filter==='awaiting'?'Nenhuma comanda aguardando pagamento.':filter==='history'?'Nenhuma comanda no histórico.':'Nenhuma comanda em aberto.')+'</p>');
   }
   function renderForm(){
     const d=window.__EDDU_COMMAND_DRAFT||{id:null,clientId:'',professionalId:'',appointmentId:'',items:[],coupon:null,couponCode:''};
@@ -156,6 +165,10 @@
     const action=b.dataset.edduCommandAction,id=b.dataset.commandId;
     try{
       if(action==='new')draftNew();
+      else if(action==='filter-open'||action==='filter-awaiting'||action==='filter-history'){
+        window.__EDDU_COMMAND_FILTER=action==='filter-awaiting'?'awaiting':action==='filter-history'?'history':'open';
+        window.__EDDU_COMMAND_MODE='list';refresh();
+      }
       else if(action==='reload'){await api();await window.EDDU_NEON_SYNC?.();window.__EDDU_COMMAND_MODE='list';refresh();}
       else if(action==='back'){window.__EDDU_COMMAND_DRAFT=null;window.__EDDU_COMMAND_MODE='list';window.toast?.('Operação cancelada. Nenhuma comanda foi gravada.');refresh();}
       else if(action==='edit'){const c=activeCommands().find(x=>x.id===id);if(!c)throw new Error('Comanda não encontrada.');draftFromCommand(c);}
