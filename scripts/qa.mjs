@@ -433,4 +433,15 @@ if (!reconciliationRuntimeSource.includes("fetch('/api/reconciliation'") ||
 console.log('Finance payables, receivables, reconciliation and OCR-route Neon QA: PASS');
 
 
-
+const financeRlsMigrationSource = await readFile('db/008_finance_two_admin_restriction.sql','utf8');
+if (!dataApiSource.includes('EXCLUSIVE_FINANCE_TABLES') ||
+    !dataApiSource.includes('EXCLUSIVE_FINANCE_TABLES.has(table)') ||
+    !dataApiSource.includes('isExclusivePayableAdmin(user,authUser)'))
+  throw new Error('Generic Neon data API must restrict every finance table to the two authorized administrators.');
+if (!financeRlsMigrationSource.includes('AS RESTRICTIVE') ||
+    !financeRlsMigrationSource.includes('public.is_eddu_finance_admin()') ||
+    !financeRlsMigrationSource.includes("'receivables'") ||
+    !financeRlsMigrationSource.includes("'financial_transactions'") ||
+    !financeRlsMigrationSource.includes("'bank_transactions'"))
+  throw new Error('Neon RLS migration must apply restrictive two-admin policy to all financial tables.');
+console.log('Finance two-administrator API and RLS QA: PASS');
