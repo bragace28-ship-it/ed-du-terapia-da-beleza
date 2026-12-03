@@ -169,5 +169,20 @@
   }catch(error){booking.error=String(error.message||error);window.toast?.(booking.error);}
   finally{booking.saving=false;button.dataset.busy='0';if(document.getElementById('shade')?.classList.contains('show')&&document.getElementById('view')?.innerText?.includes('Agendar atendimento'))window.render?.('booking');}
  });
+
+ /* Google Calendar OAuth entrypoint is same-origin; never accept a user-supplied event endpoint. */
+ window.startGoogleCalendarOAuthV13=function(){
+  const endpoint='/api/google-calendar';
+  window.open(endpoint,'_blank','noopener');
+ };
+ window.saveGoogleCalendarConfigV13=function(){
+  const key='eddu_google_calendar_master_v13';let config={};
+  try{config=JSON.parse(localStorage.getItem(key)||'{}')}catch{}
+  const reminder=Number(document.getElementById('gcReminderV13')?.value||30);
+  const typed=String(document.getElementById('gcEndpointV13')?.value||'/api/google-calendar').trim();
+  if(typed!=='/api/google-calendar'){window.toast?.('O endpoint de segurança é fixo e não pode ser alterado.');return;}
+  config.endpoint='/api/google-calendar';config.reminderMinutes=[30,60].includes(reminder)?reminder:30;
+  localStorage.setItem(key,JSON.stringify(config));window.toast?.('Configuração do Google Agenda salva.');window.openSheet?.('settings');
+ };
  window.EDDU_CLIENT_PORTAL_RUNTIME_READY=true;
 })();
