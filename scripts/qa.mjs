@@ -415,7 +415,7 @@ if (!agendaSyncSource.includes('window.openAgendaEditM = async function (id)') |
     !agendaSyncSource.includes('apt-edit-service-checkbox') || !agendaSyncSource.includes('aptEditServicesSummary') ||
     !agendaSyncSource.includes('window.saveAgendaEditServiceM'))
   throw new Error('Agenda edit must persist client, professional, multiple services, custom service, prices and duration.');
-if (!appointmentApiSource.includes("const fullEdit=['client_id','professional_id','services','starts_at','ends_at']") ||
+if (!appointmentApiSource.includes("const fullEdit=['client_id','professional_id','services']") ||
     !appointmentApiSource.includes('removed_services') || !appointmentApiSource.includes('jsonb_to_recordset') ||
     !appointmentApiSource.includes("b.professional_id=${body.professional_id} OR b.professional_id IS NULL"))
   throw new Error('Agenda edit must atomically update appointment fields, service links and global schedule conflicts.');
@@ -433,5 +433,12 @@ if (!commandApiSourceForQA.includes('!Number.isFinite(discount)') ||
     !commandApiSourceForQA.includes('COMMAND_EMPTY_OR_HAS_ACTIVE_PAYMENT_OR_NOT_OPEN'))
   throw new Error('Command API must validate financial totals and refuse invalid close operations.');
 console.log('Neon source-of-truth and command financial guard QA: PASS');
+if (!commandApiSourceForQA.includes("status IN ('open','in_service') RETURNING *"))
+  throw new Error('In-service commands must remain editable through the Neon command API.');
+if (!agendaSyncSource.includes("!['requested','pending','solicitado'].includes(String(hydrated.status||'').toLowerCase())"))
+  throw new Error('Google Calendar must not receive pending appointment requests as confirmed events.');
+if (!agendaWorkflowSource.includes('Google Calendar start sync failed'))
+  throw new Error('Starting an appointment must synchronize its calendar event.');
+
 
 
