@@ -54,8 +54,9 @@
      total+=Number.isFinite(value)&&value>=0?value:0;
      minutes+=o.duration;
     }
-    o.box.dispatchEvent(new Event('change',{bubbles:true}));
    });
+   const summaryTrigger=opts.find(o=>o.box.checked)?.box||opts[0]?.box;
+   summaryTrigger?.dispatchEvent(new Event('change',{bubbles:true}));
    if(toggle){
     toggle.textContent=count?'Serviços selecionados ('+count+') · Editar':'Selecionar serviços';
     toggle.setAttribute('aria-expanded',String(!dropdown.hidden));
@@ -70,24 +71,28 @@
   });
   visibleBoxes.forEach(input=>input.addEventListener('change',update));
   priceInputs.forEach(input=>input.addEventListener('input',update));
-  document.addEventListener('click',event=>{
-   if(!list.contains(event.target)||event.target.closest('#edduAddServiceFromAgenda')){
-    dropdown.hidden=true;
-    toggle?.setAttribute('aria-expanded','false');
-   }
-  });
-  document.addEventListener('keydown',event=>{
-   if(event.key==='Escape'&&!dropdown.hidden){
-    dropdown.hidden=true;
-    toggle?.setAttribute('aria-expanded','false');
-   }
-  });
   document.getElementById('edduAddServiceFromAgenda')?.addEventListener('click',()=>{
    if(typeof window.openAgendaServiceCreateM==='function')window.openAgendaServiceCreateM();
    else window.toast?.('Cadastro de serviço não carregado.');
   });
   update();
  }
+ document.addEventListener('click',event=>{
+  const list=document.getElementById('aptServicesList');
+  const dropdown=list?.querySelector('#edduAgendaServiceDropdown');
+  if(!list||!dropdown||dropdown.hidden)return;
+  if(!list.contains(event.target)||event.target?.closest?.('#edduAddServiceFromAgenda')){
+   dropdown.hidden=true;
+   document.getElementById('edduAgendaServiceToggle')?.setAttribute('aria-expanded','false');
+  }
+ });
+ document.addEventListener('keydown',event=>{
+  if(event.key!=='Escape')return;
+  const dropdown=document.getElementById('edduAgendaServiceDropdown');
+  if(!dropdown||dropdown.hidden)return;
+  dropdown.hidden=true;
+  document.getElementById('edduAgendaServiceToggle')?.setAttribute('aria-expanded','false');
+ });
  const observer=new MutationObserver(upgrade);
  if(document.body)observer.observe(document.body,{childList:true,subtree:true});
  document.addEventListener('click',e=>{if(e.target?.closest('[onclick*="openAgendaAddM"]'))setTimeout(upgrade,250);},true);
