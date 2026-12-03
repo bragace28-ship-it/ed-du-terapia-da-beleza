@@ -34,7 +34,7 @@ function validate(body){
   if(!['service','product'].includes(x.item_type))throw new Error('Tipo de item inválido.');
   if(!String(x.description||'').trim())throw new Error('Descrição do item obrigatória.');
   const quantity=Number(x.quantity),unit_price=Number(x.unit_price),total=Number(x.total);
-  if(!Number.isFinite(quantity)||quantity<=0||!Number.isFinite(unit_price)||unit_price<0||!Number.isFinite(total)||total<0)throw new Error('Confira quantidades e preços dos itens.');
+  if(!Number.isFinite(quantity)||quantity<=0||!Number.isFinite(unit_price)||unit_price<0||!Number.isFinite(total)||total<0||Math.abs(total-quantity*unit_price)>0.01)throw new Error('Confira quantidades, preços e totais dos itens.');
   if(x.service_id&&!validUuid(x.service_id))throw new Error('Serviço inválido.');
   if(x.product_id&&!validUuid(x.product_id))throw new Error('Produto inválido.');
   return {item_type:x.item_type,service_id:x.service_id||null,product_id:x.product_id||null,description:String(x.description).trim(),quantity,unit_price,total,professional_id:body.professional_id,unit_cost:Number(x.unit_cost||0),commission_percent:Number(x.commission_percent||0)};
@@ -45,14 +45,35 @@ function validate(body){
 }
 export async function onRequest({request,env}){
  if(!env.NEON_DATABASE_URL)return json({ok:false,error:'DATABASE_NOT_CONFIGURED'},503);
- if(!['POST','PATCH'].includes(request.method))return json({ok:false,error:'METHOD_NOT_ALLOWED'},405);
+ if(!['POST','PATCH','DELETE'].includes(request.method))return json({ok:false,error:'METHOD_NOT_ALLOWED'},405);
  const origin=request.headers.get('Origin');try{if(!origin||new URL(origin).origin!==new URL(request.url).origin)return json({ok:false,error:'INVALID_ORIGIN'},403);}catch{return json({ok:false,error:'INVALID_ORIGIN'},403);}
  const auth=await authenticate(request,env);
  if(!auth)return json({ok:false,error:'UNAUTHORIZED'},401);
  try{
   const sql=neon(env.NEON_DATABASE_URL),user=await appUser(sql,auth);
   if(!user)return json({ok:false,error:'APPLICATION_USER_NOT_ACTIVE'},403);if(!permitted(user))return json({ok:false,error:'FORBIDDEN'},403);
-  const body=await request.json(),v=validate(body);
+  const body=await request.json();
+  if(request.method==='DELETE'){
+   if(!validUuid(body.id))return json({ok:false,error:'ID_REQUIRED'},400);
+   const removed=await sql`
+    WITH target AS MATERIALIZED (
+     SELECT c.id FROM public.commands c
+     WHERE c.id=${body.id} AND c.status='open'
+       AND NOT EXISTS (SELECT 1 FROM public.payments p WHERE p.command_id=c.id)
+     FOR UPDATE
+    ), removed_items AS (
+     DELETE FROM public.command_items i USING target t WHERE i.command_id=t.id RETURNING i.id
+    ), removed_command AS (
+     DELETE FROM public.commands c USING target t
+     WHERE c.id=t.id AND (SELECT count(*) FROM removed_items)>=0
+     RETURNING c.id
+    )
+    SELECT c.id,(SELECT count(*) FROM removed_items)::int AS deleted_items FROM removed_command c
+   `;
+   if(removed.length!==1)return json({ok:false,error:'COMMAND_NOT_FOUND_NOT_OPEN_OR_HAS_PAYMENT'},409);
+   return json({ok:true,id:removed[0].id,deletedItems:Number(removed[0].deleted_items||0)});
+  }
+  const v=validate(body);
   if(request.method==='POST'){
    const rows=await sql`
     WITH new_command AS (
@@ -60,8 +81,8 @@ export async function onRequest({request,env}){
      VALUES(${body.client_id},${body.professional_id},${body.appointment_id||null},'open',${v.subtotal},${v.discount},${v.discount_reason},${v.total},${auth.id})
      RETURNING *
     ), new_items AS (
-     INSERT INTO public.command_items(command_id,item_type,service_id,product_id,description,quantity,unit_price,professional_id,unit_cost,commission_percent)
-     SELECT c.id,x.item_type,x.service_id,x.product_id,x.description,x.quantity,x.unit_price,x.professional_id,x.unit_cost,x.commission_percent
+     INSERT INTO public.command_items(command_id,item_type,service_id,product_id,description,quantity,unit_price,total,professional_id,unit_cost,commission_percent)
+     SELECT c.id,x.item_type,x.service_id,x.product_id,x.description,x.quantity,x.unit_price,x.total,x.professional_id,x.unit_cost,x.commission_percent
      FROM new_command c CROSS JOIN jsonb_to_recordset(${JSON.stringify(v.items)}::jsonb) AS x(item_type text,service_id uuid,product_id uuid,description text,quantity numeric,unit_price numeric,total numeric,professional_id uuid,unit_cost numeric,commission_percent numeric)
      RETURNING *
     )
@@ -78,8 +99,8 @@ export async function onRequest({request,env}){
    ), deleted_items AS (
     DELETE FROM public.command_items WHERE command_id IN (SELECT id FROM changed_command) RETURNING id
    ), new_items AS (
-    INSERT INTO public.command_items(command_id,item_type,service_id,product_id,description,quantity,unit_price,professional_id,unit_cost,commission_percent)
-    SELECT c.id,x.item_type,x.service_id,x.product_id,x.description,x.quantity,x.unit_price,x.professional_id,x.unit_cost,x.commission_percent
+    INSERT INTO public.command_items(command_id,item_type,service_id,product_id,description,quantity,unit_price,total,professional_id,unit_cost,commission_percent)
+    SELECT c.id,x.item_type,x.service_id,x.product_id,x.description,x.quantity,x.unit_price,x.total,x.professional_id,x.unit_cost,x.commission_percent
     FROM changed_command c CROSS JOIN (SELECT count(*) FROM deleted_items) gone CROSS JOIN jsonb_to_recordset(${JSON.stringify(v.items)}::jsonb) AS x(item_type text,service_id uuid,product_id uuid,description text,quantity numeric,unit_price numeric,total numeric,professional_id uuid,unit_cost numeric,commission_percent numeric)
     RETURNING *
    )
