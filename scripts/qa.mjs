@@ -38,6 +38,7 @@ const e2eReleaseGateSource = await readFile('scripts/e2e-release-gate.mjs','utf8
 const buildSource = await readFile('scripts/build.mjs','utf8');
 const clientRegistrationSource = await readFile('master/runtime-client-registration.js','utf8');
 const catalogRuntimeSource = await readFile('master/runtime-neon-catalog-management.js','utf8');
+const couponsRuntimeSource = await readFile('master/runtime-neon-coupons.js','utf8');
 
 const commandApiSourceForQA = await readFile('functions/api/commands.js','utf8');
 const commandItemInsertStatements = commandApiSourceForQA.split('\n').filter(line=>line.includes('INSERT INTO public.command_items('));
@@ -501,3 +502,24 @@ if (!buildSource.includes("'master/runtime-neon-catalog-management.js'") ||
     !buildSource.includes("'master/runtime-neon-reconciliation.js'"))
   throw new Error('Catalog and reconciliation runtimes must be included in the canonical Cloudflare build.');
 console.log('Client, professional, service and product catalog Neon CRUD QA: PASS');
+
+
+if (!couponsRuntimeSource.includes("window.views.coupons=function()") ||
+    !couponsRuntimeSource.includes("db.insert('coupons',{") ||
+    !couponsRuntimeSource.includes("db.update('coupons',row.id,{active:next})") ||
+    !couponsRuntimeSource.includes("window.EDDU_COUPON_POOL") ||
+    !couponsRuntimeSource.includes("metadata:{source:'manual',client_id:client?.id||null,client_name:client?.name||null,service_name:service?.name||null}"))
+  throw new Error('Coupon create, list, copy/share and activation must persist to Neon using the approved unique-code pool.');
+if (!commandApiSourceForQA.includes('async function validateCoupon(sql,code') ||
+    !commandApiSourceForQA.includes("coupon_used AS (") ||
+    !commandApiSourceForQA.includes("usage_count=usage_count+1") ||
+    !commandApiSourceForQA.includes("usage_limit IS NULL OR usage_count<usage_limit") ||
+    !commandApiSourceForQA.includes("coupon_released AS (") ||
+    !commandRuntimeSource.includes("coupon_code:d.coupon?.code||null") ||
+    !commandRuntimeSource.includes("type==='service'"))
+  throw new Error('Coupon redemption must be validated server-side and usage consumed/released atomically with command save.');
+if (commandApiSourceForQA.includes("coupon usage counter update failed"))
+  throw new Error('Coupon usage must not be incremented in a separate client-side write.');
+if (!buildSource.includes("'master/runtime-neon-coupons.js'"))
+  throw new Error('Neon-backed coupon runtime must be included in the Cloudflare build.');
+console.log('Coupon administration and atomic command redemption QA: PASS');
