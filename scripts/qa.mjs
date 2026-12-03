@@ -373,7 +373,7 @@ if (!commandCheckoutSource.includes("el.matches?.('[data-eddu-command-action]')"
   throw new Error('Legacy click interception must not hijack command actions or expose an inert PDV placeholder.');
 if (!agendaWorkflowSource.includes('findCardAppointment(card,editButton,used)') || !agendaWorkflowSource.includes('if(!terminal&&!inProgress)') || !agendaWorkflowSource.includes('comanda fechada ou enviada ao pagamento'))
   throw new Error('Agenda cards must bind lifecycle actions to the exact appointment and block invalid state transitions.');
-if (!commandRuntimeSource.includes("const existing=rows('commands').find(c=>c.appointment_id===id&&['open','in_service'].includes(String(c.status||'').toLowerCase()))") || !commandRuntimeSource.includes('comanda fechada ou enviada ao pagamento'))
+if (!agendaWorkflowSource.includes("const existing=rows('commands').find(c=>c.appointment_id===id&&['open','in_service'].includes(String(c.status||'').toLowerCase()))") || !agendaWorkflowSource.includes('comanda fechada ou enviada ao pagamento'))
   throw new Error('Starting an appointment must not reopen a command already sent to payment.');
 if (!commandRuntimeSource.includes('Comandas em aberto</b>') || !commandRuntimeSource.includes('＋ Lançar comanda'))
   throw new Error('Command hub must retain the approved three-action layout labels.');
