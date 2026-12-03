@@ -3,6 +3,9 @@
 (function () {
   'use strict';
   const $ = id => document.getElementById(id);
+  const activeField = id => document.querySelector('#shade.show .sheet [id="'+id+'"]') || $(id);
+  const digitsOnly = value => Array.from(String(value ?? '').normalize('NFKC')).filter(ch => ch >= '0' && ch <= '9').join('');
+  const maskCpf = value => { const d=digitsOnly(value).slice(0,11); if(d.length<=3)return d; if(d.length<=6)return d.slice(0,3)+'.'+d.slice(3); if(d.length<=9)return d.slice(0,3)+'.'+d.slice(3,6)+'.'+d.slice(6); return d.slice(0,3)+'.'+d.slice(3,6)+'.'+d.slice(6,9)+'-'+d.slice(9); };
   const rows = key => Array.isArray(window.data?.[key]) ? window.data[key] : [];
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const toast = message => { try { if (typeof window.toast === 'function') window.toast(message); else alert(message); } catch (_) {} };
@@ -83,7 +86,7 @@
       '<label>Nome completo *</label><input id="newClientName" autocomplete="name" maxlength="160" placeholder="Nome e sobrenome" required>'+
       '<label>WhatsApp</label><input id="newClientPhone" autocomplete="tel" inputmode="tel" maxlength="30" placeholder="(11) 99999-9999">'+
       '<label>E-mail</label><input id="newClientEmail" type="email" autocomplete="email" maxlength="254" placeholder="cliente@email.com">'+
-      '<label>CPF</label><input id="newClientCpf" inputmode="numeric" maxlength="14" placeholder="000.000.000-00">'+
+      '<label>CPF (opcional)</label><input id="newClientCpf" inputmode="numeric" autocomplete="off" maxlength="14" placeholder="000.000.000-00" aria-label="CPF (opcional)">'+
       '<label>Data de nascimento</label><input id="newClientBirthDate" type="date">'+
       '<label>Observações</label><textarea id="newClientNotes" rows="3" maxlength="3000" placeholder="Informações importantes sobre o cliente"></textarea>'+
       '<div id="edduClientSaveError" role="alert" aria-live="polite" style="display:none;color:#b42318;margin:10px 0"></div>'+
@@ -103,8 +106,8 @@
     // (capture listener + inline onclick) while Neon Auth was still resolving.
     if (creating) return;
     creating = true;
-    const button = $('edduSaveNewClient');
-    const errorNode = $('edduClientSaveError');
+    const button = activeField('edduSaveNewClient');
+    const errorNode = activeField('edduClientSaveError');
     const setError = message => {
       if (errorNode) {
         errorNode.textContent = message;
@@ -116,12 +119,12 @@
     if (button) { button.disabled = true; button.textContent = 'Validando e salvando…'; }
 
     // Snapshot the form before awaiting network/authentication.
-    const name = String($('newClientName')?.value || '').trim().replace(/\s+/g,' ');
-    const phone = String($('newClientPhone')?.value || '').trim();
-    const email = String($('newClientEmail')?.value || '').normalize('NFKC').trim().toLowerCase();
-    const cpf = String($('newClientCpf')?.value || '').replace(/\D/g,'');
-    const birthDate = String($('newClientBirthDate')?.value || '').trim();
-    const notes = String($('newClientNotes')?.value || '').trim();
+    const name = String(activeField('newClientName')?.value || '').trim().replace(/\s+/g,' ');
+    const phone = String(activeField('newClientPhone')?.value || '').trim();
+    const email = String(activeField('newClientEmail')?.value || '').normalize('NFKC').trim().toLowerCase();
+    const cpf = digitsOnly(activeField('newClientCpf')?.value || '');
+    const birthDate = String(activeField('newClientBirthDate')?.value || '').trim();
+    const notes = String(activeField('newClientNotes')?.value || '').trim();
 
     try {
       if (name.length < 2) throw new Error('Informe o nome completo do cliente.');
@@ -216,9 +219,9 @@
   window.saveRegisteredClient = async function (id) {
     try { await ensureNeon(); } catch (error) { toast('Não foi possível autenticar: '+String(error?.message || error)); return; }
     const c = findClient(id);
-    const name = String($('editClientName')?.value || '').trim();
-    const email = String($('editClientEmail')?.value || '').normalize('NFKC').trim().toLowerCase();
-    const cpf = String($('editClientCpf')?.value || '').replace(/\D/g,'');
+    const name = String(activeField('editClientName')?.value || '').trim();
+    const email = String(activeField('editClientEmail')?.value || '').normalize('NFKC').trim().toLowerCase();
+    const cpf = digitsOnly(activeField('editClientCpf')?.value || '');
     if (!c || name.length < 2) return toast('Informe o nome completo do cliente.');
     if (!validOptionalEmail(email)) return toast('E-mail inválido. Confira o endereço digitado ou deixe o campo vazio.');
     if (cpf && cpf.length !== 11) return toast('O CPF deve conter 11 números.');
@@ -282,6 +285,19 @@
       if (event.target?.tagName === 'BUTTON') return;
       event.preventDefault();
       if (typeof window.saveNewClient === 'function') window.saveNewClient();
+    }, true);
+  }
+  if (!window.__EDDU_CPF_MASK_BOUND) {
+    window.__EDDU_CPF_MASK_BOUND = true;
+    document.addEventListener('input', event => {
+      const input = event.target;
+      if (!input || !['newClientCpf','editClientCpf'].includes(input.id)) return;
+      const next = maskCpf(input.value);
+      if (input.value !== next) {
+        const end = input.selectionStart;
+        input.value = next;
+        try { input.setSelectionRange(Math.min(next.length,end),Math.min(next.length,end)); } catch (_) {}
+      }
     }, true);
   }
   window.EDDU_CLIENT_REGISTRATION_READY = true;
