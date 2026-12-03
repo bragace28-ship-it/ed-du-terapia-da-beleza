@@ -172,8 +172,20 @@
 
  /* Google Calendar OAuth entrypoint is same-origin; never accept a user-supplied event endpoint. */
  window.startGoogleCalendarOAuthV13=function(){
-  const endpoint='/api/google-calendar';
-  window.open(endpoint,'_blank','noopener');
+  const popup=window.open('about:blank','_blank');
+  if(!popup){window.toast?.('Permita a abertura da janela para conectar o Google Agenda.');return;}
+  (async()=>{
+   try{
+    const session=await window.EDDU_NEON_REFRESH_SESSION?.();
+    const data=session?.session||session?.data?.session||session;
+    const token=data?.token||data?.accessToken||data?.access_token;
+    if(!token)throw new Error('Sessão administrativa não disponível. Entre novamente.');
+    const response=await fetch('/api/google-calendar',{credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json',Authorization:'Bearer '+token}});
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok||!result.ok||!result.url)throw new Error(result.error||'Não foi possível iniciar o OAuth do Google.');
+    popup.location.replace(result.url);
+   }catch(error){popup.close();window.toast?.('Google Agenda: '+String(error.message||error));}
+  })();
  };
  window.saveGoogleCalendarConfigV13=function(){
   const key='eddu_google_calendar_master_v13';let config={};
