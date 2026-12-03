@@ -85,13 +85,16 @@ if (!agendaSyncSource.includes('function timeOptions(') ||
     !agendaSyncSource.includes('id="aptStart"') ||
     !agendaSyncSource.includes('id="aptEnd"'))
   throw new Error('Agenda start/end times must remain selectable time dropdowns.');
-if (!agendaSyncSource.includes('services:selectedServices.map(selected=>({service_id:selected.id,price:Number(selected.price_base ?? selected.price ?? 0),duration_minutes:Number(selected.duration_minutes||60)}))') ||
+if (!agendaSyncSource.includes('services:selectedServices.map(selected=>({service_id:selected.id,price:Number(selected.appointment_price),duration_minutes:Number(selected.appointment_duration)}))') ||
     !appointmentApiSource.includes('INSERT INTO public.appointment_services'))
   throw new Error('Agenda must persist each selected service in the atomic Neon appointment transaction.');
 if (!agendaRebuildSource.includes('data-eddu-agenda-service') ||
     !agendaRebuildSource.includes('apt-service-checkbox') ||
     !agendaRebuildSource.includes('edduAgendaServiceSummary') ||
-    !agendaRebuildSource.includes('edduAddServiceFromAgenda'))
+    !agendaRebuildSource.includes('edduAddServiceFromAgenda') ||
+    !agendaRebuildSource.includes('edduAgendaServiceToggle') ||
+    !agendaRebuildSource.includes('edduAgendaServiceDropdown') ||
+    !agendaRebuildSource.includes('data-eddu-service-price'))
   throw new Error('Multi-service checklist must preserve selected service inputs, show totals, and retain Add Service action.');
 if (!agendaDataGuardSource.includes('window.EDDU_AGENDA_DATA_GUARD_READY=true') || !agendaDataGuardSource.includes('if(Array.isArray(value))') || !html.includes('EDDU_AGENDA_DATA_GUARD_READY'))
   throw new Error('Agenda collection guard must normalize arrays before navigation and rendering.');
@@ -316,7 +319,7 @@ if (!agendaWorkflowSource.includes("button.closest('.option,.card,article")) thr
 if (!agendaWorkflowSource.includes('window.__EDDU_SELECTED_DAY')) throw new Error('Agenda lifecycle does not track the selected calendar day.');
 console.log('Persistent command authentication and per-appointment lifecycle regression QA: PASS');
 const clientAgendaSource = agendaSyncSource.slice(agendaSyncSource.indexOf('function clientAppointmentsView'),agendaSyncSource.indexOf("window.addEventListener('eddu-neon-data-loaded'"));
-for (const token of ['apt-service-checkbox','aptServicesSummary','selectedServices.map(selected=>({service_id:selected.id','price_base'])
+for (const token of ['apt-service-checkbox','aptServicesSummary','appointment_price','appointment_duration'])
   if (!agendaSyncSource.includes(token)) throw new Error('Professional multi-service booking or pricing is missing: '+token);
 if (!appointmentApiSource.includes('INSERT INTO public.appointment_services') || !appointmentApiSource.includes('jsonb_to_recordset') || !appointmentApiSource.includes('INSERT INTO public.appointments'))
   throw new Error('Multi-service appointments must be saved atomically with every appointment_services row in Neon.');
@@ -341,7 +344,7 @@ if (!commandApiSourceForQA.includes('jsonb_to_recordset') || !commandApiSourceFo
   throw new Error('Command save must persist command and items in one transaction.');
 if (!agendaWorkflowSource.includes('A comanda não foi localizada após a sincronização confirmada com o Neon.'))
   throw new Error('Agenda start flow must synchronize Neon before opening the linked command.');
-if (!agendaSyncSource.includes('#shade #aptServicesList>label:has(.apt-service-checkbox)') || !agendaSyncSource.includes('grid-template-columns:44px minmax(0,1fr)'))
+if (!agendaSyncSource.includes('.eddu-agenda-service-dropdown[hidden]') || !agendaSyncSource.includes('.eddu-agenda-service-option') || !agendaSyncSource.includes('grid-template-columns:minmax(0,1fr)'))
   throw new Error('Agenda mobile service rows must render checkbox and description in separate responsive columns.');
 console.log('Agenda and Command atomic save, checkout handoff and responsive QA: PASS');
 
