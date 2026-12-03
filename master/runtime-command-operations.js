@@ -7,6 +7,11 @@
   const money=v=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(Number(v)||0);
   const data=()=>window.data||(window.data={});
   const rows=k=>Array.isArray(data()[k])?data()[k]:[];
+  const blockingPayment=id=>rows('payments').some(p=>{
+    if(p.command_id!==id)return false;
+    const status=String(p.status||'').trim().toLowerCase();
+    return !['cancelled','canceled','failed','refunded','expired','rejected'].includes(status);
+  });
   const terminal=['paid','closed','cancelled','refunded'];
   const openStatuses=['open','in_service'];
   const awaitingStatuses=['awaiting_payment','payment_pending'];
@@ -172,7 +177,7 @@
     window.__EDDU_COMMAND_MODE='list';refresh();
   }
   async function cancelCommand(id){
-    if(rows('payments').some(p=>p.command_id===id&&['CHECKOUT_PENDING','PENDING','AWAITING_PAYMENT'].includes(String(p.status||'').toUpperCase())))throw new Error('Esta comanda já possui cobrança pendente. Cancele a cobrança no gateway antes de cancelar a comanda.');
+    if(blockingPayment(id))throw new Error('Esta comanda já possui uma cobrança ativa ou quitada. Cancele ou estorne a cobrança no gateway antes de cancelar a comanda.');
     const db=await api(),saved=await db.update('commands',id,{status:'cancelled'});
     if(!saved?.id||String(saved.status||'').toLowerCase()!=='cancelled')throw new Error('O Neon não confirmou o cancelamento da comanda.');
     data().commands=[saved,...rows('commands').filter(x=>x.id!==id)];window.state=window.state||{};window.state.commands=data().commands;
@@ -185,9 +190,13 @@
   async function removeCommand(id){
     const c=activeCommands().find(x=>x.id===id);if(!c)throw new Error('Comanda não encontrada.');
     if(String(c.status||'open').toLowerCase()!=='open')throw new Error('Só é possível excluir definitivamente comandas ainda não enviadas para pagamento. Para pagamentos pendentes, use o cancelamento.');
-    const db=await api(),items=rows('commandItems').filter(x=>x.command_id===id);
-    for(const item of items)await db.delete('command_items',item.id);
-    await db.delete('commands',id);
+    const session=await window.EDDU_NEON_REFRESH_SESSION?.();
+    const cached=window.__EDDU_NEON_SESSION_DATA||{};
+    const token=session?.session?.token||session?.session?.access_token||session?.token||session?.accessToken||session?.session?.accessToken||cached?.session?.token||cached?.session?.access_token||cached?.data?.session?.access_token||cached?.access_token||cached?.accessToken||cached?.token;
+    if(!token)throw new Error('Sessão autenticada do Neon indisponível. Entre novamente.');
+    const response=await fetch('/api/commands',{method:'DELETE',credentials:'include',cache:'no-store',headers:{Accept:'application/json','Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({id})});
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok||!result.ok)throw new Error(result.message||result.error||'O Neon não confirmou a exclusão da comanda ('+response.status+').');
     data().commandItems=rows('commandItems').filter(x=>x.command_id!==id);data().commands=rows('commands').filter(x=>x.id!==id);window.state.commands=data().commands;
     if(window.state.activeCommandId===id)window.state.activeCommandId=null;
     window.toast?.('Comanda excluída do Neon.');refresh();
@@ -196,7 +205,7 @@
     const c=activeCommands().find(x=>x.id===id);if(!c)throw new Error('Comanda não encontrada.');
     if(terminal.includes(String(c.status||'').toLowerCase()))throw new Error('Esta comanda já foi encerrada.');
     if(String(c.status||'').toLowerCase()==='payment_pending')throw new Error('Esta comanda já foi enviada ao aplicativo do cliente e aguarda pagamento.');
-    if(rows('payments').some(p=>p.command_id===id&&['CHECKOUT_PENDING','PENDING','AWAITING_PAYMENT'].includes(String(p.status||'').toUpperCase())))throw new Error('Esta comanda já foi enviada ao cliente e possui cobrança pendente. Consulte o aplicativo do cliente antes de gerar outra cobrança.');
+    if(blockingPayment(id))throw new Error('Esta comanda já possui cobrança ativa ou quitada. Consulte o pagamento antes de gerar outra cobrança.');
     if(!c.client_id||!c.items.length||!(Number(c.total)>0))throw new Error('A comanda precisa ter cliente, itens e total válido.');
     window.state=window.state||{};window.state.activeCommandId=id;
     if(typeof window.__edduOpenGatewayRanking!=='function')throw new Error('O ranking de gateways não foi carregado.');
