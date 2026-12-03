@@ -21,6 +21,66 @@ export async function onRequest({request,env}){
   if(request.method==='PATCH'){
    const body=await request.json().catch(()=>({}));
    if(!uuid(body.id))return json({ok:false,error:'ID_REQUIRED'},400);
+   const fullEdit=['client_id','professional_id','services'].some(key=>Object.prototype.hasOwnProperty.call(body,key));
+   if(fullEdit){
+    if(!uuid(body.client_id)||!uuid(body.professional_id))return json({ok:false,error:'CLIENT_AND_PROFESSIONAL_REQUIRED'},400);
+    if(!Array.isArray(body.services)||body.services.length<1||body.services.length>30)return json({ok:false,error:'SERVICES_REQUIRED'},400);
+    const start=new Date(body.starts_at),end=new Date(body.ends_at);
+    if(!Number.isFinite(start.getTime())||!Number.isFinite(end.getTime())||end<=start)return json({ok:false,error:'INVALID_PERIOD'},400);
+    const status=String(body.status||'confirmed');
+    if(!['requested','confirmed','rescheduled','in_progress','completed','cancelled','no_show'].includes(status))return json({ok:false,error:'INVALID_STATUS'},400);
+    const seen=new Set();
+    const cleaned=body.services.map(item=>{
+     if(!uuid(item.service_id)||!Number.isFinite(Number(item.price))||Number(item.price)<0||!Number.isInteger(Number(item.duration_minutes))||Number(item.duration_minutes)<1)throw new Error('INVALID_SERVICE');
+     if(seen.has(item.service_id))throw new Error('DUPLICATE_SERVICE');seen.add(item.service_id);
+     return {service_id:item.service_id,price:Number(item.price),duration_minutes:Number(item.duration_minutes)};
+    });
+    const current=await sql`SELECT id,professional_id,status FROM public.appointments WHERE id=${body.id} LIMIT 1`;
+    if(!current.length)return json({ok:false,error:'APPOINTMENT_NOT_FOUND'},404);
+    if(['in_progress','completed','cancelled','no_show'].includes(String(current[0].status||'').toLowerCase()))return json({ok:false,error:'APPOINTMENT_LOCKED',message:'Este atendimento já foi iniciado ou encerrado e não pode ter cliente, profissional ou serviços alterados.'},409);
+    const updated=await sql`
+     WITH target AS MATERIALIZED (
+      SELECT id,professional_id FROM public.appointments WHERE id=${body.id} FOR UPDATE
+     ), lock_professionals AS MATERIALIZED (
+      SELECT pg_advisory_xact_lock(hashtextextended(p.professional_id::text,0))
+      FROM (
+       SELECT t.professional_id FROM target t WHERE t.professional_id IS NOT NULL
+       UNION SELECT ${body.professional_id}::uuid
+      ) p ORDER BY p.professional_id::text
+     ), conflicts AS MATERIALIZED (
+      SELECT 1 FROM public.appointments other CROSS JOIN lock_professionals
+      WHERE other.professional_id=${body.professional_id} AND other.id<>${body.id}
+       AND other.starts_at<${end.toISOString()}::timestamptz AND other.ends_at>${start.toISOString()}::timestamptz
+       AND other.status NOT IN ('cancelled','canceled','no_show','completed')
+      UNION ALL
+      SELECT 1 FROM public.agenda_blocks b CROSS JOIN lock_professionals
+      WHERE (b.professional_id=${body.professional_id} OR b.professional_id IS NULL)
+       AND b.starts_at<${end.toISOString()}::timestamptz AND b.ends_at>${start.toISOString()}::timestamptz
+     ), changed AS (
+      UPDATE public.appointments a
+      SET client_id=${body.client_id},professional_id=${body.professional_id},
+       starts_at=${start.toISOString()}::timestamptz,ends_at=${end.toISOString()}::timestamptz,
+       status=${status},notes=${body.notes||null},updated_at=now()
+      WHERE a.id=${body.id} AND a.status NOT IN ('in_progress','completed','cancelled','canceled','no_show') AND NOT EXISTS(SELECT 1 FROM conflicts)
+      RETURNING a.*
+     ), removed_services AS (
+      DELETE FROM public.appointment_services s USING changed c WHERE s.appointment_id=c.id RETURNING s.id
+     ), new_services AS (
+      INSERT INTO public.appointment_services(appointment_id,service_id,price,duration_minutes)
+      SELECT c.id,x.service_id,x.price,x.duration_minutes FROM changed c
+      CROSS JOIN (SELECT count(*) FROM removed_services) removed
+      CROSS JOIN jsonb_to_recordset(${JSON.stringify(cleaned)}::jsonb) AS x(service_id uuid,price numeric,duration_minutes integer)
+      RETURNING *
+     )
+     SELECT row_to_json(c) AS appointment,COALESCE((SELECT json_agg(s) FROM new_services s),'[]'::json) AS services FROM changed c
+    `;
+    if(updated.length!==1||!updated[0].appointment){
+     const state=await sql`SELECT id,professional_id FROM public.appointments WHERE id=${body.id} LIMIT 1`;
+     return state.length?json({ok:false,error:'TIME_CONFLICT',message:'O horário escolhido está ocupado ou bloqueado para este profissional.'},409):json({ok:false,error:'APPOINTMENT_NOT_FOUND'},404);
+    }
+    if(!Array.isArray(updated[0].services)||updated[0].services.length!==cleaned.length)return json({ok:false,error:'SERVICE_LINKS_FAILED'},500);
+    return json({ok:true,appointment:updated[0].appointment,services:updated[0].services});
+   }
    const hasStart=Object.prototype.hasOwnProperty.call(body,'starts_at');
    const hasEnd=Object.prototype.hasOwnProperty.call(body,'ends_at');
    const hasStatus=Object.prototype.hasOwnProperty.call(body,'status');
@@ -83,7 +143,7 @@ export async function onRequest({request,env}){
    WITH lock_professional AS MATERIALIZED (
      SELECT pg_advisory_xact_lock(hashtextextended(${body.professional_id}::text,0))
    ), conflicts AS (
-     SELECT 1 FROM public.appointments a CROSS JOIN lock_professional WHERE a.professional_id=${body.professional_id} AND a.starts_at < ${end.toISOString()}::timestamptz AND a.ends_at > ${start.toISOString()}::timestamptz AND a.status NOT IN ('cancelled','no_show','completed')
+     SELECT 1 FROM public.appointments a CROSS JOIN lock_professional WHERE a.professional_id=${body.professional_id} AND a.starts_at < ${end.toISOString()}::timestamptz AND a.ends_at > ${start.toISOString()}::timestamptz AND a.status NOT IN ('cancelled','canceled','no_show','completed')
      UNION ALL SELECT 1 FROM public.agenda_blocks b CROSS JOIN lock_professional WHERE (b.professional_id=${body.professional_id} OR b.professional_id IS NULL) AND b.starts_at < ${end.toISOString()}::timestamptz AND b.ends_at > ${start.toISOString()}::timestamptz
    ), new_appointment AS (
      INSERT INTO public.appointments(client_id,professional_id,starts_at,ends_at,status,notes,created_by)
