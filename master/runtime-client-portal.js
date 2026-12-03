@@ -79,13 +79,35 @@
 
  /* Real loyalty balance and redemption are read/written in Neon. The legacy local
     1,850-point simulation and generated client-side coupon pool are not authoritative. */
- const loyaltyUI=window.__EDDU_CLIENT_LOYALTY_UI=window.__EDDU_CLIENT_LOYALTY_UI||{busy:false,coupon:null,error:''};
+ const loyaltyUI=window.__EDDU_CLIENT_LOYALTY_UI=window.__EDDU_CLIENT_LOYALTY_UI||{busy:false,coupon:null,coupons:[],error:'',loading:false};
  function clientLoyaltyPoints(){
   const client=window.__EDDU_CLIENT_DATA?.client||window.data?.clients?.[0]||{};
   return Math.max(0,Math.floor(Number(client.loyalty_points)||0));
  }
  function loyaltyMoney(value){return money(value)}
  function loyaltyProfileReady(){return window.__EDDU_USER_ROLE==='client'&&!!window.__EDDU_CLIENT_DATA?.client?.id}
+ window.EDDU_CLIENT_LOAD_LOYALTY=async function(){
+  if(!loyaltyProfileReady()||loyaltyUI.loading)return false;
+  loyaltyUI.loading=true;
+  try{
+   const response=await fetch('/api/client/loyalty',{credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json',...await headers()}});
+   const payload=await response.json().catch(()=>({}));
+   if(!response.ok||!payload.ok)throw new Error(payload.error||'Não foi possível carregar seus cupons.');
+   loyaltyUI.coupons=Array.isArray(payload.coupons)?payload.coupons:[];
+   const client=window.__EDDU_CLIENT_DATA.client;
+   client.loyalty_points=Number(payload.client?.loyalty_points??client.loyalty_points??0);
+   return true;
+  }catch(error){
+   loyaltyUI.error=String(error.message||error);
+   console.error('[EDDU] loyalty coupon list failed',error);
+   return false;
+  }finally{loyaltyUI.loading=false;}
+ };
+ const clientCouponsMarkup=()=>{
+  const active=loyaltyUI.coupons.filter(c=>c.active===true&&(!c.expires_at||new Date(c.expires_at).getTime()>Date.now()));
+  if(!active.length)return '';
+  return '<div class="card"><b>Meus cupons disponíveis</b>'+active.map(c=>'<div class="option"><span><b>'+esc(c.code)+'</b><small>Desconto '+loyaltyMoney(c.value)+' · válido até '+(c.expires_at?new Date(c.expires_at).toLocaleDateString('pt-BR'):'sem prazo informado')+'</small></span><button type="button" class="btn" onclick="copyCoupon(\\''+esc(c.code)+'\\')">Copiar</button></div>').join('')+'</div>';
+ };
  if(window.state){
   delete window.state.points;
   delete window.state.lastCoupon;
@@ -114,10 +136,11 @@
    '<div class="row"><span>Meta de resgate</span><b>1.000 pontos = R$ 100,00</b></div></div>'+
    '<p class="sub">'+(points===0?'Você ainda não possui pontos disponíveis.':'Faltam '+missing.toLocaleString('pt-BR')+' pontos para liberar a troca.')+' Pontos são atualizados conforme as regras de fidelidade do salão.</p>'+
    '<button class="btn full" type="button" onclick="openSheet(\\'clientReferral\\')">Indicar cliente</button>'+
+   clientCouponsMarkup()+
    (loyaltyUI.error?'<p role="alert" style="color:#b42318">'+esc(loyaltyUI.error)+'</p>':'');
  };
  window.views.loyaltyCoupon=function(){
-  const coupon=loyaltyUI.coupon;
+  const coupon=loyaltyUI.coupon||loyaltyUI.coupons[0]||null;
   if(!coupon?.code)return '<h2>Resgate não confirmado</h2><p class="sub">Nenhum cupom foi confirmado no Neon e nenhum ponto foi consumido. Volte à fidelidade e tente novamente.</p><button class="btn primary full" onclick="openSheet(\\'loyalty\\')">Voltar à fidelidade</button>';
   return '<h2>Seu cupom foi gerado</h2><p class="sub">O cupom e o resgate de pontos foram gravados no banco oficial.</p>'+
    '<div class="coupon-box"><div class="coupon-code" id="couponCode">'+esc(coupon.code)+'</div>'+
@@ -146,6 +169,7 @@
    if(Array.isArray(window.data?.clients))window.data.clients=window.data.clients.map(row=>row.id===client.id?{...row,loyalty_points:client.loyalty_points}:row);
    window.toast?.('Cupom '+payload.coupon.code+' gravado no Neon.');
    try{await window.EDDU_CLIENT_REFRESH?.()}catch(refreshError){console.error('[EDDU] post-redemption refresh failed',refreshError);}
+   try{await window.EDDU_CLIENT_LOAD_LOYALTY?.()}catch(refreshError){console.error('[EDDU] coupon refresh failed',refreshError);}
    window.openSheet('loyaltyCoupon');
   }catch(error){
    console.error('[EDDU] loyalty redemption failed',error);
@@ -158,13 +182,14 @@
    if(current)current.disabled=false;
   }
  };
- window.copyCoupon=async function(){
-  const code=String(loyaltyUI.coupon?.code||'');
+ window.copyCoupon=async function(requestedCode){
+  const code=String(requestedCode||loyaltyUI.coupon?.code||'');
   if(!code){window.toast?.('Não existe cupom confirmado para copiar.');return;}
   try{await navigator.clipboard.writeText(code);window.toast?.('Cupom copiado.');}
   catch(error){window.toast?.('Código do cupom: '+code);}
  };
- window.addEventListener('eddu-client-data-loaded',()=>{
+ window.addEventListener('eddu-client-data-loaded',async()=>{
+  await window.EDDU_CLIENT_LOAD_LOYALTY?.();
   const shade=document.getElementById('shade'),view=document.getElementById('view');
   if(shade?.classList.contains('show')&&/Fidelidade|Trocar pontos/.test(view?.textContent||''))window.openSheet('loyalty');
  });
