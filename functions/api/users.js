@@ -6,7 +6,7 @@ const ADMIN_EMAILS=new Set(['bragace28@gmail.com','fedgard67@gmail.com']);
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const ROLES=new Set(['professional','manager','receptionist','finance','client']);
 const STATUSES=new Set(['Ativo','Inativo','Bloqueado']);
-const PERMISSIONS=new Set(['agenda','clients','commands','catalog','professionals','products','services','finance.read','finance.create','finance.update','finance.*','reports','coupons','terms','anamnesis','referrals']);
+const PERMISSIONS=new Set(['agenda','clients','commands','professionals','products','services','finance','finance.read','finance.create','finance.update','marketing','loyalty','quotes','clinical','notifications','admin']);
 const clean=v=>String(v??'').trim();
 const json=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store, private','Vary':'Cookie, Authorization','X-Content-Type-Options':'nosniff'}});
 const cache=new Map();
