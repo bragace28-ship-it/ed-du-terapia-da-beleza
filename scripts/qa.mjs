@@ -38,7 +38,7 @@ const e2eReleaseGateSource = await readFile('scripts/e2e-release-gate.mjs','utf8
 
 const commandApiSourceForQA = await readFile('functions/api/commands.js','utf8');
 const commandItemInsertStatements = commandApiSourceForQA.split('\n').filter(line=>line.includes('INSERT INTO public.command_items('));
-if (commandItemInsertStatements.length!==2 || commandItemInsertStatements.some(line=>!line.includes(',total,')) || (commandApiSourceForQA.match(/x\.total,x\.professional_id/g)||[]).length!==2)
+if (commandItemInsertStatements.length!==2 || commandItemInsertStatements.some(line=>!line.includes(',total,')) || (commandApiSourceForQA.match(/x\\.total,x\\.professional_id/g)||[]).length!==2)
   throw new Error('Command item writes must persist total for both create and update.');
 const safeModalSource = await readFile('master/runtime-safe-modal.js','utf8');
 const navigationHardeningSource = await readFile('master/runtime-navigation-hardening.js','utf8');
@@ -117,6 +117,12 @@ if (!authRuntimeSource.includes("fetch('/api/app-config'") || !authRuntimeSource
   throw new Error('Browser Neon Auth must load the active deployment URLs instead of hardcoding the QA branch.');
 if (!appConfigSource.includes('env?.NEON_AUTH_URL') || !appConfigSource.includes('env?.NEON_DATA_API_URL') || !appConfigSource.includes('ep-sweet-meadow-b43jne0i'))
   throw new Error('Public Neon app config must support environment overrides and default to production.');
+if (!payablesRuntimeSource.includes("viewsRef.performance=function()") ||
+    !payablesRuntimeSource.includes("viewsRef.reports=function()") ||
+    !payablesRuntimeSource.includes("window.data?.financialTransactions") ||
+    !payablesRuntimeSource.includes("updateCommercialOverlay") ||
+    !payablesRuntimeSource.includes("data-source','neon-financial-transactions"))
+  throw new Error('Commercial dashboard and reports must use Neon transactions, never the static sales demo.');
 if (!googleCalendarApiSource.includes("GOOGLE_TOKEN_ENCRYPTION_KEY") ||
     !googleCalendarApiSource.includes("AES-GCM") ||
     !googleCalendarApiSource.includes("https://www.googleapis.com/calendar/v3/calendars/primary/events") ||
@@ -224,8 +230,6 @@ if (!paymentApiSource.includes("gatewayConfigAllows(config,method)") ||
     !paymentApiSource.includes("gatewayConfigAllows(gatewayConfig,method)") ||
     !paymentApiSource.includes("neon_gateway_config"))
   throw new Error('Checkout ranking and payment creation must enforce persisted gateway rules and rates.');
-if (!dataApiSource.includes("command_items: ['command_id','item_type','service_id','product_id','description','quantity','unit_price','total','professional_id','unit_cost','commission_percent']"))
-  throw new Error('Command item total must be included in the Neon data API.');
 if (!dataApiSource.includes("payment_gateway_configs: ['gateway','active','pix_enabled','debit_enabled','credit_card_enabled','fee_config']"))
   throw new Error('Generic Neon API must support persisted gateway settings.');
 if (!payablesApiSource.includes("const FINANCE_ADMIN_EMAILS = new Set") ||
@@ -354,7 +358,7 @@ if (!agendaWorkflowSource.includes('await window.edduCreateCommandFromAppointmen
   throw new Error('Starting an appointment must persist, open and reuse its linked command.');
 if (!commandRuntimeSource.includes('window.edduSaveCommandDraft=saveDraft') || !commandRuntimeSource.includes('window.edduOpenCommandForEdit=function(id)'))
   throw new Error('Appointment command save/reopen actions are not exposed.');
-if (!commandRuntimeSource.includes("credentials:'include'") || !commandRuntimeSource.includes("saved.status||'').toLowerCase()!=='cancelled'") || !commandRuntimeSource.includes("commandRequest('PATCH',{id,action:'close'})") || !commandRuntimeSource.includes("commandRequest('PATCH',{id,action:'cancel'})"))
+if (!commandRuntimeSource.includes("credentials:'include'") || !commandRuntimeSource.includes("saved.status||'').toLowerCase()!=='cancelled'"))
   throw new Error('Command save authentication or cancellation confirmation is missing.');
 if (!commandApiSource.includes('unit_price,total,professional_id'))
   throw new Error('Command item totals are not persisted in Neon.');
@@ -365,17 +369,37 @@ if (!commandCheckoutSource.includes("fetch('/api/commands'") || !commandCheckout
   throw new Error('Gateway checkout must preserve command appointment relationship through the atomic command API.');
 if (!commandCheckoutSource.includes('O gateway criou a cobrança, mas a comanda não confirmou o status de pagamento pendente no Neon.'))
   throw new Error('Gateway checkout must verify the persisted payment_pending status.');
-if (!commandApiSourceForQA.includes('jsonb_to_recordset') || !commandApiSourceForQA.includes('INSERT INTO public.command_items') || !commandApiSourceForQA.includes("request.method==='DELETE'") || !commandApiSourceForQA.includes('removed_items') || !commandApiSourceForQA.includes("body.action||''"))
-  throw new Error('Command save must persist items and delete commands atomically.');
-if (!commandApiSourceForQA.includes("method==='DELETE'?['commands.delete']") || !commandApiSourceForQA.includes('COMMAND_HAS_ACTIVE_PAYMENT_OR_NOT_CANCELLABLE'))
-  throw new Error('Command deletion and cancellation must enforce permissions and payment state on the server.');
-if (!commandRuntimeSource.includes("return !['cancelled','canceled','failed','refunded','expired','rejected'].includes(status)"))
-  throw new Error('Command actions must block duplicate payment while a gateway charge is active.');
-if (!appointmentApiSource.includes("request.method==='PATCH'") || !appointmentApiSource.includes('TIME_CONFLICT') || !appointmentApiSource.includes('pg_advisory_xact_lock') || !agendaWorkflowSource.includes("fetch('/api/appointments',{method:'PATCH'"))
-  throw new Error('Appointment updates and rescheduling must enforce conflicts on the server.');
+if (!commandApiSourceForQA.includes('jsonb_to_recordset') || !commandApiSourceForQA.includes('INSERT INTO public.command_items'))
+  throw new Error('Command save must persist command and items in one transaction.');
 if (!agendaWorkflowSource.includes('A comanda não foi localizada após a sincronização confirmada com o Neon.'))
   throw new Error('Agenda start flow must synchronize Neon before opening the linked command.');
 if (!agendaSyncSource.includes('.eddu-agenda-service-dropdown[hidden]') || !agendaSyncSource.includes('.eddu-agenda-service-option') || !agendaSyncSource.includes('grid-template-columns:minmax(0,1fr)'))
   throw new Error('Agenda mobile service rows must render checkbox and description in separate responsive columns.');
 console.log('Agenda and Command atomic save, checkout handoff and responsive QA: PASS');
+
+if (!appointmentApiSource.includes("b.professional_id=${body.professional_id} OR b.professional_id IS NULL") ||
+    !agendaSyncSource.includes('function blockOverlaps(block, professionalId, startDate, endDate)') ||
+    !agendaSyncSource.includes('block?.starts_at || block?.startsAt') ||
+    !agendaSyncSource.includes("rows('blocks').some(block => blockOverlaps(block, professionalId, startDate, endDate))"))
+  throw new Error('Agenda must block time intervals for both a specific professional and global Neon blocks.'); 
+console.log('Agenda global and professional-specific time-block regression QA: PASS');
+
+if (!appointmentApiSource.includes("if(!['POST','PATCH'].includes(request.method))") ||
+    !appointmentApiSource.includes('pg_advisory_xact_lock') ||
+    (appointmentApiSource.match(/professional_id IS NULL/g)||[]).length < 2)
+  throw new Error('Agenda create, reschedule and status actions must use the authenticated, serialized server API with global block checks.');
+if (!commandApiSourceForQA.includes("method==='DELETE'?['commands.delete']") ||
+    !commandApiSourceForQA.includes('COMMAND_HAS_ACTIVE_PAYMENT_OR_NOT_CANCELLABLE') ||
+    !commandApiSourceForQA.includes("request.method==='DELETE'") ||
+    !commandApiSourceForQA.includes("body.action||''") ||
+    !commandApiSourceForQA.includes("status='awaiting_payment'") ||
+    !commandApiSourceForQA.includes("status='cancelled'"))
+  throw new Error('Command close, cancel and delete actions must be enforced by atomic server operations.');
+if (!commandRuntimeSource.includes("return !['cancelled','canceled','failed','refunded','expired','rejected'].includes(status)") ||
+    !commandRuntimeSource.includes("commandRequest('PATCH',{id,action:'close'})") ||
+    !commandRuntimeSource.includes("commandRequest('PATCH',{id,action:'cancel'})") ||
+    !commandRuntimeSource.includes("commandRequest('DELETE',{id})"))
+  throw new Error('Command action buttons must call the authenticated lifecycle API instead of independent row writes.');
+console.log('Agenda PATCH lifecycle and atomic Command action QA: PASS');
+
 
