@@ -437,8 +437,8 @@ if (!commandApiSourceForQA.includes('!Number.isFinite(discount)') ||
 console.log('Neon source-of-truth and command financial guard QA: PASS');
 if (!commandApiSourceForQA.includes("status IN ('open','in_service')") || !commandApiSourceForQA.includes('NOT EXISTS (SELECT 1 FROM public.payments p WHERE p.command_id=${body.id}')))
   throw new Error('In-service commands remain editable only while no active or settled payment exists.');
-if (!commandRuntimeSource.includes('const hasPendingPayment=blockingPayment(c.id);'))
-  throw new Error('Command cards must hide edit/payment actions when a charge is active or settled.');
+if (!commandRuntimeSource.includes("const paymentState=paymentStateForCommand(c.id)") || !commandRuntimeSource.includes('hasSettledPayment') || !commandRuntimeSource.includes('status===\'open\'&&!hasAnyPaymentRecord'))
+  throw new Error('Command cards must distinguish pending/settled payments and hide unsafe delete actions.');
 if (!agendaSyncSource.includes("!['requested','pending','solicitado'].includes(String(hydrated.status||'').toLowerCase())"))
   throw new Error('Google Calendar must not receive pending appointment requests as confirmed events.');
 if (!agendaWorkflowSource.includes('Google Calendar start sync failed'))
