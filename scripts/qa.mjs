@@ -32,6 +32,8 @@ const authRoutingSource = await readFile('functions/api/_lib/auth.js','utf8');
 const clientLinkApiSource = await readFile('functions/api/client/link.js','utf8');
 const clientDashboardApiSource = await readFile('functions/api/client/dashboard.js','utf8');
 const clientAppointmentApiSource = await readFile('functions/api/client/appointments.js','utf8');
+const googleCalendarApiSource = await readFile('functions/api/google-calendar.js','utf8');
+const googleCalendarCallbackSource = await readFile('functions/api/google-calendar/callback.js','utf8');
 const e2eReleaseGateSource = await readFile('scripts/e2e-release-gate.mjs','utf8');
 
 const commandApiSourceForQA = await readFile('functions/api/commands.js','utf8');
@@ -105,7 +107,7 @@ if (!dataApiSource.includes('function cleanPayload(table, body, partial = false)
     !dataApiSource.includes('if (!partial || hasStart || hasEnd)') ||
     !dataApiSource.includes("if (table === 'commands' && !partial && row.total == null)"))
   throw new Error('Agenda and command status-only PATCH operations must preserve existing fields and totals.');
-const serverAuthSources = [appointmentApiSource,dataApiSource,paymentApiSource,commandApiSourceForQA,payablesApiSource,receivablesApiSource,clientSessionApiSource,clientLinkApiSource,clientDashboardApiSource,clientAppointmentApiSource,clientCommandApiSource];
+const serverAuthSources = [appointmentApiSource,dataApiSource,paymentApiSource,commandApiSourceForQA,payablesApiSource,receivablesApiSource,clientSessionApiSource,clientLinkApiSource,clientDashboardApiSource,clientAppointmentApiSource,clientCommandApiSource,googleCalendarApiSource];
 if (!authRoutingSource.includes('QA_PREVIEW_HOST') || !authRoutingSource.includes('QA_AUTH_URL') || !authRoutingSource.includes('DEFAULT_AUTH_URL') || serverAuthSources.some(source=>!source.includes('authUrlForRequest')))
   throw new Error('Every server API must validate Neon sessions against the active deployment auth issuer (isolated QA or production).');
 const healthApiSource = await readFile('functions/api/health.js','utf8');
@@ -115,6 +117,16 @@ if (!authRuntimeSource.includes("fetch('/api/app-config'") || !authRuntimeSource
   throw new Error('Browser Neon Auth must load the active deployment URLs instead of hardcoding the QA branch.');
 if (!appConfigSource.includes('env?.NEON_AUTH_URL') || !appConfigSource.includes('env?.NEON_DATA_API_URL') || !appConfigSource.includes('ep-sweet-meadow-b43jne0i'))
   throw new Error('Public Neon app config must support environment overrides and default to production.');
+if (!googleCalendarApiSource.includes("GOOGLE_TOKEN_ENCRYPTION_KEY") ||
+    !googleCalendarApiSource.includes("AES-GCM") ||
+    !googleCalendarApiSource.includes("https://www.googleapis.com/calendar/v3/calendars/primary/events") ||
+    !googleCalendarApiSource.includes("handleGoogleCalendarCallback") ||
+    !googleCalendarCallbackSource.includes("handleGoogleCalendarCallback") ||
+    !clientPortalRuntimeSource.includes("window.open(endpoint,'_blank','noopener')") ||
+    !agendaSyncSource.includes("window.edduGoogleCalendarSync(hydrated,'create')") ||
+    !agendaWorkflowSource.includes("window.edduGoogleCalendarSync({...apt,...saved,date,start,end},'update')") ||
+    !agendaWorkflowSource.includes("window.edduGoogleCalendarSync({...apt,...saved,status:'Cancelado'},'cancel')"))
+  throw new Error('Google Calendar must use authenticated OAuth, encrypted server-side tokens, and sync create/update/cancel events.');
 if (!clientAppointmentApiSource.includes("lower(role) IN ('client','cliente')") ||
     !clientAppointmentApiSource.includes("INSERT INTO public.appointments") ||
     !clientAppointmentApiSource.includes("INSERT INTO public.appointment_services") ||
