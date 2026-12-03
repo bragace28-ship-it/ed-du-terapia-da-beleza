@@ -73,11 +73,16 @@ export async function onRequestPost({request,env}){
         SET loyalty_points=0,updated_at=now()
         FROM target AS t
         WHERE c.id=t.id AND t.loyalty_points>=\${MIN_REDEMPTION_POINTS}
-        RETURNING c.id AS client_id,t.loyalty_points AS points_redeemed,c.loyalty_points AS points_balance
+        RETURNING c.id AS client_id,c.loyalty_points AS points_balance
+      ),
+      redeemed_points AS (
+        SELECT r.client_id,t.loyalty_points AS points_redeemed,r.points_balance
+        FROM redeemed AS r
+        JOIN target AS t ON t.id=r.client_id
       ),
       account AS (
         INSERT INTO public.loyalty_accounts(client_id,points_balance)
-        SELECT r.client_id,r.points_balance FROM redeemed AS r
+        SELECT r.client_id,r.points_balance FROM redeemed_points AS r
         ON CONFLICT(client_id) DO UPDATE
           SET points_balance=EXCLUDED.points_balance,updated_at=now()
         RETURNING id,client_id
@@ -101,13 +106,13 @@ export async function onRequestPost({request,env}){
             'points_redeemed',r.points_redeemed,
             'discount_amount',round(r.points_redeemed::numeric/10,2)
           )
-        FROM redeemed AS r
+        FROM redeemed_points AS r
         RETURNING id,code,type,value,expires_at,metadata
       ),
       ledger AS (
         INSERT INTO public.loyalty_transactions(loyalty_account_id,points,reason)
         SELECT a.id,-r.points_redeemed,'Resgate de desconto: cupom '||c.code
-        FROM redeemed AS r
+        FROM redeemed_points AS r
         JOIN account AS a ON a.client_id=r.client_id
         JOIN new_coupon AS c ON c.metadata->>'client_id'=r.client_id::text
         RETURNING id,loyalty_account_id,points
@@ -116,7 +121,7 @@ export async function onRequestPost({request,env}){
         c.id AS coupon_id,c.code,c.type,c.value,c.expires_at,
         r.client_id,r.points_redeemed,r.points_balance,
         a.id AS loyalty_account_id,l.id AS transaction_id
-      FROM redeemed AS r
+      FROM redeemed_points AS r
       JOIN account AS a ON a.client_id=r.client_id
       JOIN new_coupon AS c ON c.metadata->>'client_id'=r.client_id::text
       JOIN ledger AS l ON l.loyalty_account_id=a.id
