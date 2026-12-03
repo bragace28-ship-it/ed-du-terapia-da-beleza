@@ -61,7 +61,7 @@ export async function onRequest({request,env}){
       SET client_id=${body.client_id},professional_id=${body.professional_id},
        starts_at=${start.toISOString()}::timestamptz,ends_at=${end.toISOString()}::timestamptz,
        status=${status},notes=${body.notes||null},updated_at=now()
-      WHERE a.id=${body.id} AND NOT EXISTS(SELECT 1 FROM conflicts)
+      WHERE a.id=${body.id} AND a.status NOT IN ('in_progress','completed','cancelled','no_show') AND NOT EXISTS(SELECT 1 FROM conflicts)
       RETURNING a.*
      ), removed_services AS (
       DELETE FROM public.appointment_services s USING changed c WHERE s.appointment_id=c.id RETURNING s.id
@@ -143,7 +143,7 @@ export async function onRequest({request,env}){
    WITH lock_professional AS MATERIALIZED (
      SELECT pg_advisory_xact_lock(hashtextextended(${body.professional_id}::text,0))
    ), conflicts AS (
-     SELECT 1 FROM public.appointments a CROSS JOIN lock_professional WHERE a.professional_id=${body.professional_id} AND a.starts_at < ${end.toISOString()}::timestamptz AND a.ends_at > ${start.toISOString()}::timestamptz AND a.status NOT IN ('cancelled','no_show','completed')
+     SELECT 1 FROM public.appointments a CROSS JOIN lock_professional WHERE a.professional_id=${body.professional_id} AND a.starts_at < ${end.toISOString()}::timestamptz AND a.ends_at > ${start.toISOString()}::timestamptz AND a.status NOT IN ('cancelled','canceled','no_show','completed')
      UNION ALL SELECT 1 FROM public.agenda_blocks b CROSS JOIN lock_professional WHERE (b.professional_id=${body.professional_id} OR b.professional_id IS NULL) AND b.starts_at < ${end.toISOString()}::timestamptz AND b.ends_at > ${start.toISOString()}::timestamptz
    ), new_appointment AS (
      INSERT INTO public.appointments(client_id,professional_id,starts_at,ends_at,status,notes,created_by)
