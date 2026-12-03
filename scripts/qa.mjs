@@ -44,6 +44,9 @@ const clientLoyaltyApiSource = await readFile('functions/api/client/loyalty.js',
 const commissionsApiSource = await readFile('functions/api/commissions.js','utf8');
 const commissionsRuntimeSource = await readFile('master/runtime-neon-commissions.js','utf8');
 const termsRuntimeSource = await readFile('master/runtime-neon-terms.js','utf8');
+const referralsRuntimeSource = await readFile('master/runtime-neon-referrals.js','utf8');
+const referralsApiSource = await readFile('functions/api/referrals.js','utf8');
+const clientReferralsApiSource = await readFile('functions/api/client/referrals.js','utf8');
 const clientTermsApiSource = await readFile('functions/api/client/terms.js','utf8');
 const termsApiSource = await readFile('functions/api/terms.js','utf8');
 const anamnesisRuntimeSource = await readFile('master/runtime-neon-anamnesis.js','utf8');
@@ -598,3 +601,26 @@ if (!termsRuntimeSource.includes("window.views.termsManager=function()") ||
     !buildSource.includes("'master/runtime-neon-terms.js'"))
   throw new Error('Anamnesis and terms views must be included in the canonical Cloudflare build.');
 console.log('Anamnesis privacy, terms issuance and authenticated acceptance QA: PASS');
+
+
+if (!clientReferralsApiSource.includes("auth.emailVerified") ||
+    !clientReferralsApiSource.includes("INSERT INTO public.gift_cards") ||
+    !clientReferralsApiSource.includes("INSERT INTO public.referrals") ||
+    !clientReferralsApiSource.includes("'Disponível'") ||
+    !referralsApiSource.includes("ADMIN_EMAILS.has(clean(u.email).toLowerCase())") ||
+    !referralsApiSource.includes("c.status='paid'") ||
+    !referralsApiSource.includes("upper(p.status) IN ('PAID','RECEIVED','CONFIRMED','PAYED','SETTLED')") ||
+    !referralsApiSource.includes("points_awarded=100") ||
+    !referralsApiSource.includes("points_balance=public.loyalty_accounts.points_balance+100") ||
+    !referralsApiSource.includes("status='Utilizado'") ||
+    !referralsApiSource.includes("INSERT INTO public.loyalty_transactions"))
+  throw new Error('Referral rewards must be awarded only for a validated gift card and confirmed paid command matching the referred client/service.');
+if (!referralsRuntimeSource.includes("fetch('/api/client/referrals'") ||
+    !referralsRuntimeSource.includes("fetch('/api/referrals'") ||
+    !referralsRuntimeSource.includes("window.views.referralsPro=function()") ||
+    !referralsRuntimeSource.includes("window.views.clientReferral=function()") ||
+    !referralsRuntimeSource.includes("window.confirm('Confirmar que o Gift Card foi utilizado"))
+  throw new Error('Referral and Gift Card UI must use the authenticated Neon APIs; no local-only points award.');
+if (!buildSource.includes("'master/runtime-neon-referrals.js'"))
+  throw new Error('Neon referral runtime must be included in the Cloudflare build.');
+console.log('Referral Gift Card, paid-command validation and 100-point Neon reward QA: PASS');
