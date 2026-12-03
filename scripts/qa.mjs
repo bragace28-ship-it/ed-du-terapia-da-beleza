@@ -409,5 +409,21 @@ if (!commandRuntimeSource.includes("return !['cancelled','canceled','failed','re
     !commandRuntimeSource.includes("commandRequest('DELETE',{id})"))
   throw new Error('Command action buttons must call the authenticated lifecycle API instead of independent row writes.');
 console.log('Agenda PATCH lifecycle and atomic Command action QA: PASS');
+if (!agendaSyncSource.includes('window.openAgendaEditM = async function (id)') ||
+    !agendaSyncSource.includes('window.saveAgendaEditM = async function (id)') ||
+    !agendaSyncSource.includes('aptEditClientId') || !agendaSyncSource.includes('aptEditProfessionalId') ||
+    !agendaSyncSource.includes('apt-edit-service-checkbox') || !agendaSyncSource.includes('aptEditServicesSummary') ||
+    !agendaSyncSource.includes('window.saveAgendaEditServiceM'))
+  throw new Error('Agenda edit must persist client, professional, multiple services, custom service, prices and duration.');
+if (!appointmentApiSource.includes("const fullEdit=['client_id','professional_id','services','starts_at','ends_at']") ||
+    !appointmentApiSource.includes('removed_services') || !appointmentApiSource.includes('jsonb_to_recordset') ||
+    !appointmentApiSource.includes("b.professional_id=${body.professional_id} OR b.professional_id IS NULL"))
+  throw new Error('Agenda edit must atomically update appointment fields, service links and global schedule conflicts.');
+if (!dataApiSource.includes("['appointments','appointment_services'].includes(table)") || !dataApiSource.includes('USE_APPOINTMENTS_API'))
+  throw new Error('Generic data API must not bypass the conflict-safe appointment transaction.');
+if (!commandCheckoutSource.includes('value="pdv"') || !commandCheckoutSource.includes("window.__edduSelectGateway('PDV')") ||
+    !commandCheckoutSource.includes("gateway==='PDV'"))
+  throw new Error('Checkout must preserve the approved in-person PDV payment action.');
+console.log('Agenda edit persistence, generic write guard and PDV checkout QA: PASS');
 
 
