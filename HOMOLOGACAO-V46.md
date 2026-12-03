@@ -238,3 +238,68 @@ Nenhum item foi aprovado sem execução real.
 - Commit associado: `a97bc9798edab2c0cf0a90441006cc40d0ab60f5`.
 - Estado verificado: `queued/active`; o preview ainda não foi considerado pronto para teste.
 - Sessão autenticada do ED & DU não estava disponível no contexto de navegador; nenhuma operação UI foi executada. A variável `NEON_DATABASE_URL` existe no preview como `secret_text`, mas o Cloudflare mascara seu valor na leitura.
+
+
+---
+
+## Adendo de execução — 02/12/2026 (estado mais recente do QA)
+
+### Migration 001: resultado confirmado após execução
+
+A migration `20261202_001` foi aplicada por transação exclusivamente em `br-square-term-b4stibgs`. O SELECT posterior executado foi:
+
+```sql
+SELECT
+  (SELECT count(*) FROM public.appointments
+   WHERE client_id IS NULL OR professional_id IS NULL) AS remaining_orphans,
+  (SELECT count(*) FROM public.audit_logs
+   WHERE action='backfill_appointments_orphan') AS backfill_audit_rows,
+  (SELECT count(*) FROM public.schema_migrations
+   WHERE version='20261202_001') AS migration_001_rows,
+  (SELECT count(*) FROM public.schema_migrations
+   WHERE version='20261202_002') AS migration_002_rows;
+```
+
+Resultado literal retornado pelo Neon QA:
+
+| remaining_orphans | backfill_audit_rows | migration_001_rows | migration_002_rows |
+|---:|---:|---:|---:|
+| 5 | 0 | 1 | 0 |
+
+A consulta direta de `pg_constraint` confirmou ambas as FKs como `ON DELETE RESTRICT` e os dois checks `NOT VALID`. Nenhum dado histórico foi atualizado. A migration 002 segue corretamente pendente.
+
+### Histórico dos cinco órfãos — confirmação adicional
+
+Foram consultados os branches snapshot `pre-e2e-hardening-20261201` e `backup-master-rebuild-20261130`. Quatro registros têm vínculo original idêntico nos dois snapshots; o agendamento `4e517635-45e8-4762-b9be-89fd61cdd705` já estava sem `client_id` e `professional_id` em ambos. Todos os cinco tinham `notes IS NULL`; nenhum snapshot consultado contém log que resolva a origem do quinto. Os registros dos clientes/profissionais históricos já não estão no branch QA atual. Portanto, nenhum backfill foi realizado e não se escolheu o único cadastro atual como valor padrão.
+
+### Duração da Agenda — bloqueio adicional identificado em código
+
+O formulário soma e exibe as durações dos serviços marcados, mas o término continua sendo recebido de um campo `aptEnd` selecionado manualmente. O payload POST envia `starts_at` e `ends_at` do formulário; a API valida que `ends_at > starts_at`, mas não valida que a diferença seja igual à soma das durações de `services`. A regra solicitada (duração total persistida = soma dos serviços selecionados) não está comprovada e requer correção e execução real.
+
+### Gateway e financeiro — nomes reais do schema e capacidade
+
+Consultas `to_regclass` confirmaram:
+- `public.gateway_fees` = NULL (não existe tabela).
+- `public.financial_entries` = NULL (não existe tabela).
+- `public.payment_gateway_configs` = existe, sem linhas.
+- `public.financial_transactions` = existe.
+
+As tarifas são armazenadas em `payment_gateway_configs.fee_config` (JSONB) ou lidas de variáveis de ambiente; não foi criada uma tabela de tarifas sem migration aprovada. A constraint de gateway aceita `pagbank`, `asaas`, `stripe`; PicPay não está habilitado nessa tabela nem no checkout até tokenização. O código do ranking restringe débito ao PagBank, PIX a PagBank/Asaas, crédito parcelado 2–6x a PagBank/Asaas e crédito 1x também a Stripe. Assim, **dois gateways para débito não são tecnicamente suportados no fluxo atual**. Nenhuma credencial ou tarifa contratual fictícia foi criada.
+
+O projeto Cloudflare Pages QA lista a variável `NEON_DATABASE_URL` no Preview como `secret_text`, mas a API mascara seu valor; a existência da variável não prova, por si só, que a conexão está funcional. A lista de variáveis do Preview não inclui `PAGBANK_TOKEN`, `ASAAS_API_KEY` nem `STRIPE_SECRET_KEY`. Não houve cobrança nem webhook.
+
+### Branch/preview mais recente
+
+- Projeto Cloudflare: `ed-du-terapia-da-beleza-master-v46-qa`.
+- `production_deployments_enabled=false`; apenas Preview da branch QA.
+- Deployment mais recente consultado: `19194f59-8e57-4fb4-958b-3b47b21ff5dd`.
+- URL: https://19194f59.ed-du-terapia-da-beleza-master-v46-qa.pages.dev
+- Commit: `0847b27408e865f2d1b08583a7b5cfad8805dc38`.
+- Estado consultado: `queued`; não foi usado como preview pronto para homologação.
+- `functions/api/app-config.js` determina o host de preview QA e direciona autenticação e Data API ao endpoint `ep-royal-tooth-b42x1lhg`; o valor real de `NEON_DATABASE_URL` do Worker não foi legível e ainda precisa de verificação por request autenticado.
+
+### Estado de execução do navegador
+
+Foi criado um perfil de navegador isolado chamado `ED & DU V46 QA Admin`, ainda sem sessão autenticada. Não foi feita tentativa de login com perfil não confirmado, nem foram usados cookies/tokens no chat. O perfil precisa ser aberto pelo link de setup entregue diretamente ao usuário; após login como admin e salvar o perfil, os testes Playwright/UI poderão ser iniciados.
+
+**Estado final desta atualização:** migration preventiva 001 aplicada no QA; cinco órfãos ainda existem; nenhum log de backfill foi gerado; nenhum módulo foi aprovado; nenhuma publicação em produção ocorreu. Nenhum item foi aprovado sem execução real.
