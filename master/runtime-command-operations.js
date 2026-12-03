@@ -119,6 +119,16 @@
     if(typeof window.render==='function')window.render('command');else window.openSheet?.('command');
     window.toast?.('Atendimento iniciado. Confira os serviços e salve a comanda para abrir o lançamento.');
   };
+  async function commandRequest(method,payload){
+    const session=await window.EDDU_NEON_REFRESH_SESSION?.();
+    const cached=window.__EDDU_NEON_SESSION_DATA||{};
+    const token=session?.session?.token||session?.session?.access_token||session?.token||session?.accessToken||session?.session?.accessToken||cached?.session?.token||cached?.session?.access_token||cached?.data?.session?.access_token||cached?.access_token||cached?.accessToken||cached?.token;
+    if(!token)throw new Error('Sessão autenticada do Neon indisponível. Entre novamente.');
+    const response=await fetch('/api/commands',{method,credentials:'include',cache:'no-store',headers:{Accept:'application/json','Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(payload)});
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok||!result.ok)throw new Error(result.message||result.error||'O Neon não confirmou a ação da comanda ('+response.status+').');
+    return result;
+  }
   async function saveCommandTransaction(payload,draftId){
     const session=await window.EDDU_NEON_REFRESH_SESSION?.();
     const cached=window.__EDDU_NEON_SESSION_DATA||{};
@@ -167,8 +177,8 @@
     const c=activeCommands().find(x=>x.id===id);
     if(!c)throw new Error('Comanda não encontrada.');
     if(!['open','in_service'].includes(String(c.status||'open').toLowerCase()))throw new Error('Somente comandas em atendimento podem ser fechadas.');
-    const db=await api();
-    const saved=await db.update('commands',id,{status:'awaiting_payment'});
+    await api();
+    const result=await commandRequest('PATCH',{id,action:'close'}),saved=result.command;
     if(!saved?.id||String(saved.status||'').toLowerCase()!=='awaiting_payment')throw new Error('O Neon não confirmou o fechamento da comanda.');
     data().commands=[saved,...rows('commands').filter(x=>x.id!==id)];
     window.state=window.state||{};window.state.commands=data().commands;
@@ -178,7 +188,8 @@
   }
   async function cancelCommand(id){
     if(blockingPayment(id))throw new Error('Esta comanda já possui uma cobrança ativa ou quitada. Cancele ou estorne a cobrança no gateway antes de cancelar a comanda.');
-    const db=await api(),saved=await db.update('commands',id,{status:'cancelled'});
+    await api();
+    const result=await commandRequest('PATCH',{id,action:'cancel'}),saved=result.command;
     if(!saved?.id||String(saved.status||'').toLowerCase()!=='cancelled')throw new Error('O Neon não confirmou o cancelamento da comanda.');
     data().commands=[saved,...rows('commands').filter(x=>x.id!==id)];window.state=window.state||{};window.state.commands=data().commands;
     try{await window.EDDU_NEON_SYNC?.();}catch(syncError){console.error('[EDDU] command cancellation refresh failed',syncError);}
@@ -190,13 +201,7 @@
   async function removeCommand(id){
     const c=activeCommands().find(x=>x.id===id);if(!c)throw new Error('Comanda não encontrada.');
     if(String(c.status||'open').toLowerCase()!=='open')throw new Error('Só é possível excluir definitivamente comandas ainda não enviadas para pagamento. Para pagamentos pendentes, use o cancelamento.');
-    const session=await window.EDDU_NEON_REFRESH_SESSION?.();
-    const cached=window.__EDDU_NEON_SESSION_DATA||{};
-    const token=session?.session?.token||session?.session?.access_token||session?.token||session?.accessToken||session?.session?.accessToken||cached?.session?.token||cached?.session?.access_token||cached?.data?.session?.access_token||cached?.access_token||cached?.accessToken||cached?.token;
-    if(!token)throw new Error('Sessão autenticada do Neon indisponível. Entre novamente.');
-    const response=await fetch('/api/commands',{method:'DELETE',credentials:'include',cache:'no-store',headers:{Accept:'application/json','Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({id})});
-    const result=await response.json().catch(()=>({}));
-    if(!response.ok||!result.ok)throw new Error(result.message||result.error||'O Neon não confirmou a exclusão da comanda ('+response.status+').');
+    const result=await commandRequest('DELETE',{id});
     data().commandItems=rows('commandItems').filter(x=>x.command_id!==id);data().commands=rows('commands').filter(x=>x.id!==id);window.state.commands=data().commands;
     if(window.state.activeCommandId===id)window.state.activeCommandId=null;
     window.toast?.('Comanda excluída do Neon.');refresh();
