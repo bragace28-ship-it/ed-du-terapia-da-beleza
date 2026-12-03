@@ -6,6 +6,13 @@
   window.EDDU_PUBLIC_DEV_MODE = false;
   const dispatch = (name, detail) => window.dispatchEvent(new CustomEvent(name,{detail}));
   const waitForBody = () => document.body ? Promise.resolve() : new Promise(resolve => document.addEventListener('DOMContentLoaded',resolve,{once:true}));
+  const QA_VISUAL_ONLY = (() => {
+    try {
+      const host=String(window.location.hostname||'').toLowerCase();
+      return host.endsWith('.pages.dev') && host!=='ed-du-terapia-da-beleza.pages.dev' && new URLSearchParams(window.location.search).get('qa_visual')==='1';
+    } catch (_) { return false; }
+  })();
+  window.__EDDU_QA_VISUAL_ONLY=QA_VISUAL_ONLY;
   const tokenOf = session => session?.token || session?.accessToken || session?.access_token || session?.session?.token || session?.session?.accessToken || null;
   async function start() {
     try {
@@ -107,7 +114,8 @@
       const session=await sessionState();
       dispatch('eddu-neon-ready',{authenticated:!!session,role:window.__EDDU_USER_ROLE||null});
       if(!session||!['client','admin','owner','super_admin','administrator','professional'].includes(String(window.__EDDU_USER_ROLE||'' ).toLowerCase())){
-        await waitForBody();showLogin();
+        if(!QA_VISUAL_ONLY){await waitForBody();showLogin();}
+        else dispatch('eddu-neon-qa-visual-only',{authenticated:false,readOnly:true});
       }
     } catch(error){
       window.__EDDU_NEON_READY=false;
