@@ -514,5 +514,33 @@
   };
   document.addEventListener('change',event=>{if(event.target?.matches?.('.apt-edit-service-checkbox')){const root=$('aptEditServicesList');root?.dispatchEvent(new Event('change',{bubbles:false}));}});
   
+  // The approved Agenda block form now writes directly to Neon and checks conflicts on the server.
+  let savingAgendaBlock = false;
+  window.saveAgendaBlockM = async function () {
+    if (savingAgendaBlock) return;
+    const date=$('blkDate')?.value,start=$('blkStart')?.value,end=$('blkEnd')?.value;
+    const reason=String($('blkReason')?.value||'Bloqueio de agenda').trim()||'Bloqueio de agenda';
+    const button=document.querySelector('#shade button[onclick="saveAgendaBlockM()"]');
+    try {
+      if(!date||!start||!end||end<=start)throw new Error('Informe data e horários válidos.');
+      const startsAt=new Date(date+'T'+start+':00'),endsAt=new Date(date+'T'+end+':00');
+      if(!Number.isFinite(startsAt.getTime())||!Number.isFinite(endsAt.getTime())||endsAt<=startsAt)throw new Error('Data ou horário inválido.');
+      const overlap=(rowStart,rowEnd)=>{const a=new Date(rowStart),b=new Date(rowEnd);return Number.isFinite(a.getTime())&&Number.isFinite(b.getTime())&&a<endsAt&&b>startsAt;};
+      if(rows('appointments').some(a=>!['cancelled','canceled','no_show','completed'].includes(String(a.status||'').toLowerCase())&&overlap(a.starts_at||a.startsAt,a.ends_at||a.endsAt)))throw new Error('Existe um atendimento neste intervalo. Escolha outro horário para bloquear.');
+      if(rows('blocks').some(b=>overlap(b.starts_at||b.startsAt||(b.date&&b.start?b.date+'T'+b.start+':00':null),b.ends_at||b.endsAt||(b.date&&b.end?b.date+'T'+b.end+':00':null))))throw new Error('Este intervalo já está bloqueado.');
+      savingAgendaBlock=true;if(button){button.disabled=true;button.textContent='Salvando…';}
+      const session=await requireSession(),token=session?.session?.token||session?.session?.access_token||session?.token||session?.accessToken||session?.session?.accessToken;
+      if(!token)throw new Error('Sessão autenticada inválida. Entre novamente.');
+      const response=await fetch('/api/agenda-blocks',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json','Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({professional_id:null,starts_at:startsAt.toISOString(),ends_at:endsAt.toISOString(),reason})});
+      const result=await response.json().catch(()=>({}));
+      if(!response.ok||!result.ok||!result.block?.id)throw new Error(result.message||result.error||'O Neon não confirmou o bloqueio ('+response.status+').');
+      window.data=window.data||{};window.data.blocks=[result.block,...rows('blocks').filter(item=>item.id!==result.block.id)];
+      window.dispatchEvent(new CustomEvent('eddu-neon-data-changed',{detail:{operation:'insert',entity:'agenda_blocks',row:result.block}}));
+      window.selectedDayM=date;window.closeSheet?.();
+      toast('Horário bloqueado e salvo no Neon.');
+      if(typeof window.render==='function')window.render('agenda');else window.openSheet('agenda');
+    } catch(error) { console.error('[EDDU] agenda block create failed',error);toast('Não foi possível bloquear o horário: '+String(error?.message||error)); }
+    finally { savingAgendaBlock=false;const current=document.querySelector('#shade button[onclick="saveAgendaBlockM()"]');if(current){current.disabled=false;current.textContent='Salvar bloqueio';} }
+  };
   window.EDDU_AGENDA_RUNTIME_READY = true;
 })();
