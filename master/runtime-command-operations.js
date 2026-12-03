@@ -42,11 +42,7 @@
     const isPaid=terminal.includes(status);
     const client=typeof c.client==='string'?c.client:c.client?.name||'Cliente';
     const professional=typeof c.professional==='string'?c.professional:c.professional?.name||'Profissional';
-    const hasPendingPayment=rows('payments').some(p=>{
-      if(p.command_id!==c.id)return false;
-      const paymentStatus=String(p.status||'').trim().toLowerCase();
-      return !['cancelled','canceled','failed','refunded','expired','rejected','paid','approved','succeeded','captured'].includes(paymentStatus);
-    });
+    const hasPendingPayment=blockingPayment(c.id);
     const actions=isEditable&&!hasPendingPayment
       ? '<button type="button" class="btn" data-eddu-command-action="edit" data-command-id="'+esc(c.id)+'">Editar comanda</button>'+'<button type="button" class="btn" data-eddu-command-action="close" data-command-id="'+esc(c.id)+'">Fechar comanda</button>'+'<button type="button" class="btn primary" data-eddu-command-action="payment" data-command-id="'+esc(c.id)+'">Enviar para pagamento</button>'+'<button type="button" class="btn" data-eddu-command-action="cancel" data-command-id="'+esc(c.id)+'">Cancelar comanda</button>' +
         (status==='open' ? '<button type="button" class="btn" data-eddu-command-action="delete" data-command-id="'+esc(c.id)+'">Excluir comanda</button>' : '')
