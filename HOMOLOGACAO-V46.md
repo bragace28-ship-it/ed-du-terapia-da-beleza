@@ -221,7 +221,7 @@ Nenhuma configuração criada. A tabela \`payment_gateway_configs\` estava vazia
 
 1. Disponibilizar sessão de navegador autenticada para o domínio/preview de QA, incluindo acesso admin. Uma sessão não-admin separada será necessária para os testes negativos de RLS.
 2. Confirmar cliente e profissional corretos dos cinco agendamentos históricos com evidência de origem para preencher o mapa do backfill; então executar dry-run, revisar, aplicar e conferir cinco registros em \`audit_logs\`.
-3. Disponibilizar credenciais sandbox reais dos provedores e variáveis de ambiente QA correspondentes. Não usar tokens fictícios.
+3. Confirmar, por execução real autenticada, se os secrets sandbox do preview estão válidos e apontam ao ambiente de testes; fornecer credenciais reais se estiverem ausentes. Não usar tokens fictícios.
 4. Disponibilizar ambiente de execução Playwright com dependências, sessão autenticada e artefatos habilitados para screenshots/traces.
 
 \`\`\`text
@@ -237,4 +237,4 @@ Nenhum item foi aprovado sem execução real.
 - Ambiente: `preview` (não produção).
 - Commit associado: `d4131436a61a5d5b7af7d42c85620f99177388fb`.
 - Estado verificado após criação do relatório: `idle`.
-- Sessão autenticada do ED & DU não estava disponível no contexto de navegador; nenhuma operação UI foi executada.
+- Sessão autenticada do ED & DU não estava disponível no contexto de navegador; nenhuma operação UI foi executada. A variável `NEON_DATABASE_URL` existe no preview como `secret_text`, mas o Cloudflare mascara seu valor na leitura.
