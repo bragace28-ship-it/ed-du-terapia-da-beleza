@@ -108,6 +108,7 @@
   if(existing){
    const statusSaved=await updateAppointment(id,{status:'in_progress'});
    if(!statusSaved?.id)throw new Error('O Neon não confirmou o início do atendimento.');
+   try{if(typeof window.edduGoogleCalendarSync==='function')void window.edduGoogleCalendarSync({...apt,...statusSaved},apt.googleEventId?'update':'create');}catch(e){console.error('[EDDU] Google Calendar start sync failed',e);}
    try{await window.EDDU_NEON_SYNC?.();}catch(e){console.error('[EDDU] start appointment sync failed',e);}
    if(typeof window.edduOpenCommandForEdit==='function')window.edduOpenCommandForEdit(existing.id);
    else{window.__EDDU_COMMAND_MODE='list';window.__EDDU_COMMAND_DRAFT=null;window.state=window.state||{};window.state.activeCommandId=existing.id;if(typeof window.render==='function')window.render('command');else window.openSheet?.('command');}
@@ -121,6 +122,7 @@
   const previousStatus=apt.status;
   const statusSaved=await updateAppointment(id,{status:'in_progress'});
   if(!statusSaved?.id)throw new Error('O Neon não confirmou o início do atendimento.');
+   try{if(typeof window.edduGoogleCalendarSync==='function')void window.edduGoogleCalendarSync({...apt,...statusSaved},apt.googleEventId?'update':'create');}catch(e){console.error('[EDDU] Google Calendar start sync failed',e);}
   try{
    await window.edduCreateCommandFromAppointment(apt,items);
    if(!window.__EDDU_COMMAND_DRAFT||window.__EDDU_COMMAND_DRAFT.appointmentId!==id)throw new Error('Não foi possível preparar a comanda deste agendamento.');
