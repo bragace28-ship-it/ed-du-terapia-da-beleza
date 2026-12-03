@@ -72,12 +72,12 @@
     const history=commands.filter(c=>!openStatuses.includes(String(c.status||'open').toLowerCase())&&!awaitingStatuses.includes(String(c.status||'').toLowerCase())).sort(sortRecent);
     const view=window.__EDDU_COMMAND_LIST_VIEW||'hub';
     if(view==='ongoing'){
-      return '<h2>Comandas em andamento</h2><p class="sub">Comandas abertas e atendimentos em execução. Edite os itens ou feche a comanda quando concluir.</p>'+
+      return '<h2>Comandas em aberto</h2><p class="sub">Comandas abertas e atendimentos em execução. Edite os itens ou feche a comanda quando concluir.</p>'+
         '<div class="grid2"><button type="button" class="btn" data-eddu-command-action="hub">← Voltar à central</button><button type="button" class="btn" data-eddu-command-action="reload">Atualizar comandas</button></div>'+
         '<h3>Comandas em aberto ('+opened.length+')</h3>'+
-        (opened.length?opened.map(commandCard).join(''):'<div class="card"><b>Nenhuma comanda em andamento.</b><p class="sub">As novas comandas aparecerão aqui depois de serem salvas no Neon.</p></div>')+
+        (opened.length?opened.map(commandCard).join(''):'<div class="card"><b>Nenhuma comanda em aberto.</b><p class="sub">As novas comandas aparecerão aqui depois de serem salvas no Neon.</p></div>')+
         '<h3>Histórico ('+history.length+')</h3>'+(history.length?history.map(commandCard).join(''):'<p class="sub">Nenhuma comanda finalizada ou cancelada.</p>')+
-        '<button type="button" class="btn primary full" data-eddu-command-action="new">＋ Lançar nova comanda</button>';
+        '<button type="button" class="btn primary full" data-eddu-command-action="new">＋ Lançar comanda</button>';
     }
     if(view==='awaiting'){
       return '<h2>Comandas aguardando pagamento</h2><p class="sub">Comandas fechadas e cobranças enviadas ao cliente. Confira o status antes de iniciar uma nova cobrança.</p>'+
@@ -88,7 +88,7 @@
     return '<h2>Central de Comandas</h2><p class="sub">Escolha uma ação para trabalhar com as comandas. Os registros e pagamentos são sincronizados com o Neon.</p>'+
       '<div class="command-hub">'+
       '<button class="command-tile" type="button" data-eddu-command-action="new"><b>＋ Lançar nova comanda</b><small>Abra a ficha completa com cliente, profissional, serviços e produtos.</small></button>'+
-      '<button class="command-tile" type="button" data-eddu-command-action="ongoing"><b>▣ Comandas em andamento</b><small>'+opened.length+' em aberto · Retome, edite ou feche o atendimento.</small></button>'+
+      '<button class="command-tile" type="button" data-eddu-command-action="ongoing"><b>▣ Comandas em aberto</b><small>'+opened.length+' em aberto · Retome, edite ou feche o atendimento.</small></button>'+
       '<button class="command-tile" type="button" data-eddu-command-action="awaiting"><b>◷ Comandas aguardando pagamento</b><small>'+awaiting.length+' aguardando pagamento ou confirmação do gateway.</small></button>'+
       '</div>'+
       '<div class="grid2"><div class="card"><b>'+opened.length+'</b><small style="display:block;color:var(--muted,#706777)">Em andamento</small></div><div class="card"><b>'+awaiting.length+'</b><small style="display:block;color:var(--muted,#706777)">Aguardando pagamento</small></div></div>'+
@@ -148,7 +148,14 @@
     if(!UUID.test(d.clientId)||!UUID.test(d.professionalId))throw new Error('Selecione cliente e profissional cadastrados no Neon.');
     if(!d.items.length)throw new Error('Adicione pelo menos um serviço ou produto.');
     const db=await api(),sum=totals(d),professional=rows('professionals').find(x=>x.id===d.professionalId);
-    if(!d.id&&d.appointmentId){const linked=rows('commands').find(c=>c.appointment_id===d.appointmentId&&!terminal.includes(String(c.status||'').toLowerCase()));if(linked)d.id=linked.id;}
+    if(!d.id&&d.appointmentId){
+      const linked=rows('commands').find(c=>c.appointment_id===d.appointmentId&&!['cancelled','canceled','refunded'].includes(String(c.status||'').toLowerCase()));
+      if(linked){
+        const linkedStatus=String(linked.status||'').toLowerCase();
+        if(!openStatuses.includes(linkedStatus))throw new Error('Este agendamento já possui uma comanda fechada ou enviada ao pagamento. Abra a comanda existente em vez de criar outra.');
+        d.id=linked.id;
+      }
+    }
     if(!(sum.total>=0)||sum.subtotal<=0)throw new Error('O total da comanda precisa ser maior que zero.');
     const payload={client_id:d.clientId,professional_id:d.professionalId,appointment_id:d.appointmentId||null,subtotal:sum.subtotal,total:sum.total,discount:sum.discount,discount_reason:d.coupon?.code||(sum.discount>0?d.couponCode||null:null),items:d.items.map(item=>({item_type:item.item_type,service_id:item.service_id||null,product_id:item.product_id||null,description:item.description,quantity:Number(item.quantity||1),unit_price:Number(item.unit_price||0),total:Number(item.total??Number(item.quantity||1)*Number(item.unit_price||0)),unit_cost:Number(item.unit_cost||0),commission_percent:Number(item.commission_percent??professional?.commission_rate??0)}))};
     const result=await saveCommandTransaction(payload,d.id),command=result.command,saved=result.items;
