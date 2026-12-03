@@ -22,16 +22,16 @@ changed AS (
   SET client_id=NULL,professional_id=NULL,updated_at=now()
   FROM before_row b
   WHERE a.id=b.id
-  RETURNING a.id,b.client_id AS previous_client_id,b.professional_id AS previous_professional_id
+  RETURNING a.id
 )
 INSERT INTO public.audit_logs
   (id,actor_user_id,action,entity_type,entity_id,old_data,new_data,created_at)
 SELECT gen_random_uuid(),NULL,'revert_unverified_legacy_appointment_link',
-  'appointments',id,
-  jsonb_build_object('client_id',previous_client_id,'professional_id',previous_professional_id),
+  'appointments',c.id,
+  jsonb_build_object('client_id',b.client_id,'professional_id',b.professional_id),
   jsonb_build_object('client_id',NULL,'professional_id',NULL,'reason','No provenance in either preserved QA snapshot'),
   now()
-FROM changed;
+FROM changed c JOIN before_row b ON b.id=c.id;
 
 ALTER TABLE public.appointments
   ADD CONSTRAINT appointments_client_id_required CHECK (client_id IS NOT NULL) NOT VALID;
