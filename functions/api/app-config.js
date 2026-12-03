@@ -10,7 +10,7 @@ function endpoint(value,fallback,suffix){
   try{
     const url=new URL(String(value||fallback).trim());
     if(url.protocol!=='https:' || !url.hostname.endsWith('.neon.tech') || !url.pathname.endsWith(suffix)) return fallback;
-    return url.toString().replace(/\/+$/,'');
+    return url.toString().replace(/\\/+$/,'');
   }catch{return fallback;}
 }
 const QA_PREVIEW_SUFFIX='.ed-du-terapia-da-beleza-master-v46-qa.pages.dev';
@@ -21,18 +21,38 @@ export async function onRequest({request,env}){
   if(request.method!=='GET') return json({ok:false,error:'METHOD_NOT_ALLOWED'},405);
   const host=new URL(request.url).hostname.toLowerCase();
   const isQaPreview=host==='ed-du-terapia-da-beleza-master-v46-qa.pages.dev'||host.endsWith(QA_PREVIEW_SUFFIX);
+  const flagPresent=typeof env?.EDDU_QA_UNAUTH_ENABLED==='string';
+  const flagEnabled=env?.EDDU_QA_UNAUTH_ENABLED==='true';
+  const neonUrlPresent=Boolean(env?.NEON_DATABASE_URL);
   let qaAuthBypass=false;
-  if(isQaPreview&&env?.EDDU_QA_UNAUTH_ENABLED==='true'&&env?.NEON_DATABASE_URL){
+  let databaseBranchVerified=false;
+  let failureReason=!isQaPreview?'hostname_not_allowed':!flagPresent?'qa_flag_missing':!flagEnabled?'qa_flag_not_true':!neonUrlPresent?'neon_database_url_missing':'database_branch_not_verified';
+  if(isQaPreview&&flagEnabled&&neonUrlPresent){
     try{
       const sql=neon(env.NEON_DATABASE_URL);
       const branch=await sql`SELECT current_setting('neon.branch_id',true) AS branch_id`;
-      qaAuthBypass=String(branch?.[0]?.branch_id||'')===QA_BRANCH_ID;
-    }catch(error){console.error('EDDU_QA_APP_CONFIG_BRANCH_CHECK_FAILED',String(error?.message||error));}
+      databaseBranchVerified=String(branch?.[0]?.branch_id||'')===QA_BRANCH_ID;
+      qaAuthBypass=databaseBranchVerified;
+      failureReason=qaAuthBypass?null:'database_branch_mismatch';
+    }catch(error){
+      failureReason='database_branch_check_failed';
+      console.error('EDDU_QA_APP_CONFIG_BRANCH_CHECK_FAILED',{error:String(error?.message||error),flagPresent,flagEnabled,neonUrlPresent,hostnameAllowed:isQaPreview,pagesBranch:env?.CF_PAGES_BRANCH||null});
+    }
   }
+  console.info('EDDU_QA_APP_CONFIG_DIAGNOSTICS',{flagPresent,flagEnabled,neonUrlPresent,hostnameAllowed:isQaPreview,pagesBranch:env?.CF_PAGES_BRANCH||null,databaseBranchVerified,qaAuthBypass,failureReason});
   return json({
     ok:true,
     environment:isQaPreview?'qa-preview':'production',
     qaAuthBypass,
+    qaDiagnostics:{
+      flagPresent,
+      flagEnabled,
+      neonUrlPresent,
+      hostnameAllowed:isQaPreview,
+      pagesBranch:env?.CF_PAGES_BRANCH||null,
+      databaseBranchVerified,
+      failureReason
+    },
     authUrl:isQaPreview?QA_AUTH_URL:endpoint(env?.NEON_AUTH_URL,DEFAULT_AUTH_URL,'/neondb/auth'),
     dataApiUrl:isQaPreview?QA_DATA_API_URL:endpoint(env?.NEON_DATA_API_URL,DEFAULT_DATA_API_URL,'/neondb/rest/v1')
   });
