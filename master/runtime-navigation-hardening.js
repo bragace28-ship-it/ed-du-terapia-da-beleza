@@ -34,8 +34,10 @@
       sheet.appendChild(view);
     }
     const close=shade.querySelector('.close');
-    if(close)close.onclick=e=>{e.preventDefault();e.stopPropagation();window.closeSheet()};
-    shade.onclick=e=>{if(e.target===shade)window.closeSheet()};
+    if(close){close.removeAttribute('onclick');close.onclick=null;}
+    // The final safe-modal runtime owns backdrop and close-button events so
+    // closing a sheet is handled exactly once and never masks delegated actions.
+    shade.removeAttribute('onclick');shade.onclick=null;
     return{shade,sheet,view};
   }
 

@@ -1,11 +1,12 @@
 import { neon } from '@neondatabase/serverless';
+import { authUrlForRequest } from '../_lib/auth.js';
 const DEFAULT_AUTH_URL='https://ep-sweet-meadow-b43jne0i.neonauth.c-6.us-east-2.aws.neon.tech/neondb/auth';
 const json=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store, private','Vary':'Cookie, Authorization'}});
 async function session(request,env){
  const auth=request.headers.get('Authorization')||'',cookie=request.headers.get('Cookie')||'';
  if(!auth&&!cookie)return null;
  const h=new Headers({Accept:'application/json'});if(auth)h.set('Authorization',auth);if(cookie)h.set('Cookie',cookie);
- const r=await fetch(String(env.NEON_AUTH_URL||DEFAULT_AUTH_URL).replace(/\/+$/,'')+'/get-session',{headers:h,signal:AbortSignal.timeout(8000),redirect:'error'});
+ const r=await fetch(authUrlForRequest(request,env)+'/get-session',{headers:h,signal:AbortSignal.timeout(8000),redirect:'error'});
  if(!r.ok)return null;const p=await r.json();if(!p?.user?.id||!p?.session)return null;
  return {id:String(p.user.id),email:String(p.user.email||'').trim().toLowerCase(),emailVerified:p.user.emailVerified===true};
 }

@@ -1,14 +1,19 @@
 /* ED & DU MASTER 46.0.0 — Neon Auth with isolated professional/client profiles. */
 (function () {
   'use strict';
-  const AUTH_URL = 'https://ep-sweet-meadow-b43jne0i.neonauth.c-6.us-east-2.aws.neon.tech/neondb/auth';
-  const DATA_API_URL = 'https://ep-sweet-meadow-b43jne0i.apirest.c-6.us-east-2.aws.neon.tech/neondb/rest/v1';
+  let AUTH_URL = 'https://ep-sweet-meadow-b43jne0i.neonauth.c-6.us-east-2.aws.neon.tech/neondb/auth';
+  let DATA_API_URL = 'https://ep-sweet-meadow-b43jne0i.apirest.c-6.us-east-2.aws.neon.tech/neondb/rest/v1';
   window.EDDU_PUBLIC_DEV_MODE = false;
   const dispatch = (name, detail) => window.dispatchEvent(new CustomEvent(name,{detail}));
   const waitForBody = () => document.body ? Promise.resolve() : new Promise(resolve => document.addEventListener('DOMContentLoaded',resolve,{once:true}));
   const tokenOf = session => session?.token || session?.accessToken || session?.access_token || session?.session?.token || session?.session?.accessToken || null;
   async function start() {
     try {
+      const configResponse=await fetch('/api/app-config',{method:'GET',credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'}});
+      const config=await configResponse.json().catch(()=>null);
+      if(!configResponse.ok || !config?.authUrl || !config?.dataApiUrl) throw new Error('Não foi possível carregar a configuração segura do Neon.');
+      AUTH_URL=String(config.authUrl);
+      DATA_API_URL=String(config.dataApiUrl);
       const mod=await import('/neon-auth-sdk.bundle.js');
       const client=mod.createClient({auth:{url:AUTH_URL},dataApi:{url:DATA_API_URL}});
       window.__EDDU_NEON_CLIENT=client;
@@ -37,6 +42,26 @@
         const result=await client.auth.emailOtp.verifyEmail({email:String(email).trim(),otp:String(otp).trim()});
         if(result?.error)throw new Error(result.error.message||'Código de confirmação inválido.');
         return result;
+      };
+      // Better Auth's password-recovery endpoints are used instead of
+      // writing credentials or password hashes directly to Postgres.
+      window.EDDU_NEON_REQUEST_PASSWORD_RESET=async(email,redirectTo)=>{
+        const response=await fetch(AUTH_URL.replace(/\/+$/,'')+'/request-password-reset',{
+          method:'POST',headers:{Accept:'application/json','Content-Type':'application/json'},
+          body:JSON.stringify({email:String(email).trim(),redirectTo:String(redirectTo)})
+        });
+        const payload=await response.json().catch(()=>({}));
+        if(!response.ok||payload?.error)throw new Error(payload?.message||payload?.error?.message||'Não foi possível solicitar a redefinição de senha.');
+        return payload;
+      };
+      window.EDDU_NEON_RESET_PASSWORD=async(token,newPassword)=>{
+        const response=await fetch(AUTH_URL.replace(/\/+$/,'')+'/reset-password',{
+          method:'POST',headers:{Accept:'application/json','Content-Type':'application/json'},
+          body:JSON.stringify({token:String(token),newPassword:String(newPassword)})
+        });
+        const payload=await response.json().catch(()=>({}));
+        if(!response.ok||payload?.error)throw new Error(payload?.message||payload?.error?.message||'O link expirou ou não é válido. Solicite outro link.');
+        return payload;
       };
       window.EDDU_NEON_SIGNOUT=async()=>{
         const result=await client.auth.signOut();
@@ -109,12 +134,14 @@
       '<form id="eddu-neon-auth-form">'+
       '<div class="eddu-auth-field eddu-auth-hidden" id="eddu-neon-name-wrap"><label for="eddu-neon-name">Nome completo</label><input id="eddu-neon-name" autocomplete="name" maxlength="160"></div>'+
       '<div class="eddu-auth-field eddu-auth-hidden" id="eddu-neon-phone-wrap"><label for="eddu-neon-phone">WhatsApp</label><input id="eddu-neon-phone" autocomplete="tel" maxlength="40"></div>'+
-      '<div class="eddu-auth-field"><label for="eddu-neon-email">E-mail</label><input id="eddu-neon-email" type="email" autocomplete="username" required></div>'+
-      '<div class="eddu-auth-field" id="eddu-neon-password-wrap"><label for="eddu-neon-password">Senha</label><input id="eddu-neon-password" type="password" autocomplete="current-password" minlength="8" required></div>'+
+      '<div class="eddu-auth-field" id="eddu-neon-email-wrap"><label for="eddu-neon-email">E-mail</label><input id="eddu-neon-email" type="email" autocomplete="username" required></div>'+
+      '<div class="eddu-auth-field" id="eddu-neon-password-wrap"><label id="eddu-neon-password-label" for="eddu-neon-password">Senha</label><input id="eddu-neon-password" type="password" autocomplete="current-password" minlength="8" required></div>'+
+      '<div class="eddu-auth-field eddu-auth-hidden" id="eddu-neon-confirm-wrap"><label for="eddu-neon-confirm">Confirmar nova senha</label><input id="eddu-neon-confirm" type="password" autocomplete="new-password" minlength="8"></div>'+
       '<div class="eddu-auth-field eddu-auth-hidden" id="eddu-neon-otp-wrap"><label for="eddu-neon-otp">Código enviado por e-mail</label><input id="eddu-neon-otp" inputmode="numeric" autocomplete="one-time-code" maxlength="10"></div>'+
       '<div id="eddu-neon-auth-error" class="eddu-auth-error" role="alert"></div>'+
       '<div class="eddu-auth-actions"><button id="eddu-neon-login" type="submit">Entrar e sincronizar</button>'+
       '<button id="eddu-neon-signup-mode" class="secondary" type="button">Criar acesso de cliente</button>'+
+      '<button id="eddu-neon-forgot" class="secondary" type="button">Esqueci minha senha</button>'+
       '<button id="eddu-neon-verify" class="secondary eddu-auth-hidden" type="button">Confirmar e-mail</button>'+
       '<button id="eddu-neon-back" class="secondary eddu-auth-hidden" type="button">Voltar ao login</button></div></form></section>';
     document.body.appendChild(overlay);
@@ -123,18 +150,37 @@
     let mode='login',pendingEmail='',pendingPassword='';
     function showMode(next){
       mode=next;
-      $('eddu-neon-auth-title').textContent=next==='signup'?'Criar acesso de cliente':next==='verify'?'Confirmar e-mail':'Entrar no ED & DU';
-      $('eddu-neon-auth-description').textContent=next==='signup'?'Informe seus dados para criar uma conta de cliente. O e-mail será confirmado por código.':next==='verify'?'Digite o código recebido no e-mail para vincular o cadastro do salão.':'Entre com sua conta profissional ou cliente.';
+      const titles={login:'Entrar no ED & DU',signup:'Criar acesso de cliente',verify:'Confirmar e-mail',forgot:'Recuperar senha',reset:'Definir nova senha'};
+      const descriptions={
+        login:'Entre com sua conta profissional ou cliente.',
+        signup:'Informe seus dados para criar uma conta de cliente. O e-mail será confirmado por código.',
+        verify:'Digite o código recebido no e-mail para vincular o cadastro do salão.',
+        forgot:'Informe seu e-mail. Caso exista uma conta, enviaremos um link seguro para redefinir a senha.',
+        reset:'Escolha uma nova senha com pelo menos 8 caracteres.'
+      };
+      $('eddu-neon-auth-title').textContent=titles[next]||titles.login;
+      $('eddu-neon-auth-description').textContent=descriptions[next]||descriptions.login;
       toggle('eddu-neon-name-wrap',next==='signup'||next==='verify');
       toggle('eddu-neon-phone-wrap',next==='signup'||next==='verify');
-      toggle('eddu-neon-password-wrap',next!=='verify');
+      toggle('eddu-neon-email-wrap',next!=='reset');
+      toggle('eddu-neon-password-wrap',['login','signup','reset'].includes(next));
+      toggle('eddu-neon-confirm-wrap',next==='reset');
       toggle('eddu-neon-otp-wrap',next==='verify');
       toggle('eddu-neon-signup-mode',next==='login');
+      toggle('eddu-neon-forgot',next==='login');
       toggle('eddu-neon-verify',next==='verify');
       toggle('eddu-neon-back',next!=='login');
-      $('eddu-neon-login').textContent=next==='signup'?'Criar conta e enviar código':'Entrar e sincronizar';
+      $('eddu-neon-email').required=next!=='reset';
+      $('eddu-neon-name').required=next==='signup'||next==='verify';
+      $('eddu-neon-otp').required=next==='verify';
+      $('eddu-neon-password').required=['login','signup','reset'].includes(next);
+      $('eddu-neon-confirm').required=next==='reset';
+      $('eddu-neon-password').autocomplete=next==='login'?'current-password':'new-password';
+      $('eddu-neon-password-label').textContent=next==='reset'?'Nova senha':'Senha';
+      $('eddu-neon-login').textContent=next==='signup'?'Criar conta e enviar código':next==='forgot'?'Enviar link de redefinição':next==='reset'?'Salvar nova senha':'Entrar e sincronizar';
       $('eddu-neon-email').value=pendingEmail||$('eddu-neon-email').value;
-      $('eddu-neon-password').value=pendingPassword||'';
+      $('eddu-neon-password').value='';
+      $('eddu-neon-confirm').value='';
     }
     async function linkClient(){
       const session=await window.EDDU_NEON_REFRESH_SESSION();
@@ -147,7 +193,18 @@
       overlay.remove();dispatch('eddu-neon-client-authenticated',{clientId:payload.client?.id});
       await window.EDDU_CLIENT_REFRESH?.();
     }
+    let resetToken=null;
+    try {
+      const authUrl=new URL(window.location.href);
+      resetToken=authUrl.searchParams.get('token');
+      if(resetToken){
+        authUrl.searchParams.delete('token');
+        authUrl.searchParams.delete('auth-reset');
+        window.history.replaceState(null,'',authUrl.pathname+authUrl.search+authUrl.hash);
+      }
+    } catch (_) {}
     $('eddu-neon-signup-mode').addEventListener('click',()=>{pendingEmail=$('eddu-neon-email').value;pendingPassword=$('eddu-neon-password').value;showMode('signup');});
+    $('eddu-neon-forgot').addEventListener('click',()=>{pendingEmail=$('eddu-neon-email').value;showMode('forgot');});
     $('eddu-neon-back').addEventListener('click',()=>{showMode('login');});
     $('eddu-neon-verify').addEventListener('click',async()=>{
       const button=$('eddu-neon-verify'),errorNode=$('eddu-neon-auth-error');button.disabled=true;errorNode.textContent='';
@@ -166,6 +223,28 @@
       const email=$('eddu-neon-email').value.trim(),password=$('eddu-neon-password').value;
       pendingEmail=email;pendingPassword=password;button.disabled=true;errorNode.textContent='';
       try{
+        if(mode==='forgot'){
+          if(!email)throw new Error('Informe seu e-mail.');
+          const redirectTo=new URL(window.location.pathname,window.location.origin);
+          redirectTo.searchParams.set('auth-reset','1');
+          await window.EDDU_NEON_REQUEST_PASSWORD_RESET(email,redirectTo.toString());
+          errorNode.textContent='Se este e-mail estiver cadastrado, o link de redefinição será enviado. Verifique também a caixa de spam.';
+          return;
+        }
+        if(mode==='reset'){
+          if(!resetToken)throw new Error('Link de redefinição inválido ou expirado. Solicite um novo link.');
+          const newPassword=$('eddu-neon-password').value;
+          const confirmPassword=$('eddu-neon-confirm').value;
+          if(newPassword.length<8)throw new Error('A nova senha deve ter pelo menos 8 caracteres.');
+          if(newPassword!==confirmPassword)throw new Error('As senhas não conferem.');
+          await window.EDDU_NEON_RESET_PASSWORD(resetToken,newPassword);
+          resetToken=null;
+          pendingEmail='';
+          pendingPassword='';
+          showMode('login');
+          errorNode.textContent='Senha atualizada. Entre com seu e-mail e a nova senha.';
+          return;
+        }
         if(mode==='signup'){
           const name=$('eddu-neon-name').value.trim();if(!name)throw new Error('Informe seu nome completo.');
           await window.EDDU_NEON_SIGNUP(name,email,password);
@@ -194,7 +273,7 @@
       }catch(error){errorNode.textContent=String(error?.message||error);}
       finally{button.disabled=false;}
     });
-    showMode('login');
+    showMode(resetToken?'reset':'login');
   }
   window.__EDDU_NEON_AUTH_REQUIRED=showLogin;
   start();

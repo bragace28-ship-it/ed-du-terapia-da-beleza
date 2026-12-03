@@ -1,4 +1,6 @@
 import { neon } from '@neondatabase/serverless';
+import { createRemoteJWKSet, jwtVerify } from 'jose';
+import { authUrlForRequest } from './_lib/auth.js';
 
 const DEFAULT_AUTH_URL = 'https://ep-sweet-meadow-b43jne0i.neonauth.c-6.us-east-2.aws.neon.tech/neondb/auth';
 const json = (body, status = 200) => Response.json(body, { status, headers: { 'Cache-Control':'no-store, private', 'Vary':'Cookie, Authorization', 'X-Content-Type-Options':'nosniff' } });
@@ -10,23 +12,32 @@ function bearer(request) {
   const match = String(request.headers.get('Authorization') || '').match(/^Bearer\s+(.+)$/i);
   return match?.[1] || null;
 }
+const jwksCache = new Map();
+function authJwks(base) {
+  let resolver = jwksCache.get(base);
+  if (!resolver) {
+    resolver = createRemoteJWKSet(new URL(base + '/.well-known/jwks.json'));
+    jwksCache.set(base, resolver);
+  }
+  return { resolver, issuer:new URL(base).origin };
+}
 async function authenticate(request, env) {
   const token = bearer(request);
   if (!token) return null;
-  const response = await fetch(String(env.NEON_AUTH_URL || DEFAULT_AUTH_URL).replace(/\/+$/,'') + '/get-session', {
-    headers:{ Accept:'application/json', Authorization:'Bearer ' + token },
-    signal:AbortSignal.timeout(8000),
-    redirect:'error'
-  });
-  if (!response.ok) return null;
-  const payload = await response.json();
-  if (!payload?.user?.id || !payload?.session) return null;
-  if (payload.session.expiresAt && new Date(payload.session.expiresAt).getTime() <= Date.now()) return null;
-  return {
-    id:String(payload.user.id),
-    email:clean(payload.user.email).toLowerCase(),
-    emailVerified:payload.user.emailVerified === true
-  };
+  try {
+    const base = authUrlForRequest(request,env);
+    const { resolver, issuer } = authJwks(base);
+    const { payload } = await jwtVerify(token, resolver, { issuer });
+    if (!payload?.sub) return null;
+    return {
+      id:String(payload.sub),
+      email:clean(payload.email).toLowerCase(),
+      emailVerified:payload.emailVerified === true || payload.email_verified === true
+    };
+  } catch (error) {
+    console.warn('EDDU_PAYABLES_AUTH_REJECTED', String(error?.code || error?.name || 'JWT_INVALID'));
+    return null;
+  }
 }
 async function applicationUser(sql, auth) {
   const rows = await sql`SELECT id,auth_user_id,name,email,role,status,permissions
@@ -46,11 +57,22 @@ async function applicationUser(sql, auth) {
   }
   return user;
 }
-function canManageFinance(user) {
-  if (['admin','owner','super_admin','administrator'].includes(String(user?.role || '').toLowerCase())) return true;
-  const p = user?.permissions;
-  if (Array.isArray(p)) return p.includes('*') || p.includes('finance') || p.includes('finance.*') || p.includes('payables');
-  return !!(p && typeof p === 'object' && (p['*'] === true || p.finance === true || p['finance.*'] === true || p.payables === true || p.finance?.create === true || p.finance?.read === true || p.finance?.update === true));
+const FINANCE_ADMIN_EMAILS = new Set([
+  'bragace28@gmail.com',
+  'fedgard67@gmail.com'
+]);
+function canManageFinance(user, auth) {
+  const email = clean(user?.email).toLowerCase();
+  const authEmail = clean(auth?.email).toLowerCase();
+  return Boolean(
+    auth?.id &&
+    String(user?.auth_user_id || '') === String(auth.id) &&
+    email &&
+    email === authEmail &&
+    FINANCE_ADMIN_EMAILS.has(email) &&
+    String(user?.role || '').toLowerCase() === 'admin' &&
+    ['active','ativo'].includes(String(user?.status || '').toLowerCase())
+  );
 }
 function validOrigin(request) {
   const origin = request.headers.get('Origin');
@@ -62,7 +84,7 @@ async function context(request, env) {
   if (!auth) throw Object.assign(new Error('UNAUTHORIZED'), { status:401 });
   const sql = neon(env.NEON_DATABASE_URL);
   const user = await applicationUser(sql, auth);
-  if (!user || !canManageFinance(user)) throw Object.assign(new Error('FORBIDDEN'), { status:403 });
+  if (!user || !canManageFinance(user, auth)) throw Object.assign(new Error('FORBIDDEN'), { status:403 });
   return { sql, auth, user };
 }
 function validateAccount(body) {
@@ -117,6 +139,43 @@ async function listPayables(sql, url) {
     return { ...row, paid_amount:paid, remaining_amount:Math.max(0,Number(row.amount||0)-paid) };
   }) };
 }
+async function createCardInvoice(sql,auth,body){
+  const cardName=clean(body.card_name||body.card||'');
+  const amount=money(body.amount);
+  const dueAt=clean(body.due_at||body.due||'').slice(0,10);
+  const category=clean(body.category||'Cartão');
+  const classification=clean(body.classification||'Salão');
+  if(!cardName)throw new Error('Informe o cartão utilizado.');
+  if(!(amount>0)||!Number.isFinite(amount))throw new Error('Informe um valor de fatura maior que zero.');
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(dueAt)||!Number.isFinite(new Date(dueAt+'T12:00:00').getTime()))throw new Error('Informe um vencimento válido.');
+  if(!['Salão','Casa','Híbrida'].includes(classification))throw new Error('Classificação inválida.');
+  const meta=body.metadata&&typeof body.metadata==='object'?body.metadata:{};
+  const rows=await sql`
+    WITH invoice AS (
+      INSERT INTO public.card_invoices(card_name,amount,due_at,category,status,metadata)
+      VALUES(${cardName},${amount},${dueAt},${category},'Aberta',
+        ${JSON.stringify({...meta,created_by:auth.id})}::jsonb)
+      RETURNING *
+    ), payable AS (
+      INSERT INTO public.payables(description,supplier,amount,due_at,status,category,card_invoice,metadata,classification,paid_amount)
+      SELECT 'Fatura '||i.card_name,i.card_name,i.amount,i.due_at,'Aberta',i.category,true,
+        jsonb_build_object('card_invoice_id',i.id::text,'created_by',${auth.id}),${classification},0
+      FROM invoice i RETURNING *
+    ), ledger AS (
+      INSERT INTO public.financial_transactions(type,direction,description,amount,due_date,status,category,metadata,created_by)
+      SELECT 'payable','out',p.description,p.amount,p.due_at,'pending',p.category,
+        jsonb_build_object('payable_id',p.id::text,'card_invoice_id',i.id::text,'kind','balance'),${auth.id}
+      FROM payable p CROSS JOIN invoice i
+      WHERE p.amount>0 RETURNING id
+    )
+    SELECT i.*,row_to_json(p) AS payable,
+      (SELECT count(*)::int FROM ledger) AS ledger_rows
+    FROM invoice i CROSS JOIN payable p
+  `;
+  if(!rows.length)throw new Error('Não foi possível gravar a fatura e a conta vinculada no Neon.');
+  return rows[0];
+}
+
 async function createPayable(sql, auth, body) {
   const v = validateAccount(body);
   const rows = await sql`
@@ -269,6 +328,7 @@ export async function onRequest({ request, env }) {
     let body={};
     if(method!=='GET'){try{body=await request.json()}catch{return json({ok:false,error:'INVALID_BODY'},400);}}
     if(method==='POST'){
+      if(body.action==='card_invoice') return json({ok:true,invoice:await createCardInvoice(sql,auth,body)},201);
       if(body.action==='payment') return json({ok:true,payable:await recordPayment(sql,auth,body)});
       if(body.action==='cancel') return json({ok:true,payable:await cancelPayable(sql,body)});
       if(body.action==='attachment'){
