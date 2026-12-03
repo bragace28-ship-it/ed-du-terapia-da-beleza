@@ -34,8 +34,9 @@ function validate(body){
  const items=body.items.map((x)=>{
   if(!['service','product'].includes(x.item_type))throw new Error('Tipo de item inválido.');
   if(!String(x.description||'').trim())throw new Error('Descrição do item obrigatória.');
-  const quantity=Number(x.quantity),unit_price=Number(x.unit_price),total=Number(x.total);
-  if(!Number.isFinite(quantity)||quantity<=0||!Number.isFinite(unit_price)||unit_price<0||!Number.isFinite(total)||total<0||Math.abs(total-quantity*unit_price)>0.01)throw new Error('Confira quantidades, preços e totais dos itens.');
+  const quantity=Number(x.quantity),unit_price=Number(x.unit_price),reportedTotal=x.total==null?null:Number(x.total);
+  const total=Math.round((quantity*unit_price+Number.EPSILON)*100)/100;
+  if(!Number.isFinite(quantity)||quantity<=0||!Number.isFinite(unit_price)||unit_price<0||!Number.isFinite(total)||total<0||(reportedTotal!==null&&(!Number.isFinite(reportedTotal)||reportedTotal<0||Math.abs(reportedTotal-total)>0.01)))throw new Error('Confira quantidades, preços e totais dos itens.');
   if(x.item_type==='service'&&(!validUuid(x.service_id)||x.product_id))throw new Error('Selecione um serviço cadastrado válido.');
   if(x.item_type==='product'&&(!validUuid(x.product_id)||x.service_id))throw new Error('Selecione um produto cadastrado válido.');
   const unit_cost=Number(x.unit_cost??0),commission_percent=Number(x.commission_percent??0);
