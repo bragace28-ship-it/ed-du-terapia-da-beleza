@@ -69,6 +69,7 @@
   if(conflict)throw new Error('O profissional já possui outro atendimento nesse intervalo.');
   const saved=await api().update('appointments',id,{starts_at:starts.toISOString(),ends_at:ends.toISOString(),status:'rescheduled'});
   if(!saved?.id)throw new Error('O Neon não confirmou o reagendamento.');
+  try{if(typeof window.edduGoogleCalendarSync==='function')void window.edduGoogleCalendarSync({...apt,...saved,date,start,end},'update');}catch(googleError){console.error('[EDDU] Google Calendar reschedule enqueue failed',googleError);}
   window.closeSheet?.();window.selectedDayM=date;toast('Atendimento reagendado e sincronizado com o Neon.');await refresh();
  }
  async function startAppointment(id){
@@ -111,6 +112,7 @@
   const apt=getAppointment(id);if(!apt)throw new Error('Agendamento não encontrado.');
   if(!confirm('Cancelar este atendimento? O cliente também verá o status atualizado.'))return;
   const saved=await api().update('appointments',id,{status:'cancelled'});if(!saved?.id)throw new Error('O Neon não confirmou o cancelamento.');
+  try{if(typeof window.edduGoogleCalendarSync==='function')void window.edduGoogleCalendarSync({...apt,...saved,status:'Cancelado'},'cancel');}catch(googleError){console.error('[EDDU] Google Calendar cancel enqueue failed',googleError);}
   toast('Atendimento cancelado e sincronizado com o Neon.');await refresh();
  }
  document.addEventListener('click',async event=>{
