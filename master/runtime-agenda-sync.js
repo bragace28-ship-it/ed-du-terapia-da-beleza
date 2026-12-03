@@ -29,6 +29,16 @@
     if (!Number.isFinite(d.getTime())) return '';
     return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');
   };
+  function blockOverlaps(block, professionalId, startDate, endDate) {
+    const blockProfessionalId = block?.professional_id || block?.professionalId || null;
+    if (blockProfessionalId && blockProfessionalId !== professionalId) return false;
+    const rawStart = block?.starts_at || block?.startsAt || (block?.date && block?.start ? block.date+'T'+block.start+':00' : null);
+    const rawEnd = block?.ends_at || block?.endsAt || (block?.date && block?.end ? block.date+'T'+block.end+':00' : null);
+    const blockStart = rawStart ? new Date(rawStart) : null;
+    const blockEnd = rawEnd ? new Date(rawEnd) : null;
+    return !!blockStart && !!blockEnd && Number.isFinite(blockStart.getTime()) && Number.isFinite(blockEnd.getTime()) &&
+      blockStart < endDate && blockEnd > startDate;
+  }
   function hydrateAppointment(row) {
     const client = rows('clients').find(x => x.id === row.client_id);
     const professional = rows('professionals').find(x => x.id === row.professional_id);
@@ -249,7 +259,7 @@
     const startDate = new Date(date+'T'+start+':00');
     const endDate = new Date(date+'T'+end+':00');
     if (!Number.isFinite(startDate.getTime()) || !Number.isFinite(endDate.getTime()) || endDate <= startDate) return toast('Data ou horário inválido.');
-    if (rows('blocks').some(b => b.date === date && start < b.end && end > b.start)) return toast('Este horário está bloqueado na Agenda.');
+    if (rows('blocks').some(block => blockOverlaps(block, professionalId, startDate, endDate))) return toast('Este horário está bloqueado na Agenda.');
     if (rows('appointments').map(hydrateAppointment).some(a => a.date === date && a.professional_id === professionalId && !['cancelled','canceled','cancelado'].includes(String(a.status).toLowerCase()) && start < a.end && end > a.start)) return toast('Já existe atendimento nesse intervalo.');
     saving = true;
     const button = $('edduSaveAppointment');
