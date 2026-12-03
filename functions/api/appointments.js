@@ -179,5 +179,5 @@ export async function onRequest({request,env}){
   if(rows.length!==1||!rows[0].appointment)return json({ok:false,error:'TIME_CONFLICT',message:'Esse horário está bloqueado ou já existe atendimento para esse profissional.'},409);
   if(!Array.isArray(rows[0].services)||rows[0].services.length!==cleaned.length)return json({ok:false,error:'SERVICE_LINKS_FAILED'},500);
   return json({ok:true,appointment:rows[0].appointment,services:rows[0].services},201);
- }catch(error){console.error('EDDU_APPOINTMENT_TRANSACTION_FAILED',String(error?.message||error));return json({ok:false,error:String(error?.message||error)},400);}
+ }catch(error){console.error('EDDU_APPOINTMENT_TRANSACTION_FAILED',String(error?.message||error));return json({ok:false,error:String(error?.message||error)},error?.status||400);}
 }
