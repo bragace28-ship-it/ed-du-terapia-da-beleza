@@ -130,6 +130,9 @@ if (!googleCalendarApiSource.includes("GOOGLE_TOKEN_ENCRYPTION_KEY") ||
     !googleCalendarCallbackSource.includes("handleGoogleCalendarCallback") ||
     !clientPortalRuntimeSource.includes("fetch('/api/google-calendar'") || !clientPortalRuntimeSource.includes("Authorization:'Bearer '+token") || !clientPortalRuntimeSource.includes('window.edduGoogleCalendarSync=async function') ||
     !agendaSyncSource.includes("window.edduGoogleCalendarSync(hydrated,'create')") ||
+    !agendaSyncSource.includes("!['requested','pending','solicitado'].includes(String(hydrated.status||'').toLowerCase())") ||
+    !agendaWorkflowSource.includes("window.edduGoogleCalendarSync({...apt,...statusSaved},apt.googleEventId?'update':'create')") ||
+    !clientPortalRuntimeSource.includes("if(['requested','pending','solicitado'].includes(status))continue;") ||
     !agendaWorkflowSource.includes("window.edduGoogleCalendarSync({...apt,...saved,date,start,end},'update')") ||
     !agendaWorkflowSource.includes("window.edduGoogleCalendarSync({...apt,...saved,status:'Cancelado'},'cancel')"))
   throw new Error('Google Calendar must use authenticated OAuth, encrypted server-side tokens, and sync create/update/cancel events.');
