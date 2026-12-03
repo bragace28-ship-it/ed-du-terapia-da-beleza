@@ -1,5 +1,6 @@
 import { neon } from '@neondatabase/serverless';
 import { authUrlForRequest } from './_lib/auth.js';
+import { qaAdminForRequest } from './_lib/qa-auth.js';
 
 const DEFAULT_AUTH_URL = 'https://ep-royal-tooth-b42x1lhg.neonauth.c-6.us-east-2.aws.neon.tech/neondb/auth';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89abAB][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -11,7 +12,8 @@ function validOrigin(request){
   const origin=request.headers.get('Origin');
   try{return !!origin && new URL(origin).origin===new URL(request.url).origin;}catch{return false;}
 }
-async function authenticate(request,env){
+async function authenticate(request,env,sql){
+  const qa=await qaAdminForRequest(request,env,sql);if(qa)return qa;
   const authorization=request.headers.get('Authorization')||'',cookie=request.headers.get('Cookie')||'';
   if(!cookie&&!/^Bearer\s+\S+/i.test(authorization))return null;
   const headers=new Headers({Accept:'application/json'});
@@ -222,9 +224,10 @@ export async function onRequest({request,env}){
   const method=request.method.toUpperCase();
   if(!['GET','POST','PATCH','DELETE'].includes(method))return json({ok:false,error:'METHOD_NOT_ALLOWED'},405);
   if(method!=='GET'&&!validOrigin(request))return json({ok:false,error:'INVALID_ORIGIN'},403);
-  const auth=await authenticate(request,env);if(!auth)return json({ok:false,error:'UNAUTHORIZED'},401);
+  const sql=neon(env.NEON_DATABASE_URL);
+  const auth=await authenticate(request,env,sql);if(!auth)return json({ok:false,error:'UNAUTHORIZED'},401);
   try{
-    const sql=neon(env.NEON_DATABASE_URL),user=await applicationUser(sql,auth);
+    const user=await applicationUser(sql,auth);
     if(!user||!canManage(user,auth))return json({ok:false,error:'FORBIDDEN'},403);
     if(method==='GET')return json({ok:true,receivables:await listReceivables(sql)});
     let body={};try{body=await request.json()}catch{return json({ok:false,error:'INVALID_BODY'},400);}
