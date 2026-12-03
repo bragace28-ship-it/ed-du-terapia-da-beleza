@@ -21,7 +21,7 @@ export async function onRequest({request,env}){
   if(request.method==='PATCH'){
    const body=await request.json().catch(()=>({}));
    if(!uuid(body.id))return json({ok:false,error:'ID_REQUIRED'},400);
-   const fullEdit=['client_id','professional_id','services','starts_at','ends_at'].some(key=>Object.prototype.hasOwnProperty.call(body,key));
+   const fullEdit=['client_id','professional_id','services'].some(key=>Object.prototype.hasOwnProperty.call(body,key));
    if(fullEdit){
     if(!uuid(body.client_id)||!uuid(body.professional_id))return json({ok:false,error:'CLIENT_AND_PROFESSIONAL_REQUIRED'},400);
     if(!Array.isArray(body.services)||body.services.length<1||body.services.length>30)return json({ok:false,error:'SERVICES_REQUIRED'},400);
@@ -61,7 +61,7 @@ export async function onRequest({request,env}){
       SET client_id=${body.client_id},professional_id=${body.professional_id},
        starts_at=${start.toISOString()}::timestamptz,ends_at=${end.toISOString()}::timestamptz,
        status=${status},notes=${body.notes||null},updated_at=now()
-      WHERE a.id=${body.id} AND a.status NOT IN ('in_progress','completed','cancelled','no_show') AND NOT EXISTS(SELECT 1 FROM conflicts)
+      WHERE a.id=${body.id} AND a.status NOT IN ('in_progress','completed','cancelled','canceled','no_show') AND NOT EXISTS(SELECT 1 FROM conflicts)
       RETURNING a.*
      ), removed_services AS (
       DELETE FROM public.appointment_services s USING changed c WHERE s.appointment_id=c.id RETURNING s.id
