@@ -94,7 +94,7 @@
   if(conflict)throw new Error('O profissional já possui outro atendimento nesse intervalo.');
   const saved=await updateAppointment(id,{starts_at:starts.toISOString(),ends_at:ends.toISOString(),status:'rescheduled'});
   if(!saved?.id)throw new Error('O Neon não confirmou o reagendamento.');
-  try{if(typeof window.edduGoogleCalendarSync==='function')void window.edduGoogleCalendarSync({...apt,...saved,date,start,end},'update');}catch(googleError){console.error('[EDDU] Google Calendar reschedule enqueue failed',googleError);}
+  try{if(typeof window.edduGoogleCalendarSync==='function'&&!['requested','pending','solicitado'].includes(String(saved.status||'').toLowerCase()))void window.edduGoogleCalendarSync({...apt,...saved,date,start,end},'update');}catch(googleError){console.error('[EDDU] Google Calendar reschedule enqueue failed',googleError);}
   window.closeSheet?.();window.selectedDayM=date;toast('Atendimento reagendado e sincronizado com o Neon.');await refresh();
  }
  async function startAppointment(id){
@@ -122,7 +122,7 @@
   const previousStatus=apt.status;
   const statusSaved=await updateAppointment(id,{status:'in_progress'});
   if(!statusSaved?.id)throw new Error('O Neon não confirmou o início do atendimento.');
-  try{if(typeof window.edduGoogleCalendarSync==='function')void window.edduGoogleCalendarSync({...apt,...statusSaved},apt.googleEventId?'update':'create');}catch(e){console.error('[EDDU] Google Calendar start sync failed',e);}
+   try{if(typeof window.edduGoogleCalendarSync==='function')void window.edduGoogleCalendarSync({...apt,...statusSaved},apt.googleEventId?'update':'create');}catch(e){console.error('[EDDU] Google Calendar start sync failed',e);}
   try{
    await window.edduCreateCommandFromAppointment(apt,items);
    if(!window.__EDDU_COMMAND_DRAFT||window.__EDDU_COMMAND_DRAFT.appointmentId!==id)throw new Error('Não foi possível preparar a comanda deste agendamento.');
