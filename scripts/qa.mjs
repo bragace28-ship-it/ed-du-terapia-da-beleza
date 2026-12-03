@@ -365,10 +365,18 @@ if (!commandApiSource.includes('unit_price,total,professional_id'))
 console.log('Professional multi-service pricing, client price privacy, appointment command launch and command lifecycle QA: PASS');
 if (!commandRuntimeSource.includes('save-and-pay') || !commandRuntimeSource.includes('Salvar e enviar para pagamento'))
   throw new Error('Comanda must expose Save and Send to Payment as one explicit action.');
-if (!commandCheckoutSource.includes("fetch('/api/commands'") || !commandCheckoutSource.includes("appointment_id:c.appointment_id||c.appointmentId||null"))
-  throw new Error('Gateway checkout must preserve command appointment relationship through the atomic command API.');
+if (commandCheckoutSource.includes("fetch('/api/commands'") || !commandCheckoutSource.includes('await window.EDDU_NEON_SYNC?.()') || !commandCheckoutSource.includes('data.commandItems') || !commandCheckoutSource.includes("'awaiting_payment'") || !commandCheckoutSource.includes('itemTotal-discount'))
+  throw new Error('Gateway checkout must read and validate the saved command and items without rewriting a closed command.');
 if (!commandCheckoutSource.includes('O gateway criou a cobrança, mas a comanda não confirmou o status de pagamento pendente no Neon.'))
   throw new Error('Gateway checkout must verify the persisted payment_pending status.');
+if (!commandCheckoutSource.includes("el.matches?.('[data-eddu-command-action]')") || commandCheckoutSource.includes('Registrar pagamento no PDV'))
+  throw new Error('Legacy click interception must not hijack command actions or expose an inert PDV placeholder.');
+if (!agendaWorkflowSource.includes('findCardAppointment(card,editButton,used)') || !agendaWorkflowSource.includes('if(!terminal&&!inProgress)') || !agendaWorkflowSource.includes('comanda fechada ou enviada ao pagamento'))
+  throw new Error('Agenda cards must bind lifecycle actions to the exact appointment and block invalid state transitions.');
+if (!commandRuntimeSource.includes("const existing=rows('commands').find(c=>c.appointment_id===id&&['open','in_service'].includes(String(c.status||'').toLowerCase()))") || !commandRuntimeSource.includes('comanda fechada ou enviada ao pagamento'))
+  throw new Error('Starting an appointment must not reopen a command already sent to payment.');
+if (!commandRuntimeSource.includes('Comandas em aberto</b>') || !commandRuntimeSource.includes('＋ Lançar comanda'))
+  throw new Error('Command hub must retain the approved three-action layout labels.');
 if (!commandApiSourceForQA.includes('jsonb_to_recordset') || !commandApiSourceForQA.includes('INSERT INTO public.command_items'))
   throw new Error('Command save must persist command and items in one transaction.');
 if (!agendaWorkflowSource.includes('A comanda não foi localizada após a sincronização confirmada com o Neon.'))
