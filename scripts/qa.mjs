@@ -425,5 +425,13 @@ if (!commandCheckoutSource.includes('value="pdv"') || !commandCheckoutSource.inc
     !commandCheckoutSource.includes("gateway==='PDV'"))
   throw new Error('Checkout must preserve the approved in-person PDV payment action.');
 console.log('Agenda edit persistence, generic write guard and PDV checkout QA: PASS');
+if (!commandRuntimeSource.includes('Array.isArray(data().commands)?data().commands') ||
+    !commandRuntimeSource.includes('A comanda precisa ter ao menos um item e valor total maior que zero antes de fechar.'))
+  throw new Error('Command list must use Neon as the source of truth and reject empty command closure.');
+if (!commandApiSourceForQA.includes('!Number.isFinite(discount)') ||
+    !commandApiSourceForQA.includes('AND c.total>0') ||
+    !commandApiSourceForQA.includes('COMMAND_EMPTY_OR_HAS_ACTIVE_PAYMENT_OR_NOT_OPEN'))
+  throw new Error('Command API must validate financial totals and refuse invalid close operations.');
+console.log('Neon source-of-truth and command financial guard QA: PASS');
 
 
