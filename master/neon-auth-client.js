@@ -14,6 +14,26 @@
       if(!configResponse.ok || !config?.authUrl || !config?.dataApiUrl) throw new Error('Não foi possível carregar a configuração segura do Neon.');
       AUTH_URL=String(config.authUrl);
       DATA_API_URL=String(config.dataApiUrl);
+      if(config.qaAuthBypass===true && config.environment==='qa-preview'){
+        const qaSession={token:'EDDU_QA_BYPASS',accessToken:'EDDU_QA_BYPASS',qaBypass:true,user:{id:'qa-preview-admin',email:'qa-preview-admin@local.test'}};
+        window.EDDU_QA_AUTH_BYPASS=true;
+        window.__EDDU_NEON_AUTH_URL=AUTH_URL;
+        window.__EDDU_NEON_DATA_API_URL=DATA_API_URL;
+        window.__EDDU_NEON_READY=true;
+        window.__EDDU_NEON_SESSION=true;
+        window.__EDDU_NEON_SESSION_DATA=qaSession;
+        window.__EDDU_USER_ROLE='admin';
+        window.__EDDU_CLIENT_LINKED=false;
+        window.__EDDU_CLIENT_PROFILE=null;
+        window.EDDU_NEON_GET_SESSION=async()=>({data:{session:qaSession}});
+        window.EDDU_NEON_REFRESH_SESSION=async()=>qaSession;
+        window.EDDU_NEON_SIGNOUT=async()=>({ok:true,qaBypass:true});
+        dispatch('eddu-neon-session-changed',{authenticated:true,role:'admin',qaBypass:true});
+        dispatch('eddu-neon-authenticated',{authenticated:true,role:'admin',qaBypass:true});
+        dispatch('eddu-neon-ready',{authenticated:true,role:'admin',qaBypass:true});
+        console.warn('[EDDU QA] Login temporariamente dispensado; sessão isolada e validada na branch Neon QA.');
+        return;
+      }
       const mod=await import('/neon-auth-sdk.bundle.js');
       const client=mod.createClient({auth:{url:AUTH_URL},dataApi:{url:DATA_API_URL}});
       window.__EDDU_NEON_CLIENT=client;
