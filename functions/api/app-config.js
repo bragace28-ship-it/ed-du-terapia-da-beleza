@@ -1,6 +1,6 @@
 import { neon } from '@neondatabase/serverless';
-const DEFAULT_AUTH_URL='https://ep-sweet-meadow-b43jne0i.neonauth.c-6.aws.neon.tech/neondb/auth';
-const DEFAULT_DATA_API_URL='https://ep-sweet-meadow-b43jne0i.apirest.c-6.aws.neon.tech/neondb/rest/v1';
+const DEFAULT_AUTH_URL='https://ep-sweet-meadow-b43jne0i.neonauth.c-6.us-east-2.aws.neon.tech/neondb/auth';
+const DEFAULT_DATA_API_URL='https://ep-sweet-meadow-b43jne0i.apirest.c-6.us-east-2.aws.neon.tech/neondb/rest/v1';
 const json=(data,status=200)=>Response.json(data,{status,headers:{
   'Cache-Control':'no-store, no-cache, must-revalidate, max-age=0',
   'Pragma':'no-cache',
@@ -14,8 +14,8 @@ function endpoint(value,fallback,suffix){
   }catch{return fallback;}
 }
 const QA_PREVIEW_SUFFIX='.ed-du-terapia-da-beleza-master-v46-qa.pages.dev';
-const QA_AUTH_URL='https://ep-royal-tooth-b42x1lhg.neonauth.c-6.aws.neon.tech/neondb/auth';
-const QA_DATA_API_URL='https://ep-royal-tooth-b42x1lhg.apirest.c-6.aws.neon.tech/neondb/rest/v1';
+const QA_AUTH_URL='https://ep-royal-tooth-b42x1lhg.neonauth.c-6.us-east-2.aws.neon.tech/neondb/auth';
+const QA_DATA_API_URL='https://ep-royal-tooth-b42x1lhg.apirest.c-6.us-east-2.aws.neon.tech/neondb/rest/v1';
 const QA_BRANCH_ID='br-square-term-b4stibgs';
 export async function onRequest({request,env}){
   if(request.method!=='GET') return json({ok:false,error:'METHOD_NOT_ALLOWED'},405);
