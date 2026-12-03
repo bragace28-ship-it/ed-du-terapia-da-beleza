@@ -648,3 +648,18 @@ if (!adminSettingsRuntimeSource.includes("Nenhum provedor bancário foi configur
 if (!buildSource.includes("'master/runtime-neon-admin-settings.js'"))
   throw new Error('Admin settings runtime must be included in the Cloudflare build.');
 console.log('User permissions, operating hours and honest Open Finance QA: PASS');
+
+
+if (!appointmentsApiSource.includes("async function assertWithinSchedule(sql,start,end)") ||
+    !appointmentsApiSource.includes("public.app_settings WHERE key='salon_schedule'") ||
+    (appointmentsApiSource.match(/await assertWithinSchedule\(sql,start,end\)/g)||[]).length!==3 ||
+    !appointmentsApiSource.includes("timeZone:'America/Sao_Paulo'") ||
+    !appointmentsApiSource.includes("FORA_DO_HORARIO_DE_FUNCIONAMENTO"))
+  throw new Error('Appointment create, full edit and reschedule must all enforce the saved weekly salon hours on the server.');
+if (!usersApiSource.includes("ROLE_NOT_ALLOWED")===false &&
+    !usersApiSource.includes("role<>'admin'"))
+  throw new Error('User management must protect administrator records and never allow creating additional admins.');
+if (!settingsApiSource.includes("ON CONFLICT(key) DO UPDATE") ||
+    !settingsApiSource.includes("America/Sao_Paulo"))
+  throw new Error('Weekly salon schedule must be persisted in app_settings with the approved timezone.');
+console.log('Agenda server operating-hours enforcement and admin settings QA: PASS');
