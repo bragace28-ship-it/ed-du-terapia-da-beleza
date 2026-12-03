@@ -415,7 +415,7 @@ if (!commandApiSourceForQA.includes("method==='DELETE'?['commands.delete']") ||
     !commandApiSourceForQA.includes("CASE WHEN c.total=0 THEN 'paid' ELSE 'awaiting_payment' END") ||
     !commandApiSourceForQA.includes("status='cancelled'"))
   throw new Error('Command close, cancel and delete actions must be enforced by atomic server operations.');
-if (!commandRuntimeSource.includes("return !['cancelled','canceled','failed','refunded','expired','rejected'].includes(status)") ||
+if (!commandRuntimeSource.includes("const inactivePaymentStatuses=new Set(['cancelled','canceled','failed','refunded','expired','rejected'])") ||
     !commandRuntimeSource.includes("commandRequest('PATCH',{id,action:'close'})") ||
     !commandRuntimeSource.includes("commandRequest('PATCH',{id,action:'cancel'})") ||
     !commandRuntimeSource.includes("commandRequest('DELETE',{id})"))
