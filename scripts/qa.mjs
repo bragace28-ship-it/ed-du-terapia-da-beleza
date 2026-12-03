@@ -135,7 +135,7 @@ if (!clientAppointmentApiSource.includes("lower(role) IN ('client','cliente')") 
     !clientPortalRuntimeSource.includes("data-eddu-client-booking=\"submit\"") ||
     !clientPortalRuntimeSource.includes("'/api/client/appointments'"))
   throw new Error('Client booking must use an authenticated Neon workflow with server-side availability and persisted service links.');
-if (/Limpeza de Pele.*R\$ 180,00|Spa Capilar.*R\$ 220,00/.test(html))
+if (/Limpeza de Pele.*R\$ 180,00|Spa Capilar.*R\$ 220,00/.test(clientPortalRuntimeSource))
   throw new Error('Hard-coded demo service prices must not remain in the client booking flow.');
 if (!authRuntimeSource.includes('client.auth.signIn.email') || !authRuntimeSource.includes('showLogin();'))
   throw new Error('Neon Auth login must remain enabled for staff access.');
