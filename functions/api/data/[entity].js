@@ -53,6 +53,7 @@ const PERMISSIONS = {
 };
 const READ_ONLY = new Set(['audit_logs','webhook_events']);
 const MAX_LIMIT = 500;
+const isUuid = value => /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(value || ''));
 const DEFAULT_AUTH_URL = 'https://ep-sweet-meadow-b43jne0i.neonauth.c-6.us-east-2.aws.neon.tech/neondb/auth';
 const json = (data, status = 200) => Response.json(data, { status, headers: { 'Cache-Control':'no-store, private', 'X-Content-Type-Options':'nosniff', 'Vary':'Cookie, Authorization' } });
 
@@ -143,7 +144,7 @@ function cleanPayload(table, body, partial = false) {
     if (row.message == null && body?.body != null) row.message = body.body;
     if (row.metadata == null && body?.payload != null) row.metadata = body.payload;
   }
-  const required = { clients:['name'], professionals:['name'], services:['name'], products:['name'], appointments:['starts_at','ends_at'], appointment_services:['appointment_id','service_id'], financial_transactions:['type','direction','amount','description'] };
+  const required = { clients:['name'], professionals:['name'], services:['name'], products:['name'], appointments:['client_id','professional_id','starts_at','ends_at'], appointment_services:['appointment_id','service_id'], financial_transactions:['type','direction','amount','description'] };
   if (!partial) for (const field of required[table] || []) if (row[field] == null || row[field] === '') throw new Error(field + '_required');
   if (table === 'financial_transactions' && !['in','out'].includes(row.direction)) throw new Error('INVALID_TRANSACTION_DIRECTION');
   if (table === 'appointment_services') {
@@ -151,6 +152,8 @@ function cleanPayload(table, body, partial = false) {
     if (row.duration_minutes != null && Number(row.duration_minutes) <= 0) throw new Error('INVALID_DURATION');
   }
   if (table === 'appointments') {
+    if ((!partial || Object.prototype.hasOwnProperty.call(row, 'client_id')) && !isUuid(row.client_id)) throw new Error('INVALID_CLIENT_ID');
+    if ((!partial || Object.prototype.hasOwnProperty.call(row, 'professional_id')) && !isUuid(row.professional_id)) throw new Error('INVALID_PROFESSIONAL_ID');
     if (row.status != null && !['requested','confirmed','rescheduled','in_progress','completed','cancelled','no_show'].includes(String(row.status))) throw new Error('INVALID_APPOINTMENT_STATUS');
     const hasStart = Object.prototype.hasOwnProperty.call(row, 'starts_at');
     const hasEnd = Object.prototype.hasOwnProperty.call(row, 'ends_at');
@@ -233,13 +236,18 @@ async function handler({ request, env, params }) {
     }
     const id = body?.id || new URL(request.url).searchParams.get('id');
     if (!id) return json({ ok:false, error:'ID_REQUIRED' }, 400);
+    if (table === 'clients' || table === 'professionals') {
+      const foreignKey = table === 'clients' ? 'client_id' : 'professional_id';
+      const linked = await sql.query(`SELECT id FROM public.appointments WHERE ${foreignKey} = $1 LIMIT 1`, [id]);
+      if (linked.length) return json({ ok:false, error:'ENTITY_REFERENCED_BY_APPOINTMENTS', message:'Não é possível excluir este cadastro porque existem agendamentos vinculados. Inative o cadastro em vez de apagar o histórico.' },409);
+    }
     const deleteScope = table === 'financial_transactions' && !isExclusivePayableAdmin(user,authUser) ? " AND type <> 'payable'" : '';
     const rows = await sql.query(`DELETE FROM public.${table} WHERE id = $1${deleteScope} RETURNING id`, [id]);
     return rows.length ? json({ ok:true, entity:table, id:rows[0].id }) : json({ ok:false, error:'NOT_FOUND' }, 404);
   } catch (error) {
     if (error?.name === 'AbortError') return json({ ok:false, error:'AUTH_TIMEOUT' }, 504);
     const message = String(error?.message || '');
-    if (message.endsWith('_required') || ['EMPTY_PAYLOAD','INVALID_TRANSACTION_DIRECTION','INVALID_APPOINTMENT_PERIOD','INVALID_APPOINTMENT_STATUS','INVALID_AMOUNT','INVALID_DURATION'].includes(message)) return json({ ok:false, error:message }, 400);
+    if (message.endsWith('_required') || ['EMPTY_PAYLOAD','INVALID_TRANSACTION_DIRECTION','INVALID_APPOINTMENT_PERIOD','INVALID_APPOINTMENT_STATUS','INVALID_CLIENT_ID','INVALID_PROFESSIONAL_ID','INVALID_AMOUNT','INVALID_DURATION'].includes(message)) return json({ ok:false, error:message }, 400);
     console.error('EDDU_DATA_API_ERROR', { entity:table, method, error:message });
     return json({ ok:false, error:'DATABASE_OPERATION_FAILED' }, 500);
   }
