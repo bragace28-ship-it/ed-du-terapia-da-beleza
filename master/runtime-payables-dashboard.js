@@ -12,7 +12,7 @@
   const $ = id => document.getElementById(id);
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;','\'':'&#39;'}[c]));
   const money = value => new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(Number(value)||0);
-  const today = () => new Date().toISOString().slice(0,10);
+  const today = () => { const d=new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); };
   const datePt = value => value ? new Date(String(value).slice(0,10)+'T12:00:00').toLocaleDateString('pt-BR') : 'Sem data';
   const toast = message => { try { window.toast?.(message); } catch (_) {} };
   const sessionHeaders = async () => {
@@ -345,7 +345,7 @@
     const revenue=monthPaid.reduce((sum,row)=>sum+Number(row.amount||0),0);
     const appointments=Array.isArray(window.data?.appointments)?window.data.appointments:[];
     const activeAppointments=appointments.filter(row=>!['cancelled','canceled','cancelado','no_show'].includes(String(row.status||'').toLowerCase()));
-    const today=now.toISOString().slice(0,10);
+    const today=now.getFullYear()+'-'+String(now.getMonth()+1).padStart(2,'0')+'-'+String(now.getDate()).padStart(2,'0');
     const todayCount=activeAppointments.filter(row=>String(row.starts_at||row.date||'').slice(0,10)===today).length;
     const weekStart=new Date(now);weekStart.setDate(now.getDate()-6);weekStart.setHours(0,0,0,0);
     const weekClients=new Set(activeAppointments.filter(row=>{const d=new Date(row.starts_at||((row.date||'')+'T12:00:00'));return Number.isFinite(d.getTime())&&d>=weekStart&&d<=now;}).map(row=>row.client_id).filter(Boolean)).size;
