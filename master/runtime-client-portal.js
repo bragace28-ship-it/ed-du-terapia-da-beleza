@@ -196,5 +196,35 @@
   config.endpoint='/api/google-calendar';config.reminderMinutes=[30,60].includes(reminder)?reminder:30;
   localStorage.setItem(key,JSON.stringify(config));window.toast?.('Configuração do Google Agenda salva.');window.openSheet?.('settings');
  };
+
+ /* Authenticated Google Calendar event bridge. OAuth tokens never enter browser storage. */
+ window.edduGoogleCalendarSync=async function(appointment,action){
+  if(!appointment?.id)return;
+  const key='eddu_google_calendar_master_v13',cfg=(()=>{try{return JSON.parse(localStorage.getItem(key)||'{}')}catch{return {}}})();
+  cfg.endpoint='/api/google-calendar';cfg.queue=Array.isArray(cfg.queue)?cfg.queue:[];
+  const date=appointment.date||new Date(appointment.starts_at).getFullYear()+'-'+String(new Date(appointment.starts_at).getMonth()+1).padStart(2,'0')+'-'+String(new Date(appointment.starts_at).getDate()).padStart(2,'0');
+  const start=appointment.start||new Date(appointment.starts_at).toTimeString().slice(0,5);
+  const end=appointment.end||new Date(appointment.ends_at).toTimeString().slice(0,5);
+  const payload={action,appointmentId:appointment.id,googleEventId:appointment.googleEventId||null,organizer:'BRAGACE28@GMAIL.COM',attendees:['BRAGACE28@GMAIL.COM','FEDGARD67@GMAIL.COM'],reminderMinutes:Number(cfg.reminderMinutes||30),event:{
+   summary:(appointment.service||appointment.service_name||'Atendimento')+' — '+(appointment.client||'Cliente'),
+   description:['ED & DU | Terapia da Beleza','Cliente: '+(appointment.client||''),'Profissional: '+(appointment.professional||''),'Serviço: '+(appointment.service||appointment.service_name||''),'Agendamento APP: '+appointment.id].join('\n'),
+   start:{dateTime:date+'T'+start+':00',timeZone:'America/Sao_Paulo'},end:{dateTime:date+'T'+end+':00',timeZone:'America/Sao_Paulo'},
+   attendees:['BRAGACE28@GMAIL.COM','FEDGARD67@GMAIL.COM'].map(email=>({email})),
+   reminders:{useDefault:false,overrides:[{method:'popup',minutes:Number(cfg.reminderMinutes||30)}]}
+  }};
+  const queue=()=>{const index=cfg.queue.findIndex(x=>x.appointmentId===appointment.id);if(index>=0)cfg.queue[index]=payload;else cfg.queue.push(payload);localStorage.setItem(key,JSON.stringify(cfg));appointment.googleSync='pending';};
+  if(!cfg.connected){queue();return {ok:false,pending:true};}
+  try{
+   const session=await window.EDDU_NEON_REFRESH_SESSION?.(),auth=session?.session||session?.data?.session||session,token=auth?.token||auth?.accessToken||auth?.access_token;
+   if(!token)throw new Error('Sessão administrativa não disponível.');
+   const response=await fetch('/api/google-calendar',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json','Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(payload)});
+   const result=await response.json().catch(()=>({}));
+   if(!response.ok||!result.ok)throw new Error(result.error||'Falha na sincronização do Google Agenda.');
+   appointment.googleEventId=result.googleEventId||null;appointment.googleSync=action==='cancel'?'cancelled':'synced';appointment.googleSyncAt=new Date().toISOString();appointment.googleSyncError='';
+   cfg.queue=cfg.queue.filter(x=>x.appointmentId!==appointment.id);localStorage.setItem(key,JSON.stringify(cfg));
+   try{if(typeof window.persist==='function')window.persist();}catch{}
+   return result;
+  }catch(error){appointment.googleSync='pending';appointment.googleSyncError=String(error.message||error);queue();window.toast?.('Agendamento salvo; Google Agenda pendente: '+appointment.googleSyncError);return {ok:false,pending:true,error:appointment.googleSyncError};}
+ };
  window.EDDU_CLIENT_PORTAL_RUNTIME_READY=true;
 })();
