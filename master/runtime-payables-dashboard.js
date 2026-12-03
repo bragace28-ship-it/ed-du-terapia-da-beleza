@@ -385,5 +385,76 @@
   window.addEventListener('eddu-neon-sync-complete',updateCommercialOverlay);
   window.addEventListener('eddu-neon-data-loaded',event=>{if(event.detail?.entity==='financial_transactions'||event.detail?.entity==='appointments')updateCommercialOverlay();});
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',updateCommercialOverlay,{once:true});else updateCommercialOverlay();
+
+  // Legacy finance shortcuts must use the same authenticated Neon workflow as the V46 payables dashboard.
+  const legacyNewPayable33View=viewsRef.newPayable33;
+  viewsRef.newPayable33=function(){
+    state.editId=null;state.attachment=null;
+    return typeof legacyNewPayable33View==='function'?legacyNewPayable33View():formView();
+  };
+  window.preparePayableOCR33=async function(){
+    const description=$('fpdesc')?.value.trim();
+    const amount=Number($('fpamount')?.value);
+    const due_at=$('fpdue')?.value;
+    if(!description||!(amount>0)||!due_at){toast('Preencha descrição, valor e vencimento.');return false;}
+    const file=$('fpfile')?.files?.[0]||null;
+    let attachment=null;
+    if(file){
+      if(file.size>1400000){toast('Anexo acima de 1,4 MB. Reduza o arquivo e tente novamente.');return false;}
+      if(!['image/png','image/jpeg','image/webp','application/pdf'].includes(file.type)){toast('Anexe uma imagem PNG/JPEG/WEBP ou PDF.');return false;}
+      attachment=await new Promise((resolve,reject)=>{
+        const reader=new FileReader();
+        reader.onload=()=>resolve({filename:file.name,mime_type:file.type,data:String(reader.result||'')});
+        reader.onerror=()=>reject(new Error('Não foi possível ler o documento.'));
+        reader.readAsDataURL(file);
+      }).catch(error=>{toast(error.message);return null;});
+      if(!attachment)return false;
+    }
+    window._ocrDraft33={
+      desc:description,amount,due:due_at,
+      cat:$('fpcat')?.value||'Outros',
+      origin:$('fporigin')?.value||'Outros',
+      note:$('fpnote')?.value||'',
+      doc:file?file.name:'Nenhum documento anexado',
+      attachment
+    };
+    window.openSheet?.('ocrConfirm33');
+    return true;
+  };
+  viewsRef.ocrConfirm33=function(){
+    const x=window._ocrDraft33||{};
+    const date=x.due?new Date(x.due+'T12:00:00').toLocaleDateString('pt-BR'):'—';
+    return '<div class="masterFinance"><h2>Conferência do documento</h2>'+
+      '<p class="sub">Revise os dados antes de lançar a conta. O arquivo será associado ao registro no Neon.</p>'+
+      '<div class="card"><div class="row"><span>Documento</span><b>'+esc(x.doc||'Nenhum documento')+'</b></div>'+
+      '<div class="row"><span>Descrição informada</span><b>'+esc(x.desc||'—')+'</b></div>'+
+      '<div class="row"><span>Valor</span><b>'+money(x.amount||0)+'</b></div>'+
+      '<div class="row"><span>Vencimento</span><b>'+esc(date)+'</b></div>'+
+      '<div class="row"><span>Categoria</span><b>'+esc(x.cat||'Outros')+'</b></div>'+
+      '<div class="row"><span>Origem</span><b>'+esc(x.origin||'—')+'</b></div></div>'+
+      '<p class="note">A leitura automática por OCR ainda não está conectada. Os campos acima foram preenchidos manualmente e precisam ser conferidos antes da gravação.</p>'+
+      '<div class="actions"><button class="btn primary" type="button" onclick="confirmPayableOCR33()">✓ Confirmar e gravar no Neon</button>'+
+      '<button class="btn" type="button" onclick="openSheet(\'newPayable33\')">✎ Corrigir dados</button></div>'+
+      '<button class="btn full" type="button" onclick="openSheet(\'payables\')">Cancelar</button></div>';
+  };
+  window.confirmPayableOCR33=async function(){
+    const x=window._ocrDraft33;
+    if(!x){toast('Nenhuma conta está em conferência.');return false;}
+    try{
+      const result=await api('/api/payables','POST',{
+        description:x.desc,amount:x.amount,due_at:x.due,supplier:x.origin,
+        category:x.cat,classification:'Salão',
+        metadata:{notes:x.note||'',document_review:'human_confirmed'},
+        ...(x.attachment?{attachment:x.attachment}:{})
+      });
+      if(!result.payable?.id)throw new Error('O Neon não confirmou o lançamento.');
+      window._ocrDraft33=null;state.loaded=false;await load(true);
+      toast('Conta e documento gravados no Neon.');
+      window.openSheet?.('payables');
+      return true;
+    }catch(error){toast('Falha ao gravar: '+String(error?.message||error));return false;}
+  };
+  window.savePayable33=window.confirmPayableOCR33;
+
   window.EDDU_PAYABLES_RUNTIME_READY=true;
 })();
