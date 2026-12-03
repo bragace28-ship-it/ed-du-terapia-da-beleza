@@ -195,6 +195,11 @@
     await api();
     const result=await commandRequest('PATCH',{id,action:'close'}),saved=result.command;
     if(!saved?.id||!['awaiting_payment','paid'].includes(String(saved.status||'').toLowerCase()))throw new Error('O Neon não confirmou o fechamento da comanda.');
+    if(result.appointment?.id){
+      window.data.appointments=[result.appointment,...rows('appointments').filter(item=>item.id!==result.appointment.id)];
+      window.dispatchEvent(new CustomEvent('eddu-neon-data-changed',{detail:{operation:'update',entity:'appointments',row:result.appointment}}));
+      try{if(typeof window.edduGoogleCalendarSync==='function')void window.edduGoogleCalendarSync(result.appointment,'update');}catch(calendarError){console.error('[EDDU] appointment completion calendar sync failed',calendarError);}
+    }
     data().commands=[saved,...rows('commands').filter(x=>x.id!==id)];
     window.state=window.state||{};window.state.commands=data().commands;
     try{await window.EDDU_NEON_SYNC?.();}catch(syncError){console.error('[EDDU] command close refresh failed',syncError);}
