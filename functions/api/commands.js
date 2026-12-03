@@ -141,12 +141,11 @@ export async function onRequest({request,env}){
   }
   const v=validate(body);
   const couponCode=String(body.coupon_code||'').trim().toUpperCase()||null;
-  let oldCouponCode=null,commandExists=false;
+  let oldCouponCode=null;
   if(request.method==='PATCH'){
    if(!validUuid(body.id))return json({ok:false,error:'ID_REQUIRED'},400);
    const current=await sql`SELECT id,discount_reason FROM public.commands WHERE id=${body.id} LIMIT 1`;
    if(!current.length)return json({ok:false,error:'COMMAND_NOT_FOUND_OR_NOT_OPEN'},409);
-   commandExists=true;
    const previous=String(current[0].discount_reason||'').trim().toUpperCase();
    if(previous)oldCouponCode=previous;
   }
@@ -180,7 +179,7 @@ export async function onRequest({request,env}){
    return json({ok:true,command:rows[0].command,items:rows[0].items},201);
   }
   if(!validUuid(body.id))return json({ok:false,error:'ID_REQUIRED'},400);
-  const [rows,patchCounts]=await Promise.all([sql`
+  const rows=await sql`
    WITH target AS MATERIALIZED (
     SELECT c.id FROM public.commands c
     WHERE c.id=${body.id} AND c.status IN ('open','in_service')
@@ -217,7 +216,7 @@ export async function onRequest({request,env}){
      (SELECT count(*)::int FROM coupon_used) AS coupon_usage_count,
      (SELECT count(*)::int FROM coupon_released) AS coupon_release_count
    FROM changed_command c
-  `,sql`SELECT id FROM public.commands WHERE id=${body.id} LIMIT 1`]);
+  `;
   if(!rows.length||!rows[0].command)return json({ok:false,error:couponCode&&!sameCoupon?'COUPON_NOT_AVAILABLE':'COMMAND_NOT_FOUND_OR_NOT_OPEN',message:couponCode&&!sameCoupon?'O cupom não está mais disponível ou atingiu o limite de uso.':'A comanda não está aberta ou já possui pagamento.'},409);
   if(couponCode&&!sameCoupon&&Number(rows[0].coupon_usage_count)!==1)return json({ok:false,error:'COUPON_USAGE_NOT_CONFIRMED'},409);
   return json({ok:true,command:rows[0].command,items:rows[0].items});
