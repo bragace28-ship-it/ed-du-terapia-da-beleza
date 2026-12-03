@@ -281,10 +281,10 @@ window.views.saleSimulation=function(){
   '<input id="qDiscountValue" type="number" min="0" step="0.01" placeholder="Valor do desconto">'+
   '<button class="btn primary full" type="button" onclick="v17CreateQuote()">✓ Criar orçamento oficial</button>'+
   '<div class="card"><b>Mensagens</b><p class="sub">Após criar o orçamento, você poderá compartilhar as mensagens institucionais.</p></div>'+
-  '<button class="btn full" type="button" onclick="v17ApplyQuoteMessage(\\'loyalty\\')">Mensagem de fidelidade</button>'+
-  '<button class="btn full" type="button" onclick="v17ApplyQuoteMessage(\\'new\\')">Mensagem de cliente novo</button>'+
-  '<button class="btn full" type="button" onclick="openSheet(\\'gatewaySettings\\')">Condições dos gateways</button>'+
-  '<button class="btn full" type="button" onclick="openSheet(\\'more\\')">← Voltar</button></div>';
+  '<button class="btn full" type="button" onclick="v17ApplyQuoteMessage(\'loyalty\')">Mensagem de fidelidade</button>'+
+  '<button class="btn full" type="button" onclick="v17ApplyQuoteMessage(\'new\')">Mensagem de cliente novo</button>'+
+  '<button class="btn full" type="button" onclick="openSheet(\'gatewaySettings\')">Condições dos gateways</button>'+
+  '<button class="btn full" type="button" onclick="openSheet(\'more\')">← Voltar</button></div>';
  setTimeout(window.v17SyncGatewayFields,0);
 };
 window.views.gatewaySettings=function(){
@@ -293,7 +293,7 @@ window.views.gatewaySettings=function(){
   '<div class="card"><b>PIX</b><div class="row"><span>Taxa para o cliente</span><b>0,00%</b></div><p class="sub">Política definida pelo salão: PIX sem taxa.</p></div>'+
   '<div class="card"><b>Cartão de débito</b><p class="sub">Somente adquirentes com rota e taxa configuradas no servidor serão exibidos. Taxa desconhecida não será simulada.</p></div>'+
   '<div class="card"><b>Cartão de crédito</b><div class="row"><span>Parcelamento permitido</span><b>1x a 6x</b></div><p class="sub">A classificação por valor líquido utiliza apenas tarifas homologadas ou cadastradas no servidor. Quando a taxa não estiver validada, o sistema informa “taxa a confirmar”.</p></div>'+
-  '<button class="btn primary full" type="button" onclick="openSheet(\\'saleSimulation\\')">← Voltar à simulação</button></div>';
+  '<button class="btn primary full" type="button" onclick="openSheet(\'saleSimulation\')">← Voltar à simulação</button></div>';
 };
 window.v17SyncGatewayFields();
 
