@@ -412,7 +412,7 @@ if (!commandApiSourceForQA.includes("method==='DELETE'?['commands.delete']") ||
     !commandApiSourceForQA.includes('COMMAND_HAS_ACTIVE_PAYMENT_OR_NOT_CANCELLABLE') ||
     !commandApiSourceForQA.includes("request.method==='DELETE'") ||
     !commandApiSourceForQA.includes("body.action||''") ||
-    !commandApiSourceForQA.includes("status='awaiting_payment'") ||
+    !commandApiSourceForQA.includes("CASE WHEN c.total=0 THEN 'paid' ELSE 'awaiting_payment' END") ||
     !commandApiSourceForQA.includes("status='cancelled'"))
   throw new Error('Command close, cancel and delete actions must be enforced by atomic server operations.');
 if (!commandRuntimeSource.includes("return !['cancelled','canceled','failed','refunded','expired','rejected'].includes(status)") ||
