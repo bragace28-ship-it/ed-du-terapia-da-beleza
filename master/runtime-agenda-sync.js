@@ -96,7 +96,7 @@
     window.__EDDU_PENDING_CLIENT_ID = null;
     window.views.agendaAdd = () =>
       '<h2>Adicionar agendamento</h2><p class="sub">Novo atendimento diretamente na Agenda.</p>'+
-      '<div class="card"><label>Cliente</label>'+clientField+
+      '<div class="card eddu-agenda-form"><label>Cliente</label>'+clientField+
       '<label>Profissional</label>'+professionalField+
       '<label>Serviços do atendimento</label><p class="sub">Selecione quantos procedimentos forem necessários. Os valores aparecem somente nesta tela profissional.</p>'+serviceField+
       '<div class="row"><div><label>Data</label><input id="aptDate" type="date" min="'+escapeHtml(localDate(new Date()))+'" value="'+escapeHtml(date)+'" required></div><div><label>Início</label><input id="aptStart" type="time" value="10:00" required></div></div>'+
@@ -370,6 +370,13 @@
     const polish=document.createElement('style');polish.id='eddu-agenda-form-polish-v46';
     polish.textContent=`
       #shade #aptClientId,#shade #aptProfessionalId,#shade #aptDate,#shade #aptStart,#shade #aptEnd,#shade #aptStatus{display:block!important;box-sizing:border-box!important;width:100%!important;max-width:100%!important;min-width:0!important;min-height:48px!important;padding:12px!important}
+      #shade .eddu-agenda-form{display:flex!important;flex-direction:column!important;gap:12px!important;width:100%!important;min-width:0!important}
+      #shade .eddu-agenda-form>label{display:flex!important;flex-direction:column!important;gap:6px!important;font-weight:700!important}
+      #shade .eddu-agenda-form input,#shade .eddu-agenda-form select{box-sizing:border-box!important;width:100%!important;max-width:100%!important;min-width:0!important;min-height:46px!important}
+      #shade .eddu-agenda-form .row{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:10px!important;align-items:end!important}
+      #shade .eddu-agenda-form .action-row{display:flex!important;flex-direction:column!important;gap:8px!important}
+      @media(max-width:560px){#shade .eddu-agenda-form .row{grid-template-columns:minmax(0,1fr)!important}}
+
       #shade #aptServicesList{display:flex!important;flex-direction:column!important;gap:12px!important;width:100%!important;min-width:0!important}
       #shade #aptServicesList>label.apt-service-checkbox-row,#shade #aptServicesList>label:has(.apt-service-checkbox){display:grid!important;grid-template-columns:44px minmax(0,1fr)!important;align-items:center!important;gap:12px!important;width:100%!important;min-width:0!important;max-width:100%!important;box-sizing:border-box!important;margin:0!important;padding:14px!important;overflow:visible!important}
       #shade #aptServicesList>label:has(.apt-service-checkbox)>input.apt-service-checkbox{width:24px!important;height:24px!important;min-width:24px!important;margin:0 auto!important;flex:0 0 24px!important}
