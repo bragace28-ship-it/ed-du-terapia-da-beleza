@@ -48,21 +48,19 @@ async function applicationUser(sql,auth){
   }
   return user;
 }
-function canManage(user){
-  const role=String(user?.role||'').toLowerCase();
-  if(['admin','owner','super_admin','administrator'].includes(role))return true;
-  if(!['manager','finance'].includes(role))return false;
-  const p=user?.permissions;
-  if(Array.isArray(p))return p.includes('*')||p.includes('finance')||p.includes('finance.*')||p.includes('finance.read')||p.includes('finance.create')||p.includes('finance.update');
-  return !!(p && typeof p === 'object' && (
-    p['*'] === true ||
-    p.finance === true ||
-    p['finance.*'] === true ||
-    p.finance?.['*'] === true ||
-    p.finance?.read === true ||
-    p.finance?.create === true ||
-    p.finance?.update === true
-  ));
+const RECEIVABLES_ADMIN_EMAILS=new Set([
+  'bragace28@gmail.com',
+  'fedgard67@gmail.com'
+]);
+function canManage(user,auth){
+  const email=String(user?.email||'').trim().toLowerCase();
+  const authEmail=String(auth?.email||'').trim().toLowerCase();
+  return Boolean(
+    auth?.id && String(user?.auth_user_id||'')===String(auth.id) &&
+    email && email===authEmail && RECEIVABLES_ADMIN_EMAILS.has(email) &&
+    String(user?.role||'').toLowerCase()==='admin' &&
+    ['active','ativo'].includes(String(user?.status||'').toLowerCase())
+  );
 }
 function validDate(value){
   const date=String(value||'').slice(0,10);
@@ -227,7 +225,7 @@ export async function onRequest({request,env}){
   const auth=await authenticate(request,env);if(!auth)return json({ok:false,error:'UNAUTHORIZED'},401);
   try{
     const sql=neon(env.NEON_DATABASE_URL),user=await applicationUser(sql,auth);
-    if(!user||!canManage(user))return json({ok:false,error:'FORBIDDEN'},403);
+    if(!user||!canManage(user,auth))return json({ok:false,error:'FORBIDDEN'},403);
     if(method==='GET')return json({ok:true,receivables:await listReceivables(sql)});
     let body={};try{body=await request.json()}catch{return json({ok:false,error:'INVALID_BODY'},400);}
     if(!body||typeof body!=='object'||Array.isArray(body))return json({ok:false,error:'INVALID_BODY'},400);
