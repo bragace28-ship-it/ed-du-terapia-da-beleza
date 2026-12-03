@@ -76,7 +76,10 @@
     const month=state.rows.filter(x=>x.due_at>=start&&x.due_at<=end&&x.status!=='Cancelada');
     const due=month.filter(x=>!['Paga','Cancelada'].includes(dueStatus(x))&&dueStatus(x)!=='Vencida').reduce((n,x)=>n+remaining(x),0);
     const overdue=state.rows.filter(x=>x.status!=='Cancelada'&&dueStatus(x)==='Vencida').reduce((n,x)=>n+remaining(x),0);
-    const paid=state.rows.filter(x=>x.status!=='Cancelada'&&dueStatus(x)==='Paga'&&x.due_at>=start&&x.due_at<=end).reduce((n,x)=>n+paidOf(x),0);
+    // "Quitadas no mês" follows actual payment dates, not the account due date.
+    const paid=state.rows.reduce((sum,row)=>sum+(Array.isArray(row.payments)?row.payments:[])
+      .filter(payment=>String(payment.paid_at||'').slice(0,10)>=start&&String(payment.paid_at||'').slice(0,10)<=end)
+      .reduce((rowSum,payment)=>rowSum+Number(payment.amount||0),0),0);
     const pending=state.rows.filter(x=>x.status!=='Cancelada').reduce((n,x)=>n+remaining(x),0);
     return {due,overdue,paid,pending};
   }
@@ -203,8 +206,10 @@
     let entries=inRows.reduce((n,x)=>n+Number(x.amount||0),0);
     if(!inRows.length){
       const receipts=Array.isArray(window.data?.receivables)?window.data.receivables:[];
-      entries=receipts.filter(x=>String(x.due_at||x.due||'').slice(0,10)>=from&&String(x.due_at||x.due||'').slice(0,10)<=to)
-        .reduce((n,x)=>n+Number(x.paid_amount??x.paid??0),0);
+      // Legacy fallback uses each recorded receipt date; never attribute all paid value to the due date.
+      entries=receipts.reduce((sum,receipt)=>sum+(Array.isArray(receipt.metadata?.payments)?receipt.metadata.payments:[])
+        .filter(payment=>String(payment.paid_at||'').slice(0,10)>=from&&String(payment.paid_at||'').slice(0,10)<=to)
+        .reduce((receiptSum,payment)=>receiptSum+Number(payment.amount||0),0),0);
     }
     const otherPaid=tx.filter(x=>x.direction==='out'&&x.type!=='payable'&&['paid','paga','pago'].includes(String(x.status||'').toLowerCase())&&dateOf(x)>=from&&dateOf(x)<=to)
       .reduce((n,x)=>n+Number(x.amount||0),0);
