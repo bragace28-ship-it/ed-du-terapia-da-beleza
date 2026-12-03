@@ -9,6 +9,7 @@ const agendaWorkflowSource = await readFile('master/runtime-agenda-workflow.js',
 const agendaSyncSource = await readFile('master/runtime-agenda-sync.js','utf8');
 const agendaRebuildSource = await readFile('master/runtime-agenda-rebuild.js','utf8');
 const appointmentApiSource = await readFile('functions/api/appointments.js','utf8');
+const agendaBlocksApiSource = await readFile('functions/api/agenda-blocks.js','utf8');
 const agendaDataGuardSource = await readFile('master/runtime-agenda-data-guard.js','utf8');
 const commandRuntimeSource = await readFile('master/runtime-command-operations.js','utf8');
 const authRuntimeSource = await readFile('master/neon-auth-client.js','utf8');
@@ -393,6 +394,15 @@ if (!appointmentApiSource.includes("b.professional_id=${body.professional_id} OR
     !agendaSyncSource.includes("rows('blocks').some(block => blockOverlaps(block, professionalId, startDate, endDate))"))
   throw new Error('Agenda must block time intervals for both a specific professional and global Neon blocks.'); 
 console.log('Agenda global and professional-specific time-block regression QA: PASS');
+if (!agendaBlocksApiSource.includes("pg_advisory_xact_lock(hashtext('eddu_agenda_global'))") ||
+    !agendaBlocksApiSource.includes('FROM public.appointments') || !agendaBlocksApiSource.includes('FROM public.agenda_blocks') ||
+    !agendaBlocksApiSource.includes('TIME_CONFLICT') ||
+    !agendaSyncSource.includes("fetch('/api/agenda-blocks'") ||
+    !agendaSyncSource.includes('window.saveAgendaBlockM = async function ()'))
+  throw new Error('Agenda block button must persist through the authenticated Neon API and reject conflicting schedule entries.');
+if ((appointmentApiSource.match(/hashtext\\('eddu_agenda_global'\\)/g)||[]).length < 3)
+  throw new Error('Appointment creation, full edit and reschedule must share the global schedule lock with block creation.');
+console.log('Agenda block persistence and shared schedule-lock QA: PASS');
 
 if (!appointmentApiSource.includes("if(!['POST','PATCH'].includes(request.method))") ||
     !appointmentApiSource.includes('pg_advisory_xact_lock') ||
