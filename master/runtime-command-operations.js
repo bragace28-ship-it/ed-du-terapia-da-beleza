@@ -7,11 +7,16 @@
   const money=v=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(Number(v)||0);
   const data=()=>window.data||(window.data={});
   const rows=k=>Array.isArray(data()[k])?data()[k]:[];
-  const blockingPayment=id=>rows('payments').some(p=>{
-    if(p.command_id!==id)return false;
-    const status=String(p.status||'').trim().toLowerCase();
-    return !['cancelled','canceled','failed','refunded','expired','rejected'].includes(status);
-  });
+  const inactivePaymentStatuses=new Set(['cancelled','canceled','failed','refunded','expired','rejected']);
+  const settledPaymentStatuses=new Set(['paid','approved','succeeded','captured','settled','confirmed','completed','pago','aprovado','concluido']);
+  const paymentStateForCommand=id=>{
+    const payments=rows('payments').filter(payment=>payment.command_id===id);
+    if(payments.some(payment=>settledPaymentStatuses.has(String(payment.status||'').trim().toLowerCase())))return 'settled';
+    if(payments.some(payment=>!inactivePaymentStatuses.has(String(payment.status||'').trim().toLowerCase())))return 'pending';
+    return 'none';
+  };
+  const blockingPayment=id=>paymentStateForCommand(id)!=='none';
+  const hasAnyPayment=id=>rows('payments').some(payment=>payment.command_id===id);
   const terminal=['paid','closed','cancelled','refunded'];
   const openStatuses=['open','in_service'];
   const awaitingStatuses=['awaiting_payment','payment_pending'];
@@ -43,14 +48,16 @@
     const isPaid=terminal.includes(status);
     const client=typeof c.client==='string'?c.client:c.client?.name||'Cliente';
     const professional=typeof c.professional==='string'?c.professional:c.professional?.name||'Profissional';
-    const hasPendingPayment=blockingPayment(c.id);
-    const actions=isEditable&&!hasPendingPayment
+    const paymentState=paymentStateForCommand(c.id),hasPendingPayment=paymentState==='pending',hasSettledPayment=paymentState==='settled',hasBlockingPayment=paymentState!=='none',hasAnyPaymentRecord=hasAnyPayment(c.id);
+    const actions=isEditable&&!hasBlockingPayment
       ? '<button type="button" class="btn" data-eddu-command-action="edit" data-command-id="'+esc(c.id)+'">Editar comanda</button>'+'<button type="button" class="btn" data-eddu-command-action="close" data-command-id="'+esc(c.id)+'">Fechar comanda</button>'+'<button type="button" class="btn primary" data-eddu-command-action="payment" data-command-id="'+esc(c.id)+'">Enviar para pagamento</button>'+'<button type="button" class="btn" data-eddu-command-action="cancel" data-command-id="'+esc(c.id)+'">Cancelar comanda</button>' +
-        (status==='open' ? '<button type="button" class="btn" data-eddu-command-action="delete" data-command-id="'+esc(c.id)+'">Excluir comanda</button>' : '')
-      : isEditable&&hasPendingPayment
-        ? '<p class="sub">Já existe cobrança ativa para esta comanda. Aguarde a confirmação do gateway antes de editar, enviar novamente ou cancelar.</p>'
+        (status==='open'&&!hasAnyPaymentRecord ? '<button type="button" class="btn" data-eddu-command-action="delete" data-command-id="'+esc(c.id)+'">Excluir comanda</button>' : '')
+      : isEditable&&hasBlockingPayment
+        ? (hasSettledPayment?'<p class="sub">Pagamento confirmado pelo gateway. Esta comanda não pode mais ser alterada.</p>':'<p class="sub">Já existe cobrança ativa para esta comanda. Aguarde a confirmação do gateway antes de editar, enviar novamente ou cancelar.</p>')
       : isAwaitingPayment&&!hasPendingPayment
         ? '<button type="button" class="btn primary" data-eddu-command-action="payment" data-command-id="'+esc(c.id)+'">Enviar para pagamento</button>'+'<button type="button" class="btn" data-eddu-command-action="cancel" data-command-id="'+esc(c.id)+'">Cancelar comanda</button>'
+        : hasSettledPayment
+          ? '<p class="sub">Pagamento confirmado pelo gateway. Comanda quitada.</p>'
         : isAwaitingPayment||status==='payment_pending'||hasPendingPayment
           ? '<p class="sub">Pagamento enviado. Aguardando confirmação do gateway.</p>'
           : isPaid ? '<span class="sub">Registro encerrado</span>' : '';
