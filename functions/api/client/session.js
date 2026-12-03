@@ -4,7 +4,6 @@ import { createRemoteJWKSet, jwtVerify } from 'jose';
 const DEFAULT_AUTH_URL='https://ep-sweet-meadow-b43jne0i.neonauth.c-6.us-east-2.aws.neon.tech/neondb/auth';
 const QA_AUTH_URL='https://ep-royal-tooth-b42x1lhg.neonauth.c-6.us-east-2.aws.neon.tech/neondb/auth';
 const QA_PREVIEW_HOST='qa-homologacao-v46-20261202.ed-du-terapia-da-beleza.pages.dev';
-const QA_PREVIEW_SUFFIX='.ed-du-terapia-da-beleza.pages.dev';
 
 const json=(data,status=200)=>Response.json(data,{status,headers:{
   'Cache-Control':'no-store, private',
@@ -15,12 +14,12 @@ const jwksCache=new Map();
 function authBase(request,env){
   let hostname='';
   try{hostname=new URL(request.url).hostname.toLowerCase();}catch{}
-  const isQaPreview=hostname===QA_PREVIEW_HOST||hostname.endsWith(QA_PREVIEW_SUFFIX);
+  const isQaPreview=hostname===QA_PREVIEW_HOST;
   const configured=isQaPreview?QA_AUTH_URL:String(env?.NEON_AUTH_URL||DEFAULT_AUTH_URL);
   try{
     const url=new URL(configured.trim());
     if(url.protocol!=='https:'||!url.hostname.endsWith('.neon.tech')||!url.pathname.endsWith('/neondb/auth'))return isQaPreview?QA_AUTH_URL:DEFAULT_AUTH_URL;
-    return url.toString().replace(/\\/+$/,'');
+    return url.toString().replace(/\/+$/,'');
   }catch{
     return isQaPreview?QA_AUTH_URL:DEFAULT_AUTH_URL;
   }
