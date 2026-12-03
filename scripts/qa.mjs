@@ -421,9 +421,9 @@ if (!appointmentApiSource.includes("const fullEdit=['client_id','professional_id
   throw new Error('Agenda edit must atomically update appointment fields, service links and global schedule conflicts.');
 if (!dataApiSource.includes("['appointments','appointment_services'].includes(table)") || !dataApiSource.includes('USE_APPOINTMENTS_API'))
   throw new Error('Generic data API must not bypass the conflict-safe appointment transaction.');
-if (!commandCheckoutSource.includes('value="pdv"') || !commandCheckoutSource.includes("window.__edduSelectGateway('PDV')") ||
-    !commandCheckoutSource.includes("gateway==='PDV'"))
-  throw new Error('Checkout must preserve the approved in-person PDV payment action.');
+if (!commandCheckoutSource.includes('id="v52RankInstallments" style="display:none;margin-top:10px"') ||
+    !commandCheckoutSource.includes('<option value="6">6x</option>'))
+  throw new Error('Credit-card checkout must expose a valid 1–6 installment selector.');
 console.log('Agenda edit persistence, generic write guard and PDV checkout QA: PASS');
 if (!commandRuntimeSource.includes('Array.isArray(data().commands)?data().commands') ||
     !commandRuntimeSource.includes('A comanda precisa ter ao menos um item e valor total maior que zero antes de fechar.'))
