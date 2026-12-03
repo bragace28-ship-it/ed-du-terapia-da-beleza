@@ -36,6 +36,7 @@ const validationFiles=[
   'master/runtime-neon-commissions.js',
   'master/runtime-neon-anamnesis.js',
   'master/runtime-neon-terms.js',
+  'master/runtime-neon-referrals.js',
   'master/runtime-agenda-sync.js',
   'master/runtime-command-operations.js',
   'master/runtime-agenda-workflow.js',
