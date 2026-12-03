@@ -1,4 +1,4 @@
-/* Agenda service picker: readable checklist cards, preserving the original checked inputs and save workflow. */
+/* ED & DU — Agenda multi-service dropdown with per-appointment pricing. */
 (function(){
  'use strict';
  const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -12,28 +12,81 @@
    const label=b.closest('label'),name=label?.querySelector('b')?.textContent||label?.textContent?.trim()||'Serviço';
    return{id:b.value,name,price:Number(b.dataset.price||0),duration:Number(b.dataset.duration||60),checked:b.checked,box:b};
   });
-  const hidden=document.createElement('div');hidden.hidden=true;hidden.setAttribute('aria-hidden','true');
+  const hidden=document.createElement('div');
+  hidden.hidden=true;
+  hidden.setAttribute('aria-hidden','true');
+  hidden.className='eddu-agenda-source-controls';
   opts.forEach(o=>hidden.appendChild(o.box));
   list.dataset.rebuilt='1';
-  list.innerHTML='<div class="eddu-agenda-service-picker"><b>Serviços disponíveis</b><p class="sub">Marque todos os procedimentos deste atendimento. Os valores e tempos são somados automaticamente.</p><div id="edduAgendaServiceOptions" style="display:grid;gap:9px">'+opts.map(o=>'<label style="display:flex;align-items:center;gap:12px;border:1px solid var(--border,#ddd);border-radius:12px;padding:12px;cursor:pointer"><input type="checkbox" data-eddu-agenda-service="'+esc(o.id)+'" '+(o.checked?'checked':'')+' style="width:20px;height:20px;flex:0 0 auto"><span style="flex:1;min-width:0"><b>'+esc(o.name)+'</b><small style="display:block;color:var(--muted,#706777)">'+money(o.price)+' · '+o.duration+' min</small></span></label>').join('')+'</div><div id="edduAgendaServiceSummary" class="sub" style="margin-top:10px"></div><button type="button" class="btn full" id="edduAddServiceFromAgenda">＋ Adicionar novo serviço</button></div>';
+  list.innerHTML=
+   '<div class="eddu-agenda-service-picker">'+
+    '<button type="button" id="edduAgendaServiceToggle" class="btn full eddu-agenda-service-toggle" aria-expanded="false" aria-controls="edduAgendaServiceDropdown">Selecionar serviços</button>'+
+    '<div id="edduAgendaServiceDropdown" class="eddu-agenda-service-dropdown" role="group" aria-label="Serviços disponíveis" hidden>'+
+     '<div id="edduAgendaServiceOptions">'+opts.map(o=>
+      '<div class="eddu-agenda-service-option">'+
+       '<label class="eddu-agenda-service-choice"><input type="checkbox" data-eddu-agenda-service="'+esc(o.id)+'" '+(o.checked?'checked':'')+'><span><b>'+esc(o.name)+'</b><small>'+o.duration+' min</small></span></label>'+
+       '<label class="eddu-agenda-service-price"><span>Preço (R$)</span><input type="number" inputmode="decimal" min="0" step="0.01" data-eddu-service-price="'+esc(o.id)+'" value="'+(Number.isFinite(o.price)?o.price.toFixed(2):'0.00')+'" '+(o.checked?'':'disabled')+' aria-label="Preço deste agendamento para '+esc(o.name)+'"></label>'+
+      '</div>'
+     ).join('')+'</div>'+
+    '</div>'+
+    '<div id="edduAgendaServiceSummary" class="sub" style="margin-top:10px" aria-live="polite"></div>'+
+    '<button type="button" class="btn full" id="edduAddServiceFromAgenda">＋ Adicionar novo serviço</button>'+
+   '</div>';
   list.appendChild(hidden);
+  const toggle=list.querySelector('#edduAgendaServiceToggle');
+  const dropdown=list.querySelector('#edduAgendaServiceDropdown');
+  const summary=list.querySelector('#edduAgendaServiceSummary');
+  const visibleBoxes=[...list.querySelectorAll('[data-eddu-agenda-service]')];
+  const priceInputs=[...list.querySelectorAll('[data-eddu-service-price]')];
+  const visibleFor=id=>visibleBoxes.find(x=>x.dataset.edduAgendaService===id);
+  const priceFor=id=>priceInputs.find(x=>x.dataset.edduServicePrice===id);
   const update=()=>{
    let total=0,minutes=0,count=0;
    opts.forEach(o=>{
-    const checked=!!list.querySelector('[data-eddu-agenda-service="'+CSS.escape(o.id)+'"]')?.checked;
+    const visible=visibleFor(o.id),priceInput=priceFor(o.id);
+    const checked=!!visible?.checked;
+    const value=Number(priceInput?.value??o.price);
     o.box.checked=checked;
-    if(checked){count++;total+=o.price;minutes+=o.duration;}
+    if(priceInput)priceInput.disabled=!checked;
+    if(Number.isFinite(value)&&value>=0)o.box.dataset.price=String(value);
+    if(checked){
+     count++;
+     total+=Number.isFinite(value)&&value>=0?value:0;
+     minutes+=o.duration;
+    }
     o.box.dispatchEvent(new Event('change',{bubbles:true}));
    });
-   const summary=document.getElementById('edduAgendaServiceSummary');
-   if(summary)summary.textContent=count?count+' serviço(s) · '+money(total)+' · '+minutes+' min no total':'Nenhum serviço selecionado.';
+   if(toggle){
+    toggle.textContent=count?'Serviços selecionados ('+count+') · Editar':'Selecionar serviços';
+    toggle.setAttribute('aria-expanded',String(!dropdown.hidden));
+   }
+   if(summary)summary.textContent=count
+    ?count+' serviço(s) · '+money(total)+' · '+minutes+' min no total. Os preços ajustados valem somente para este agendamento.'
+    :'Nenhum serviço selecionado.';
   };
-  list.querySelectorAll('[data-eddu-agenda-service]').forEach(input=>input.addEventListener('change',update));
-  update();
+  toggle?.addEventListener('click',()=>{
+   dropdown.hidden=!dropdown.hidden;
+   toggle.setAttribute('aria-expanded',String(!dropdown.hidden));
+  });
+  visibleBoxes.forEach(input=>input.addEventListener('change',update));
+  priceInputs.forEach(input=>input.addEventListener('input',update));
+  document.addEventListener('click',event=>{
+   if(!list.contains(event.target)||event.target.closest('#edduAddServiceFromAgenda')){
+    dropdown.hidden=true;
+    toggle?.setAttribute('aria-expanded','false');
+   }
+  });
+  document.addEventListener('keydown',event=>{
+   if(event.key==='Escape'&&!dropdown.hidden){
+    dropdown.hidden=true;
+    toggle?.setAttribute('aria-expanded','false');
+   }
+  });
   document.getElementById('edduAddServiceFromAgenda')?.addEventListener('click',()=>{
    if(typeof window.openAgendaServiceCreateM==='function')window.openAgendaServiceCreateM();
    else window.toast?.('Cadastro de serviço não carregado.');
   });
+  update();
  }
  const observer=new MutationObserver(upgrade);
  if(document.body)observer.observe(document.body,{childList:true,subtree:true});
