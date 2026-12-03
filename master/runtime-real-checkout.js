@@ -85,7 +85,7 @@ window.__edduOpenGatewayRanking=async function(command){
  if(!UUID.test(String(id||''))){toast('O identificador da comanda não é válido no Neon.');return false}
  const p={commandId:id,amount:amountOf(c),command:c,client:clientOf(c)};window.__edduPendingPayment=p;
  window.views=window.views||{};
- window.views.gatewayRanking=function(){return '<h2>Ranking Gateway</h2><p class="sub">O sistema consulta os gateways conectados e compara as condições disponíveis.</p><div class="card"><div class="row"><span>Comanda</span><b>'+esc(p.commandId)+'</b></div><div class="row"><span>Cliente</span><b>'+esc(p.client.name||'Cliente')+'</b></div><div class="row"><span>Total</span><b>'+money(p.amount)+'</b></div></div><div class="card"><h3>Forma de pagamento</h3><select id="v52Method"><option value="pix">PIX</option><option value="card">Cartão de crédito</option><option value="pdv">PDV presencial</option></select><select id="v52RankInstallments" style="display:none;margin-top:10px"><option value="1">1x</option><option value="12">12x</option></select><div id="v52RankBox" style="margin-top:12px">Consultando gateways…</div></div><button class="btn full" type="button" onclick="openSheet(\'command\')">← Voltar à comanda</button>'};
+ window.views.gatewayRanking=function(){return '<h2>Ranking Gateway</h2><p class="sub">O sistema consulta os gateways conectados e compara as condições disponíveis.</p><div class="card"><div class="row"><span>Comanda</span><b>'+esc(p.commandId)+'</b></div><div class="row"><span>Cliente</span><b>'+esc(p.client.name||'Cliente')+'</b></div><div class="row"><span>Total</span><b>'+money(p.amount)+'</b></div></div><div class="card"><h3>Forma de pagamento</h3><select id="v52Method"><option value="pix">PIX</option><option value="card">Cartão de crédito</option><option value="pdv">PDV presencial</option></select><select id="v52RankInstallments" style="display:none;margin-top:10px"><option value="1">1x</option><option value="2">2x</option><option value="3">3x</option><option value="4">4x</option><option value="5">5x</option><option value="6">6x</option></select><div id="v52RankBox" style="margin-top:12px">Consultando gateways…</div></div><button class="btn full" type="button" onclick="openSheet(\'command\')">← Voltar à comanda</button>'};
  open('gatewayRanking');
  setTimeout(async()=>{
   const methodEl=document.getElementById('v52Method'),installmentsEl=document.getElementById('v52RankInstallments'),box=document.getElementById('v52RankBox');
@@ -100,7 +100,7 @@ window.__edduOpenGatewayRanking=async function(command){
 };
 window.__edduSelectGateway=function(gateway,method,installments){
  const p=window.__edduPendingPayment||{};
- p.gateway=gateway;p.method=method||'pix';p.installments=p.method==='card'?Number(installments||1):1;
+ p.gateway=gateway;p.method=method||'pix';p.installments=p.method==='card'?Math.max(1,Math.min(6,Number(installments)||1)):1;
  window.__edduPendingPayment=p;persist(p);
  if(gateway==='PDV'){toast('Fluxo PDV selecionado. Registre o pagamento presencial para lançar a quitação.');open('payments');return}
  const n=p.installments;
@@ -198,6 +198,104 @@ document.addEventListener('click',function(event){
   event.preventDefault();window.open(url,'_blank','noopener');
  });
 })();
+
+
+/* The legacy simulator now consumes the same authenticated server ranking as checkout.
+   Gateway fee rules are server-side; the browser never saves a competing local fee table. */
+window.v17SyncGatewayFields=function(){
+ const method=document.getElementById('gMethod')?.value||'card';
+ const installments=document.getElementById('gInst');
+ const row=document.getElementById('gInstallmentRow');
+ if(installments)installments.disabled=method!=='card';
+ if(row)row.style.display=method==='card'?'block':'none';
+ const button=document.getElementById('gCalculate');
+ if(button)button.disabled=!(Number(document.getElementById('gAmount')?.value)>0);
+};
+window.v17CalcGateway=async function(){
+ const amountInput=document.getElementById('gAmount');
+ const methodInput=document.getElementById('gMethod');
+ const installmentsInput=document.getElementById('gInst');
+ const output=document.getElementById('gRanking');
+ const button=document.getElementById('gCalculate');
+ if(!amountInput||!methodInput||!output)return;
+ const amount=Number(amountInput.value);
+ const method=methodInput.value==='pix'?'pix':methodInput.value==='debit_card'?'debit_card':'card';
+ const installments=method==='card'?Number(installmentsInput?.value||1):1;
+ output.innerHTML='';
+ if(!Number.isFinite(amount)||amount<=0){
+  output.innerHTML='<p role="alert" style="color:#b42318">Informe um valor de venda maior que R$ 0,00.</p>';
+  amountInput.focus();return;
+ }
+ if(!Number.isInteger(installments)||installments<1||installments>6){
+  output.innerHTML='<p role="alert" style="color:#b42318">Selecione entre 1 e 6 parcelas.</p>';
+  installmentsInput?.focus();return;
+ }
+ if(button){button.disabled=true;button.textContent='Consultando gateways…';}
+ output.innerHTML='<p class="sub" role="status">Consultando as condições disponíveis no servidor…</p>';
+ try{
+  const headers=await sessionHeaders();
+  const url='/api/payments?mode=rank&amount='+encodeURIComponent(amount.toFixed(2))+'&method='+encodeURIComponent(method)+'&installments='+installments;
+  const response=await fetch(url,{credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json',...headers}});
+  const payload=await response.json().catch(()=>({}));
+  if(!response.ok||!payload.ok)throw new Error(payload.error||'Não foi possível consultar o ranking dos gateways.');
+  const ranking=Array.isArray(payload.ranking)?payload.ranking:[];
+  const methodLabel=method==='pix'?'PIX':method==='debit_card'?'Débito':'Crédito · '+installments+'x';
+  output.innerHTML='<div class="card"><div class="row"><span>Valor da venda</span><b>'+money(amount)+'</b></div><div class="row"><span>Modalidade</span><b>'+esc(methodLabel)+'</b></div></div>'+
+   (ranking.length?ranking.map(item=>{
+    const known=item.fee_known===true;
+    return '<article class="option" style="margin:8px 0"><span><b>'+esc(item.position)+'. '+esc(providerLabel(item.gateway))+'</b><small>'+(known?'Taxa: '+Number(item.fee_percent).toFixed(2)+'% · custo '+money(item.fee_amount)+' · líquido '+money(item.net_amount):'Gateway disponível · taxa ainda não homologada para esta modalidade')+'</small></span>'+(known?'<b>'+money(item.net_amount)+'</b>':'<b>—</b>')+'</article>';
+   }).join(''):'<p class="sub">Nenhum gateway está conectado para esta modalidade neste ambiente.</p>')+
+   (method==='pix'?'<p class="sub">Política ED & DU: PIX sem taxa para o salão/cliente nesta simulação.</p>': '')+
+   '<p class="sub">O ranking usa somente taxas configuradas ou homologadas no servidor. Taxas desconhecidas não são estimadas.</p>';
+ }catch(error){
+  output.innerHTML='<p role="alert" style="color:#b42318">Falha no simulador: '+esc(error.message||error)+'</p>';
+ }finally{
+  if(button){button.disabled=false;button.textContent='Calcular ranking líquido';}
+  window.v17SyncGatewayFields();
+ }
+};
+window.views=window.views||{};
+window.views.saleSimulation=function(){
+ const services=typeof serviceList==='function'?serviceList():[];
+ const first=services[0]||{};
+ const defaultValue=Number(first.base||first.price||0);
+ return '<div class="masterFinance"><h2>Simulação Smart Gateway / Orçamento</h2>'+
+  '<p class="sub">Compare os valores líquidos com as taxas disponíveis e homologadas no servidor.</p>'+
+  '<h3>1. Simulação de Gateway</h3>'+
+  '<label for="gAmount">Valor da venda (R$) *</label>'+
+  '<input id="gAmount" type="number" value="'+(defaultValue>0?defaultValue.toFixed(2):'')+'" min="0.01" step="0.01" inputmode="decimal" placeholder="Ex.: 250,00" oninput="v17SyncGatewayFields()" required>'+
+  '<label for="gMethod">Método</label><select id="gMethod" onchange="v17SyncGatewayFields()">'+
+   '<option value="pix">PIX</option><option value="debit_card">Cartão de débito</option><option value="card">Cartão de crédito</option></select>'+
+  '<div id="gInstallmentRow"><label for="gInst">Parcelas</label><select id="gInst">'+
+   [1,2,3,4,5,6].map(n=>'<option value="'+n+'">'+n+'x</option>').join('')+
+  '</select></div>'+
+  '<button id="gCalculate" class="btn primary full" type="button" disabled onclick="v17CalcGateway()">Calcular ranking líquido</button>'+
+  '<div id="gRanking" aria-live="polite"></div>'+
+  '<h3>2. Orçamento</h3>'+
+  '<label>Cliente</label><input id="qClient" placeholder="Nome do cliente">'+
+  '<label>Serviço</label><select id="qService">'+services.filter(x=>!x.quote).map(item=>'<option value="'+esc(item.name)+'">'+esc(item.name)+'</option>').join('')+'</select>'+
+  '<label>Tamanho</label><select id="qLength"><option>Curto</option><option selected>Médio</option><option>Longo</option></select>'+
+  '<label>Observações</label><textarea id="qNotes" rows="3" placeholder="Observações do orçamento"></textarea>'+
+  '<label>Validade do orçamento</label><input id="qValid" type="date" value="'+new Date(Date.now()+7*86400000).toISOString().slice(0,10)+'">'+
+  '<label>Desconto</label><select id="qDiscountType"><option value="none">Sem desconto</option><option value="welcome-percent">Boas-vindas · %</option><option value="welcome-fixed">Boas-vindas · R$</option><option value="loyalty-percent">Fidelidade · %</option><option value="loyalty-fixed">Fidelidade · R$</option></select>'+
+  '<input id="qDiscountValue" type="number" min="0" step="0.01" placeholder="Valor do desconto">'+
+  '<button class="btn primary full" type="button" onclick="v17CreateQuote()">✓ Criar orçamento oficial</button>'+
+  '<div class="card"><b>Mensagens</b><p class="sub">Após criar o orçamento, você poderá compartilhar as mensagens institucionais.</p></div>'+
+  '<button class="btn full" type="button" onclick="v17ApplyQuoteMessage(\'loyalty\')">Mensagem de fidelidade</button>'+
+  '<button class="btn full" type="button" onclick="v17ApplyQuoteMessage(\'new\')">Mensagem de cliente novo</button>'+
+  '<button class="btn full" type="button" onclick="openSheet(\'gatewaySettings\')">Condições dos gateways</button>'+
+  '<button class="btn full" type="button" onclick="openSheet(\'more\')">← Voltar</button></div>';
+ setTimeout(window.v17SyncGatewayFields,0);
+};
+window.views.gatewaySettings=function(){
+ return '<div class="masterFinance"><h2>Condições dos gateways</h2>'+
+  '<p class="sub">As taxas são controladas pelo servidor e não são gravadas apenas neste navegador.</p>'+
+  '<div class="card"><b>PIX</b><div class="row"><span>Taxa para o cliente</span><b>0,00%</b></div><p class="sub">Política definida pelo salão: PIX sem taxa.</p></div>'+
+  '<div class="card"><b>Cartão de débito</b><p class="sub">Somente adquirentes com rota e taxa configuradas no servidor serão exibidos. Taxa desconhecida não será simulada.</p></div>'+
+  '<div class="card"><b>Cartão de crédito</b><div class="row"><span>Parcelamento permitido</span><b>1x a 6x</b></div><p class="sub">A classificação por valor líquido utiliza apenas tarifas homologadas ou cadastradas no servidor. Quando a taxa não estiver validada, o sistema informa “taxa a confirmar”.</p></div>'+
+  '<button class="btn primary full" type="button" onclick="openSheet(\'saleSimulation\')">← Voltar à simulação</button></div>';
+};
+window.v17SyncGatewayFields();
 
 window.EDDU_MASTER_V53_UNIFIED_GATEWAYS=true;
 })();

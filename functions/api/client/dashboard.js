@@ -12,7 +12,7 @@ export async function onRequestGet({request,env}){
  const user=await getNeonAuthUser(request,env);if(!user)return json({ok:false,error:'UNAUTHORIZED'},401);if(!user.emailVerified)return json({ok:false,error:'EMAIL_NOT_VERIFIED'},403);
  const sql=neon(env.NEON_DATABASE_URL);
  if(!await isLinkedClient(sql,user))return json({ok:false,error:'CLIENT_ROLE_REQUIRED'},403);
- const clients=await sql`SELECT id,name,email,phone FROM public.clients WHERE user_id=${user.id} LIMIT 2`;
+ const clients=await sql`SELECT id,name,email,phone,loyalty_points FROM public.clients WHERE user_id=${user.id} LIMIT 2`;
  if(clients.length!==1)return json({ok:false,error:clients.length?'CLIENT_LINK_AMBIGUOUS':'CLIENT_NOT_LINKED'},403);
  const client=clients[0];
  const appointments=await sql`

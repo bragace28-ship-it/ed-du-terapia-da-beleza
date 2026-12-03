@@ -30,23 +30,86 @@
   function options(list,placeholder,selected){return '<option value="">'+esc(placeholder)+'</option>'+list.map(x=>'<option value="'+esc(x.id)+'" '+(x.id===selected?'selected':'')+'>'+esc(x.name)+'</option>').join('');}
   function itemOptions(){return rows('services').filter(x=>x.active!==false).map(x=>'<option value="service:'+esc(x.id)+'">Serviço · '+esc(x.name)+' — '+money(x.price_base??x.price??0)+'</option>').join('')+rows('products').filter(x=>x.active!==false).map(x=>'<option value="product:'+esc(x.id)+'">Produto · '+esc(x.name)+' — '+money(x.sale_price??x.price??0)+'</option>').join('');}
   function itemPrice(kind,item){return Number(kind==='product'?(item.sale_price??item.price??0):(item.price_base??item.price??0));}
+  function ensureCommandStyles(){
+    if(document.getElementById('eddu-command-layout-v2'))return;
+    const style=document.createElement('style');style.id='eddu-command-layout-v2';
+    style.textContent=`
+      .eddu-command-shell{width:100%;max-width:100%;min-width:0}
+      .eddu-command-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:14px 0 20px}
+      .eddu-command-actions .btn{min-height:48px;white-space:normal;line-height:1.2}
+      .eddu-command-actions .is-active{outline:2px solid var(--primary,#7620b7);outline-offset:1px}
+      .eddu-command-list{display:flex;flex-direction:column;gap:12px;width:100%}
+      .eddu-command-card{display:flex;flex-direction:column;gap:10px;width:100%;box-sizing:border-box;padding:16px;border:1px solid var(--border,#e5e1e8);border-radius:16px;background:var(--card,#fff);box-shadow:0 2px 8px rgba(20,10,30,.05)}
+      .eddu-command-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
+      .eddu-command-client{font-size:16px;font-weight:800;line-height:1.3}
+      .eddu-command-total{font-size:20px;font-weight:850;white-space:nowrap}
+      .eddu-command-meta{display:flex;flex-direction:column;gap:5px;color:var(--muted,#6d6573);font-size:13px}
+      .eddu-command-items{display:flex;flex-direction:column;gap:5px;padding:9px 0;border-top:1px solid var(--border,#eee);border-bottom:1px solid var(--border,#eee)}
+      .eddu-command-item{display:flex;justify-content:space-between;gap:12px;font-size:13px}
+      .eddu-command-buttons{display:flex;flex-direction:column;gap:8px;width:100%}
+      .eddu-command-buttons .btn{width:100%;min-height:42px;box-sizing:border-box}
+      .eddu-command-status{display:inline-flex;align-self:flex-start;padding:5px 10px;border-radius:999px;background:#f3edf8;color:#5b1b86;font-size:12px;font-weight:750}
+      .eddu-command-form{display:flex;flex-direction:column;gap:12px}
+      .eddu-command-form>label{display:flex;flex-direction:column;gap:6px;font-weight:700}
+      .eddu-command-form input,.eddu-command-form select{width:100%;max-width:100%;min-width:0;min-height:46px;box-sizing:border-box}
+      .eddu-command-form .card{display:flex;flex-direction:column;gap:10px;padding:14px;border-radius:14px}
+      .eddu-command-form .row{align-items:flex-end;gap:10px;min-width:0}
+      .eddu-command-form .grid2{display:flex;flex-direction:column;gap:8px}
+      .eddu-command-form .grid2 .btn{width:100%;min-height:46px}
+
+      @media(max-width:640px){.eddu-command-actions{grid-template-columns:1fr}.eddu-command-card{padding:13px}.eddu-command-total{font-size:18px}}
+    `;
+    document.head.appendChild(style);
+  }
   function commandCard(c){
-    const items=c.items||[],total=Number(c.total??c.subtotal??0),isOpen=openStatuses.includes(String(c.status||'open').toLowerCase()),isPaid=terminal.includes(String(c.status||'').toLowerCase());
-    const client=typeof c.client==='string'?c.client:c.client?.name||'Cliente',professional=typeof c.professional==='string'?c.professional:c.professional?.name||'Profissional',status=String(c.status||'open').toLowerCase(),hasPendingPayment=rows('payments').some(p=>p.command_id===c.id&&['CHECKOUT_PENDING','PENDING','AWAITING_PAYMENT'].includes(String(p.status||'').toUpperCase()));
-    return '<article class="card" style="margin:10px 0"><div class="row"><b>Comanda '+esc(String(c.id).slice(0,8))+'</b><b>'+esc(statusLabel(c.status))+'</b></div>'+
-      '<div class="row"><span>Cliente</span><b>'+esc(client)+'</b></div><div class="row"><span>Profissional</span><b>'+esc(professional)+'</b></div>'+
-      '<div style="margin:8px 0">'+(items.length?items.map(i=>'<div class="row"><span>'+esc(i.description)+' × '+esc(i.quantity||1)+'</span><b>'+money(i.total??Number(i.quantity||1)*Number(i.unit_price||0))+'</b></div>').join(''):'<span class="sub">Sem itens</span>')+'</div>'+
-      (Number(c.discount||0)>0?'<div class="row"><span>Desconto '+esc(c.discount_reason||'')+'</span><b>− '+money(c.discount)+'</b></div>':'')+
-      '<div class="row"><span>Total</span><b>'+money(total)+'</b></div><div class="grid2" style="margin-top:10px">'+
-      (isOpen?(status==='open'?'<button type="button" class="btn" data-eddu-command-action="edit" data-command-id="'+esc(c.id)+'">Editar comanda</button><button type="button" class="btn" data-eddu-command-action="delete" data-command-id="'+esc(c.id)+'">Excluir comanda</button><button type="button" class="btn" data-eddu-command-action="cancel" data-command-id="'+esc(c.id)+'">Cancelar comanda</button>':'')+(!hasPendingPayment&&status!=='payment_pending'?'<button type="button" class="btn primary full" data-eddu-command-action="payment" data-command-id="'+esc(c.id)+'">Enviar para pagamento</button>':'<p class="sub">Link de pagamento enviado ao aplicativo do cliente. Aguardando confirmação do gateway.</p>'):'')+
-      (isPaid?'<span class="sub">Registro encerrado</span>':'')+'</div></article>';
+    const items=c.items||[],total=Number(c.total??c.subtotal??0),status=String(c.status||'open').toLowerCase();
+    const isOpen=status==='open',isAwaiting=['awaiting_payment','payment_pending'].includes(status);
+    const client=typeof c.client==='string'?c.client:c.client?.name||'Cliente não identificado';
+    const professional=typeof c.professional==='string'?c.professional:c.professional?.name||'Profissional não identificado';
+    const hasPendingPayment=rows('payments').some(p=>p.command_id===c.id&&['CHECKOUT_PENDING','PENDING','AWAITING_PAYMENT'].includes(String(p.status||'').toUpperCase()));
+    const actions=[];
+    if(isOpen){
+      actions.push('<button type="button" class="btn" data-eddu-command-action="edit" data-command-id="'+esc(c.id)+'">Editar comanda</button>');
+      actions.push('<button type="button" class="btn" data-eddu-command-action="close" data-command-id="'+esc(c.id)+'">Fechar comanda</button>');
+      actions.push('<button type="button" class="btn primary" data-eddu-command-action="payment" data-command-id="'+esc(c.id)+'">Enviar para pagamento</button>');
+      actions.push('<button type="button" class="btn" data-eddu-command-action="cancel" data-command-id="'+esc(c.id)+'">Cancelar comanda</button>');
+    }else if(status==='awaiting_payment'){
+      actions.push('<button type="button" class="btn primary" data-eddu-command-action="payment" data-command-id="'+esc(c.id)+'">Enviar para pagamento</button>');
+      actions.push('<button type="button" class="btn" data-eddu-command-action="cancel" data-command-id="'+esc(c.id)+'">Cancelar comanda</button>');
+    }else if(status==='payment_pending'||hasPendingPayment){
+      actions.push('<p class="sub">Cobrança enviada. Aguardando confirmação do gateway.</p>');
+    }else{
+      actions.push('<span class="sub">Registro encerrado.</span>');
+    }
+    return '<article class="eddu-command-card">'+
+      '<div class="eddu-command-head"><div><div class="eddu-command-client">'+esc(client)+'</div><div class="eddu-command-meta"><span>Comanda '+esc(String(c.id).slice(0,8))+'</span><span>Profissional: '+esc(professional)+'</span></div></div>'+
+      '<div class="eddu-command-total">'+money(total)+'</div></div>'+
+      '<span class="eddu-command-status">'+esc(statusLabel(c.status))+'</span>'+
+      '<div class="eddu-command-items">'+(items.length?items.map(i=>'<div class="eddu-command-item"><span>'+esc(i.description)+' × '+esc(i.quantity||1)+'</span><b>'+money(i.total??Number(i.quantity||1)*Number(i.unit_price||0))+'</b></div>').join(''):'<span class="sub">Nenhum item lançado.</span>')+'</div>'+
+      (Number(c.discount||0)>0?'<div class="eddu-command-item"><span>Desconto '+esc(c.discount_reason||'')+'</span><b>− '+money(c.discount)+'</b></div>':'')+
+      '<div class="eddu-command-buttons">'+actions.join('')+'</div></article>';
   }
   function renderList(){
-    const commands=activeCommands(),opened=commands.filter(c=>openStatuses.includes(String(c.status||'open').toLowerCase())),history=commands.filter(c=>!openStatuses.includes(String(c.status||'open').toLowerCase()));
-    return '<h2>Central de Comandas</h2><p class="sub">Acompanhe atendimentos em aberto, lançamentos e pagamentos.</p>'+
-      '<div class="grid2"><button type="button" class="btn primary" data-eddu-command-action="new">＋ Lançar comanda no Neon</button><button type="button" class="btn" data-eddu-command-action="reload">Atualizar comandas</button></div>'+
-      '<h3>Comandas em aberto ('+opened.length+')</h3>'+(opened.length?opened.sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||''))).map(commandCard).join(''):'<p class="sub">Nenhuma comanda em aberto.</p>')+
-      '<h3>Histórico ('+history.length+')</h3>'+(history.length?history.sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||''))).map(commandCard).join(''):'<p class="sub">Nenhuma comanda finalizada ou cancelada.</p>');
+    ensureCommandStyles();
+    const commands=activeCommands();
+    const opened=commands.filter(c=>String(c.status||'open').toLowerCase()==='open');
+    const awaiting=commands.filter(c=>['awaiting_payment','payment_pending'].includes(String(c.status||'').toLowerCase()));
+    const history=commands.filter(c=>!openStatuses.includes(String(c.status||'open').toLowerCase()));
+    const filter=['open','awaiting','history'].includes(window.__EDDU_COMMAND_FILTER)?window.__EDDU_COMMAND_FILTER:'open';
+    const list=filter==='awaiting'?awaiting:filter==='history'?history:opened;
+    const title=filter==='awaiting'?'Comandas aguardando pagamento':filter==='history'?'Histórico de comandas':'Comandas em aberto';
+    const sorted=list.slice().sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||'')));
+    const tab=(key,label,count)=>'<button type="button" class="btn '+(filter===key?'primary is-active':'')+'" data-eddu-command-action="filter-'+key+'" aria-pressed="'+String(filter===key)+'">'+label+' ('+count+')</button>';
+    return '<div class="eddu-command-shell"><h2>Comandas</h2><p class="sub">Lançamento, acompanhamento e encaminhamento dos atendimentos para pagamento.</p>'+
+      '<div class="eddu-command-actions">'+
+      '<button type="button" class="btn primary" data-eddu-command-action="new">＋ Lançar comanda</button>'+
+      tab('open','Comandas em aberto',opened.length)+
+      tab('awaiting','Comandas aguardando pagamento',awaiting.length)+
+      '</div>'+
+      (filter==='history'?'<div style="margin:0 0 14px">'+tab('history','Histórico de comandas',history.length)+'</div>':'')+
+      '<h3>'+title+'</h3><div class="eddu-command-list">'+(sorted.length?sorted.map(commandCard).join(''):'<p class="sub">'+(filter==='awaiting'?'Nenhuma comanda aguardando pagamento.':filter==='history'?'Nenhuma comanda no histórico.':'Nenhuma comanda em aberto.')+'</p>')+'</div>'+
+      (filter!=='history'?'<button type="button" class="btn full" style="margin-top:16px" data-eddu-command-action="filter-history">Ver histórico de comandas ('+history.length+')</button>':'')+
+      '<button type="button" class="btn full" style="margin-top:8px" data-eddu-command-action="reload">↻ Atualizar comandas</button></div>';
   }
   function renderForm(){
     const d=window.__EDDU_COMMAND_DRAFT||{id:null,clientId:'',professionalId:'',appointmentId:'',items:[],coupon:null,couponCode:''};
@@ -54,7 +117,7 @@
     const sum=totals(d);
     const appointmentOptions=appointments.map(a=>{const c=clients.find(x=>x.id===a.client_id),p=professionals.find(x=>x.id===a.professional_id);return '<option value="'+esc(a.id)+'" data-client="'+esc(a.client_id||'')+'" data-professional="'+esc(a.professional_id||'')+'" '+(d.appointmentId===a.id?'selected':'')+'>'+esc((c?.name||'Cliente')+' · '+(p?.name||'Profissional')+' · '+new Date(a.starts_at).toLocaleString('pt-BR'))+'</option>';}).join('');
     const itemRows=d.items.map((i,n)=>'<div class="row" style="padding:8px 0;border-bottom:1px solid #eee"><span>'+esc(i.description)+'<small style="display:block">'+esc(i.quantity)+' × '+money(i.unit_price)+'</small></span><b>'+money(i.total)+'</b><button type="button" class="btn" data-eddu-command-action="remove-item" data-item-index="'+n+'">Remover</button></div>').join('');
-    return '<h2>'+(d.id?'Editar comanda':'Lançar nova comanda')+'</h2><p class="sub">Selecione o cliente e profissional e adicione quantos serviços e produtos forem necessários.</p><div id="edduCommandError" role="alert" style="display:none;color:#b42318;margin:10px 0"></div>'+
+    return '<div class="eddu-command-shell eddu-command-form"><h2>'+(d.id?'Editar comanda':'Lançar nova comanda')+'</h2><p class="sub">Selecione o cliente e profissional e adicione quantos serviços e produtos forem necessários.</p><div id="edduCommandError" role="alert" style="display:none;color:#b42318;margin:10px 0"></div>'+
       '<label>Vincular agendamento (opcional)</label><select id="edduCommandAppointment"><option value="">Sem agendamento</option>'+appointmentOptions+'</select>'+
       '<label>Cliente *</label><select id="edduCommandClient">'+options(clients,'Selecione o cliente',d.clientId)+'</select>'+
       '<label>Profissional *</label><select id="edduCommandProfessional">'+options(professionals,'Selecione o profissional',d.professionalId)+'</select>'+
@@ -63,7 +126,7 @@
       '<div class="card"><b>Cupom de desconto</b><div class="row"><div style="flex:1"><input id="edduCommandCoupon" value="'+esc(d.couponCode||'')+'" placeholder="Digite o código do cupom"></div><button type="button" class="btn" data-eddu-command-action="coupon">Aplicar</button></div>'+
       (d.coupon?'<p>Aplicado: <b>'+esc(d.coupon.code)+'</b> · − '+money(sum.discount)+' <button type="button" class="btn" data-eddu-command-action="remove-coupon">Remover cupom</button></p>':'<p class="sub">O desconto será validado com os cupons ativos cadastrados no Neon.</p>')+'</div>'+
       '<div class="card"><div class="row"><span>Subtotal</span><b>'+money(sum.subtotal)+'</b></div><div class="row"><span>Desconto</span><b>− '+money(sum.discount)+'</b></div><div class="row"><b>Total da comanda</b><b>'+money(sum.total)+'</b></div></div>'+
-      '<div class="grid2"><button type="button" class="btn primary" data-eddu-command-action="save-and-pay">Salvar e enviar para pagamento</button><button type="button" class="btn" data-eddu-command-action="save">Salvar comanda</button><button type="button" class="btn" data-eddu-command-action="back">Cancelar</button></div>';
+      '<div class="grid2"><button type="button" class="btn primary" data-eddu-command-action="save-and-pay">Salvar e enviar para pagamento</button><button type="button" class="btn" data-eddu-command-action="save">Salvar comanda</button><button type="button" class="btn" data-eddu-command-action="back">Cancelar</button></div></div>';
   }
   window.views=window.views||{};
   window.views.command=function(){return window.__EDDU_COMMAND_MODE==='form'?renderForm():renderList();};
@@ -119,6 +182,21 @@
     const type=String(c.type||'').toLowerCase();if(!['percent','percentage','percentual','porcentagem','fixed','amount','valor','fixed_amount'].includes(type))throw new Error('Tipo de desconto do cupom não reconhecido: '+c.type);
     d.coupon={id:c.id,code:c.code,type:c.type,value:Number(c.value)};d.couponCode=c.code;d.existingDiscount=0;refresh();
   }
+  async function closeCommand(id){
+    const c=activeCommands().find(x=>x.id===id);
+    if(!c)throw new Error('Comanda não encontrada.');
+    if(String(c.status||'open').toLowerCase()!=='open')throw new Error('Somente comandas abertas podem ser fechadas.');
+    if(!c.client_id||!c.items.length||!(Number(c.total)>0))throw new Error('A comanda precisa ter cliente, itens e total válido antes de fechar.');
+    const db=await api();
+    const saved=await db.update('commands',id,{status:'awaiting_payment'});
+    if(!saved?.id||String(saved.status||'').toLowerCase()!=='awaiting_payment')throw new Error('O Neon não confirmou o fechamento da comanda.');
+    data().commands=[saved,...rows('commands').filter(x=>x.id!==id)];
+    window.state=window.state||{};window.state.commands=data().commands;
+    try{await window.EDDU_NEON_SYNC?.();}catch(syncError){console.error('[EDDU] command close refresh failed',syncError);}
+    window.toast?.('Atendimento fechado. Comanda movida para aguardando pagamento.');
+    window.__EDDU_COMMAND_FILTER='awaiting';refresh();
+  }
+  window.edduCloseCommand=closeCommand;
   async function cancelCommand(id){
     if(rows('payments').some(p=>p.command_id===id&&['CHECKOUT_PENDING','PENDING','AWAITING_PAYMENT'].includes(String(p.status||'').toUpperCase())))throw new Error('Esta comanda já possui cobrança pendente. Cancele a cobrança no gateway antes de cancelar a comanda.');
     const db=await api(),saved=await db.update('commands',id,{status:'cancelled'});
@@ -156,9 +234,14 @@
     const action=b.dataset.edduCommandAction,id=b.dataset.commandId;
     try{
       if(action==='new')draftNew();
+      else if(action==='filter-open'||action==='filter-awaiting'||action==='filter-history'){
+        window.__EDDU_COMMAND_FILTER=action==='filter-awaiting'?'awaiting':action==='filter-history'?'history':'open';
+        window.__EDDU_COMMAND_MODE='list';refresh();
+      }
       else if(action==='reload'){await api();await window.EDDU_NEON_SYNC?.();window.__EDDU_COMMAND_MODE='list';refresh();}
       else if(action==='back'){window.__EDDU_COMMAND_DRAFT=null;window.__EDDU_COMMAND_MODE='list';window.toast?.('Operação cancelada. Nenhuma comanda foi gravada.');refresh();}
       else if(action==='edit'){const c=activeCommands().find(x=>x.id===id);if(!c)throw new Error('Comanda não encontrada.');draftFromCommand(c);}
+      else if(action==='close'){if(!confirm('Fechar o atendimento e mover a comanda para aguardando pagamento?'))return;await closeCommand(id);}
       else if(action==='add-draft-item'){
         const d=window.__EDDU_COMMAND_DRAFT,raw=$('edduCommandItem')?.value,qty=Number($('edduCommandQty')?.value||1);if(!raw)throw new Error('Selecione um serviço ou produto.');if(!Number.isInteger(qty)||qty<1)throw new Error('Quantidade inválida.');
         const [kind,itemId]=raw.split(':'),item=(kind==='product'?rows('products'):rows('services')).find(x=>x.id===itemId);if(!item)throw new Error('Item não encontrado no Neon.');
