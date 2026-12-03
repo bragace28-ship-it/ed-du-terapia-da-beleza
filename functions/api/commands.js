@@ -19,10 +19,11 @@ async function appUser(sql,auth){
  if(!u.auth_user_id){const linked=await sql`UPDATE public.app_users SET auth_user_id=${auth.id},updated_at=now() WHERE id=${u.id} AND auth_user_id IS NULL RETURNING id,role,permissions,status`;if(linked.length!==1)return null;return linked[0];}
  return u;
 }
-function permitted(user){
+function permitted(user,method){
  if(['admin','owner','super_admin','administrator'].includes(String(user.role||'').toLowerCase()))return true;
- const p=user.permissions;if(Array.isArray(p))return p.includes('*')||p.includes('commands')||p.includes('commands.create')||p.includes('commands.update');
- return !!(p&&typeof p==='object'&&(p['*']===true||p.commands===true||p['commands.create']===true||p['commands.update']===true));
+ const p=user.permissions,keys=method==='DELETE'?['commands.delete']:['commands','commands.create','commands.update'];
+ if(Array.isArray(p))return p.includes('*')||keys.some(k=>p.includes(k));
+ return !!(p&&typeof p==='object'&&(p['*']===true||keys.some(k=>p[k]===true)));
 }
 function validUuid(v){return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(v||''));}
 function validate(body){
@@ -34,9 +35,9 @@ function validate(body){
   if(!['service','product'].includes(x.item_type))throw new Error('Tipo de item inválido.');
   if(!String(x.description||'').trim())throw new Error('Descrição do item obrigatória.');
   const quantity=Number(x.quantity),unit_price=Number(x.unit_price),total=Number(x.total);
-  if(!Number.isFinite(quantity)||quantity<=0||!Number.isFinite(unit_price)||unit_price<0||!Number.isFinite(total)||total<0)throw new Error('Confira quantidades e preços dos itens.');
-  if(x.service_id&&!validUuid(x.service_id))throw new Error('Serviço inválido.');
-  if(x.product_id&&!validUuid(x.product_id))throw new Error('Produto inválido.');
+  if(!Number.isFinite(quantity)||quantity<=0||!Number.isFinite(unit_price)||unit_price<0||!Number.isFinite(total)||total<0||Math.abs(total-quantity*unit_price)>0.01)throw new Error('Confira quantidades, preços e totais dos itens.');
+  if(x.item_type==='service'&&(!validUuid(x.service_id)||x.product_id))throw new Error('Selecione um serviço cadastrado válido.');
+  if(x.item_type==='product'&&(!validUuid(x.product_id)||x.service_id))throw new Error('Selecione um produto cadastrado válido.');
   return {item_type:x.item_type,service_id:x.service_id||null,product_id:x.product_id||null,description:String(x.description).trim(),quantity,unit_price,total,professional_id:body.professional_id,unit_cost:Number(x.unit_cost||0),commission_percent:Number(x.commission_percent||0)};
  });
  const subtotal=items.reduce((n,x)=>n+x.total,0),discount=Math.min(subtotal,Math.max(0,Number(body.discount||0))),total=subtotal-discount;
@@ -45,14 +46,61 @@ function validate(body){
 }
 export async function onRequest({request,env}){
  if(!env.NEON_DATABASE_URL)return json({ok:false,error:'DATABASE_NOT_CONFIGURED'},503);
- if(!['POST','PATCH'].includes(request.method))return json({ok:false,error:'METHOD_NOT_ALLOWED'},405);
+ if(!['POST','PATCH','DELETE'].includes(request.method))return json({ok:false,error:'METHOD_NOT_ALLOWED'},405);
  const origin=request.headers.get('Origin');try{if(!origin||new URL(origin).origin!==new URL(request.url).origin)return json({ok:false,error:'INVALID_ORIGIN'},403);}catch{return json({ok:false,error:'INVALID_ORIGIN'},403);}
  const auth=await authenticate(request,env);
  if(!auth)return json({ok:false,error:'UNAUTHORIZED'},401);
  try{
   const sql=neon(env.NEON_DATABASE_URL),user=await appUser(sql,auth);
-  if(!user)return json({ok:false,error:'APPLICATION_USER_NOT_ACTIVE'},403);if(!permitted(user))return json({ok:false,error:'FORBIDDEN'},403);
-  const body=await request.json(),v=validate(body);
+  if(!user)return json({ok:false,error:'APPLICATION_USER_NOT_ACTIVE'},403);if(!permitted(user,request.method))return json({ok:false,error:'FORBIDDEN'},403);
+  const body=await request.json();
+  if(request.method==='DELETE'){
+   if(!validUuid(body.id))return json({ok:false,error:'ID_REQUIRED'},400);
+   const removed=await sql`
+    WITH target AS MATERIALIZED (
+     SELECT c.id FROM public.commands c
+     WHERE c.id=${body.id} AND c.status='open'
+       AND NOT EXISTS (SELECT 1 FROM public.payments p WHERE p.command_id=c.id)
+     FOR UPDATE
+    ), removed_items AS (
+     DELETE FROM public.command_items i USING target t WHERE i.command_id=t.id RETURNING i.id
+    ), removed_command AS (
+     DELETE FROM public.commands c USING target t
+     WHERE c.id=t.id AND (SELECT count(*) FROM removed_items)>=0
+     RETURNING c.id
+    )
+    SELECT c.id,(SELECT count(*) FROM removed_items)::int AS deleted_items FROM removed_command c
+   `;
+   if(removed.length!==1)return json({ok:false,error:'COMMAND_NOT_FOUND_NOT_OPEN_OR_HAS_PAYMENT'},409);
+   return json({ok:true,id:removed[0].id,deletedItems:Number(removed[0].deleted_items||0)});
+  }
+  if(request.method==='PATCH'&&['close','cancel'].includes(String(body.action||''))){
+   if(!validUuid(body.id))return json({ok:false,error:'ID_REQUIRED'},400);
+   if(body.action==='close'){
+    const changed=await sql`
+     UPDATE public.commands c
+     SET status='awaiting_payment',closed_at=COALESCE(c.closed_at,now()),updated_at=now()
+     WHERE c.id=${body.id} AND c.status IN ('open','in_service')
+     RETURNING c.*
+    `;
+    if(changed.length!==1)return json({ok:false,error:'COMMAND_NOT_OPEN_OR_NOT_FOUND'},409);
+    return json({ok:true,command:changed[0]});
+   }
+   const changed=await sql`
+    UPDATE public.commands c
+    SET status='cancelled',closed_at=COALESCE(c.closed_at,now()),updated_at=now()
+    WHERE c.id=${body.id} AND c.status IN ('open','in_service','awaiting_payment')
+      AND NOT EXISTS (
+       SELECT 1 FROM public.payments p
+       WHERE p.command_id=c.id
+         AND lower(btrim(p.status)) NOT IN ('cancelled','canceled','failed','refunded','expired','rejected')
+      )
+    RETURNING c.*
+   `;
+   if(changed.length!==1)return json({ok:false,error:'COMMAND_HAS_ACTIVE_PAYMENT_OR_NOT_CANCELLABLE'},409);
+   return json({ok:true,command:changed[0]});
+  }
+  const v=validate(body);
   if(request.method==='POST'){
    const rows=await sql`
     WITH new_command AS (
