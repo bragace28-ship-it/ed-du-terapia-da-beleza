@@ -30,7 +30,7 @@
   const refresh=()=>{if(typeof window.render==='function')window.render('command');else window.openSheet?.('command');};
   const statusLabel=s=>({open:'Aberta',awaiting_payment:'Pronta para pagamento',payment_pending:'Aguardando pagamento',paid:'Paga',closed:'Finalizada',cancelled:'Cancelada',refunded:'Estornada'})[String(s||'open').toLowerCase()]||s||'Aberta';
   const activeCommands=()=> (Array.isArray(data().commands)?data().commands:(Array.isArray(window.state?.commands)?window.state.commands:[])).map(c=>({...c,items:rows('commandItems').filter(i=>i.command_id===c.id),client:rows('clients').find(x=>x.id===c.client_id)||c.client,professional:rows('professionals').find(x=>x.id===c.professional_id)||c.professional}));
-  const totals=d=>{const subtotal=d.items.reduce((n,x)=>n+Number(x.total||0),0);let discount=Number(d.existingDiscount||0);if(d.coupon){const v=Number(d.coupon.value||0),type=String(d.coupon.type||'').toLowerCase();discount=['percent','percentage','percentual','porcentagem'].includes(type)?subtotal*v/100:v;}discount=Math.min(subtotal,Math.max(0,discount));return {subtotal,discount,total:Math.max(0,subtotal-discount)};};
+  const totals=d=>{const subtotal=d.items.reduce((n,x)=>n+Number(x.total||0),0);let discount=Number(d.existingDiscount||0);if(d.coupon){const v=Number(d.coupon.value||0),type=String(d.coupon.type||'').toLowerCase();if(['percent','percentage','percentual','porcentagem'].includes(type))discount=subtotal*v/100;else if(type==='fixed'||['amount','valor','fixed_amount'].includes(type))discount=v;else if(type==='service')discount=d.items.filter(x=>x.item_type==='service'&&String(x.service_id)===String(d.coupon.service_id)).reduce((n,x)=>n+Number(x.total||0),0);}discount=Math.min(subtotal,Math.max(0,discount));return {subtotal,discount,total:Math.max(0,subtotal-discount)};};
   function draftNew(){window.__EDDU_COMMAND_DRAFT={id:null,clientId:'',professionalId:'',appointmentId:'',items:[],coupon:null,couponCode:'',couponId:null};window.__EDDU_COMMAND_MODE='form';refresh();}
   function draftFromCommand(c){const savedCoupon=rows('coupons').find(x=>String(x.code||'').trim().toUpperCase()===String(c.discount_reason||'').trim().toUpperCase());window.__EDDU_COMMAND_DRAFT={id:c.id,clientId:c.client_id||'',professionalId:c.professional_id||'',appointmentId:c.appointment_id||'',items:c.items.map(i=>({id:i.id,item_type:i.item_type,service_id:i.service_id,product_id:i.product_id,description:i.description,quantity:Number(i.quantity||1),unit_price:Number(i.unit_price||0),total:Number(i.total??Number(i.quantity||1)*Number(i.unit_price||0)),professional_id:i.professional_id||c.professional_id,unit_cost:Number(i.unit_cost||0),commission_percent:Number(i.commission_percent||0)})),coupon:savedCoupon?{id:savedCoupon.id,code:savedCoupon.code,type:savedCoupon.type,value:Number(savedCoupon.value)}:null,couponCode:c.discount_reason||'',couponId:null,existingDiscount:Number(c.discount||0)};window.__EDDU_COMMAND_MODE='form';window.state.activeCommandId=c.id;refresh();}
   function options(list,placeholder,selected){return '<option value="">'+esc(placeholder)+'</option>'+list.map(x=>'<option value="'+esc(x.id)+'" '+(x.id===selected?'selected':'')+'>'+esc(x.name)+'</option>').join('');}
@@ -153,12 +153,11 @@
       }
     }
     if(!(sum.total>=0)||sum.subtotal<=0)throw new Error('O total da comanda precisa ser maior que zero.');
-    const payload={client_id:d.clientId,professional_id:d.professionalId,appointment_id:d.appointmentId||null,subtotal:sum.subtotal,total:sum.total,discount:sum.discount,discount_reason:d.coupon?.code||(sum.discount>0?d.couponCode||null:null),items:d.items.map(item=>({item_type:item.item_type,service_id:item.service_id||null,product_id:item.product_id||null,description:item.description,quantity:Number(item.quantity||1),unit_price:Number(item.unit_price||0),total:Number(item.total??Number(item.quantity||1)*Number(item.unit_price||0)),unit_cost:Number(item.unit_cost||0),commission_percent:Number(item.commission_percent??professional?.commission_rate??0)}))};
+    const payload={client_id:d.clientId,professional_id:d.professionalId,appointment_id:d.appointmentId||null,subtotal:sum.subtotal,total:sum.total,discount:sum.discount,discount_reason:d.coupon?.code||(sum.discount>0?d.couponCode||null:null),coupon_code:d.coupon?.code||null,items:d.items.map(item=>({item_type:item.item_type,service_id:item.service_id||null,product_id:item.product_id||null,description:item.description,quantity:Number(item.quantity||1),unit_price:Number(item.unit_price||0),total:Number(item.total??Number(item.quantity||1)*Number(item.unit_price||0)),unit_cost:Number(item.unit_cost||0),commission_percent:Number(item.commission_percent??professional?.commission_rate??0)}))};
     const result=await saveCommandTransaction(payload,d.id),command=result.command,saved=result.items;
     data().commandItems=[...rows('commandItems').filter(x=>x.command_id!==command.id),...saved];
     data().commands=[command,...rows('commands').filter(x=>x.id!==command.id)];
     window.state=window.state||{};window.state.commands=data().commands;window.state.activeCommandId=command.id;
-    if(d.coupon?.id&&!d.id){try{const coupon=rows('coupons').find(x=>x.id===d.coupon.id);if(coupon)await db.update('coupons',coupon.id,{usage_count:Number(coupon.usage_count||0)+1});}catch(e){console.error('[EDDU] coupon usage counter update failed',e);}}
     window.__EDDU_COMMAND_DRAFT=null;window.__EDDU_COMMAND_MODE='list';window.__EDDU_COMMAND_LIST_VIEW='ongoing';
     window.toast?.(d.id?'Comanda atualizada no Neon com todos os itens.':'Comanda e todos os itens gravados no Neon.');
     try{await window.EDDU_NEON_SYNC?.();}catch(e){console.error('[EDDU] command post-save sync failed',e);}
@@ -174,9 +173,12 @@
     const now=Date.now();if(c.starts_at&&new Date(c.starts_at).getTime()>now)throw new Error('Este cupom ainda não está vigente.');
     if(c.expires_at&&new Date(c.expires_at).getTime()<now)throw new Error('Este cupom está expirado.');
     if(c.usage_limit!=null&&Number(c.usage_count||0)>=Number(c.usage_limit))throw new Error('Este cupom atingiu o limite de utilizações.');
-    if(c.service_id&&!d.items.some(i=>i.service_id===c.service_id))throw new Error('Este cupom só pode ser usado no serviço correspondente.');
-    const type=String(c.type||'').toLowerCase();if(!['percent','percentage','percentual','porcentagem','fixed','amount','valor','fixed_amount'].includes(type))throw new Error('Tipo de desconto do cupom não reconhecido: '+c.type);
-    d.coupon={id:c.id,code:c.code,type:c.type,value:Number(c.value)};d.couponCode=c.code;d.existingDiscount=0;refresh();
+    const meta=c.metadata&&typeof c.metadata==='object'?c.metadata:{};
+    if(meta.client_id&&String(meta.client_id)!==String(d.clientId))throw new Error('Este cupom está vinculado a outro cliente.');
+    if(meta.client_name){const client=rows('clients').find(x=>x.id===d.clientId);if(!client||String(client.name||'').trim().toLocaleLowerCase('pt-BR')!==String(meta.client_name).trim().toLocaleLowerCase('pt-BR'))throw new Error('Este cupom está vinculado a outro cliente.');}
+    if(c.service_id&&!d.items.some(i=>i.item_type==='service'&&i.service_id===c.service_id))throw new Error('Este cupom só pode ser usado no serviço correspondente.');
+    const type=String(c.type||'').toLowerCase();if(!['percent','fixed','service'].includes(type))throw new Error('Tipo de desconto do cupom não reconhecido: '+c.type);
+    d.coupon={id:c.id,code:c.code,type:c.type,value:Number(c.value),service_id:c.service_id||null};d.couponCode=c.code;d.existingDiscount=0;refresh();
   }
   async function closeCommand(id){
     const c=activeCommands().find(x=>x.id===id);
