@@ -1,5 +1,6 @@
 import { neon } from '@neondatabase/serverless';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
+import { authUrlForRequest } from '../_lib/auth.js';
 
 const TABLES = {
   clients: ['name','email','phone','cpf','birth_date','notes','loyalty_points','active'],
@@ -27,6 +28,8 @@ const TABLES = {
   anamneses: ['client_id','objective','analysis','private_formula','private_notes','files'],
   before_after_gallery: ['client_id','title','caption','before_ref','after_ref','collage_ref'],
   open_finance_connections: ['provider','status','external_account_ref','metadata'],
+  payment_gateway_configs: ['gateway','active','pix_enabled','debit_enabled','credit_card_enabled','fee_config'],
+  bank_transactions: ['provider','external_id','amount','occurred_at','description','reconciliation_status','command_payment_id','pix_e2e_id','raw_payload'],
   loyalty_accounts: ['client_id','points_balance'],
   loyalty_transactions: ['loyalty_account_id','points','reason','referral_id'],
   credit_accounts: ['client_id','credit_limit','balance','status'],
@@ -43,6 +46,7 @@ const PERMISSIONS = {
   commissions:'finance', coupons:'marketing', quotes:'quotes', referrals:'loyalty',
   gift_cards:'loyalty', notifications:'notifications', terms:'clients', anamneses:'clinical',
   before_after_gallery:'clinical', open_finance_connections:'finance',
+  payment_gateway_configs:'finance', bank_transactions:'finance',
   loyalty_accounts:'loyalty', loyalty_transactions:'loyalty', credit_accounts:'finance',
   credit_alerts:'finance', recurring_payments:'finance', ocr_documents:'finance',
   account_actions:'admin'
@@ -71,7 +75,7 @@ async function validateSession(request, env) {
   const token = bearer(request);
   if (!token) return null;
   try {
-    const { resolver, issuer } = getAuthJwks(env?.NEON_AUTH_URL);
+    const { resolver, issuer } = getAuthJwks(authUrlForRequest(request, env));
     const { payload } = await jwtVerify(token, resolver, { issuer });
     if (!payload?.sub) return null;
     return {
@@ -83,7 +87,32 @@ async function validateSession(request, env) {
     return null;
   }
 }
-function allowed(user, table, method) {
+const EXCLUSIVE_PAYABLE_ADMIN_EMAILS = new Set([
+  'bragace28@gmail.com',
+  'fedgard67@gmail.com'
+]);
+function isExclusivePayableAdmin(user,authUser){
+  const email=String(user?.email||'').trim().toLowerCase();
+  const authEmail=String(authUser?.email||'').trim().toLowerCase();
+  return Boolean(
+    authUser?.id &&
+    String(user?.auth_user_id||'')===String(authUser.id) &&
+    email && email===authEmail &&
+    EXCLUSIVE_PAYABLE_ADMIN_EMAILS.has(email) &&
+    String(user?.role||'').toLowerCase()==='admin' &&
+    ['active','ativo'].includes(String(user?.status||'').toLowerCase())
+  );
+}
+const EXCLUSIVE_FINANCE_TABLES = new Set([
+  'payables','card_invoices','receivables','receivable_installments',
+  'financial_transactions','payments','commissions','open_finance_connections',
+  'payment_gateway_configs','bank_transactions','credit_accounts','credit_alerts',
+  'recurring_payments','ocr_documents'
+]);
+function allowed(user, table, method, authUser) {
+  if (EXCLUSIVE_FINANCE_TABLES.has(table)) {
+    return isExclusivePayableAdmin(user,authUser);
+  }
   if (['admin','owner','super_admin','administrator'].includes(String(user.role || '').toLowerCase())) return true;
   const key = PERMISSIONS[table];
   if (!key) return false;
@@ -106,7 +135,7 @@ async function applicationUser(sql, authUser) {
   }
   return user;
 }
-function cleanPayload(table, body) {
+function cleanPayload(table, body, partial = false) {
   const allowedFields = new Set(TABLES[table] || []);
   const row = {};
   for (const [key, value] of Object.entries(body || {})) if (allowedFields.has(key)) row[key] = value;
@@ -115,7 +144,7 @@ function cleanPayload(table, body) {
     if (row.metadata == null && body?.payload != null) row.metadata = body.payload;
   }
   const required = { clients:['name'], professionals:['name'], services:['name'], products:['name'], appointments:['starts_at','ends_at'], appointment_services:['appointment_id','service_id'], financial_transactions:['type','direction','amount','description'] };
-  for (const field of required[table] || []) if (row[field] == null || row[field] === '') throw new Error(field + '_required');
+  if (!partial) for (const field of required[table] || []) if (row[field] == null || row[field] === '') throw new Error(field + '_required');
   if (table === 'financial_transactions' && !['in','out'].includes(row.direction)) throw new Error('INVALID_TRANSACTION_DIRECTION');
   if (table === 'appointment_services') {
     if (row.price != null && Number(row.price) < 0) throw new Error('INVALID_AMOUNT');
@@ -123,11 +152,16 @@ function cleanPayload(table, body) {
   }
   if (table === 'appointments') {
     if (row.status != null && !['requested','confirmed','rescheduled','in_progress','completed','cancelled','no_show'].includes(String(row.status))) throw new Error('INVALID_APPOINTMENT_STATUS');
-    const start = new Date(row.starts_at).getTime(), end = new Date(row.ends_at).getTime();
-    if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) throw new Error('INVALID_APPOINTMENT_PERIOD');
+    const hasStart = Object.prototype.hasOwnProperty.call(row, 'starts_at');
+    const hasEnd = Object.prototype.hasOwnProperty.call(row, 'ends_at');
+    if (!partial || hasStart || hasEnd) {
+      if (!hasStart || !hasEnd) throw new Error('INVALID_APPOINTMENT_PERIOD');
+      const start = new Date(row.starts_at).getTime(), end = new Date(row.ends_at).getTime();
+      if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) throw new Error('INVALID_APPOINTMENT_PERIOD');
+    }
   }
   if (['payments','payables'].includes(table) && row.amount != null && (!Number.isFinite(Number(row.amount)) || Number(row.amount) < 0)) throw new Error('INVALID_AMOUNT');
-  if (table === 'commands' && row.total == null) row.total = 0;
+  if (table === 'commands' && !partial && row.total == null) row.total = 0;
   return row;
 }
 function checkOrigin(request) {
@@ -149,7 +183,7 @@ async function handler({ request, env, params }) {
     if (!authUser) return json({ ok:false, error:'UNAUTHORIZED' }, 401);
     const user = await applicationUser(sql, authUser);
     if (!user) return json({ ok:false, error:'APPLICATION_USER_NOT_ACTIVE' }, 403);
-    if (!allowed(user, table, method)) return json({ ok:false, error:'FORBIDDEN' }, 403);
+    if (!allowed(user, table, method, authUser)) return json({ ok:false, error:'FORBIDDEN' }, 403);
 
     if (method === 'GET') {
       const url = new URL(request.url);
@@ -157,9 +191,11 @@ async function handler({ request, env, params }) {
       const limit = Math.min(Math.max(Number(url.searchParams.get('limit') || 100), 1), MAX_LIMIT);
       const hasCreatedAt = await sql`SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name=${table} AND column_name='created_at' LIMIT 1`;
       const order = hasCreatedAt.length ? 'created_at DESC NULLS LAST' : 'id';
+      const hidePayableLedger = table === 'financial_transactions' && !isExclusivePayableAdmin(user,authUser);
+      const scope = hidePayableLedger ? " AND type <> 'payable'" : '';
       const rows = id
-        ? await sql.query(`SELECT * FROM public.${table} WHERE id = $1 LIMIT 1`, [id])
-        : await sql.query(`SELECT * FROM public.${table} ORDER BY ${order} LIMIT ${limit}`, []);
+        ? await sql.query(`SELECT * FROM public.${table} WHERE id = $1${scope} LIMIT 1`, [id])
+        : await sql.query(`SELECT * FROM public.${table} WHERE 1=1${scope} ORDER BY ${order} LIMIT ${limit}`, []);
       return json({ ok:true, entity:table, data:rows });
     }
     let body = {};
@@ -171,6 +207,8 @@ async function handler({ request, env, params }) {
     }
     if (method === 'POST') {
       const row = cleanPayload(table, body);
+      if (table === 'financial_transactions' && row.type === 'payable' && !isExclusivePayableAdmin(user,authUser))
+        return json({ ok:false, error:'FORBIDDEN_PAYABLE_LEDGER' },403);
       const keys = Object.keys(row);
       if (!keys.length) return json({ ok:false, error:'EMPTY_PAYLOAD' }, 400);
       const columns = keys.join(', ');
@@ -180,18 +218,23 @@ async function handler({ request, env, params }) {
     }
     if (method === 'PATCH') {
       if (!body.id) return json({ ok:false, error:'ID_REQUIRED' }, 400);
-      const row = cleanPayload(table, body);
+      const row = cleanPayload(table, body, true);
+      const exclusiveFinanceAdmin=isExclusivePayableAdmin(user,authUser);
+      if (table === 'financial_transactions' && !exclusiveFinanceAdmin && row.type === 'payable')
+        return json({ ok:false, error:'FORBIDDEN_PAYABLE_LEDGER' },403);
       const keys = Object.keys(row);
       if (!keys.length) return json({ ok:false, error:'EMPTY_PAYLOAD' }, 400);
       const hasUpdatedAt = await sql`SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name=${table} AND column_name='updated_at' LIMIT 1`;
       const assignments = keys.map((key, index) => key + ' = $' + (index + 1));
       if (hasUpdatedAt.length) assignments.push('updated_at = now()');
-      const rows = await sql.query(`UPDATE public.${table} SET ${assignments.join(', ')} WHERE id = $${keys.length + 1} RETURNING *`, [...keys.map(key => row[key]), body.id]);
+      const scope = table === 'financial_transactions' && !exclusiveFinanceAdmin ? " AND type <> 'payable'" : '';
+      const rows = await sql.query(`UPDATE public.${table} SET ${assignments.join(', ')} WHERE id = ${keys.length + 1}${scope} RETURNING *`, [...keys.map(key => row[key]), body.id]);
       return rows.length ? json({ ok:true, entity:table, data:rows[0] }) : json({ ok:false, error:'NOT_FOUND' }, 404);
     }
     const id = body?.id || new URL(request.url).searchParams.get('id');
     if (!id) return json({ ok:false, error:'ID_REQUIRED' }, 400);
-    const rows = await sql.query(`DELETE FROM public.${table} WHERE id = $1 RETURNING id`, [id]);
+    const deleteScope = table === 'financial_transactions' && !isExclusivePayableAdmin(user,authUser) ? " AND type <> 'payable'" : '';
+    const rows = await sql.query(`DELETE FROM public.${table} WHERE id = $1${deleteScope} RETURNING id`, [id]);
     return rows.length ? json({ ok:true, entity:table, id:rows[0].id }) : json({ ok:false, error:'NOT_FOUND' }, 404);
   } catch (error) {
     if (error?.name === 'AbortError') return json({ ok:false, error:'AUTH_TIMEOUT' }, 504);

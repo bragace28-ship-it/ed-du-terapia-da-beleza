@@ -1,20 +1,42 @@
 import { neon } from '@neondatabase/serverless';
+import { createRemoteJWKSet, jwtVerify } from 'jose';
+import { authUrlForRequest } from './_lib/auth.js';
 const json=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store, private','Vary':'Cookie, Authorization'}});
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const clean=v=>String(v??'').trim();
 const digits=v=>clean(v).replace(/\D/g,'');
 const money=v=>Math.round(Number(v||0)*100)/100;
-const DEFAULT_AUTH_URL='https://ep-sweet-meadow-b43jne0i.neonauth.c-6.us-east-2.aws.neon.tech/neondb/auth';
+const DEFAULT_AUTH_URL='https://ep-royal-tooth-b42x1lhg.neonauth.c-6.us-east-2.aws.neon.tech/neondb/auth';
+const paymentJwksCache=new Map();
+function paymentJwks(base){
+ const url=String(base||DEFAULT_AUTH_URL).replace(/\/+$/,'');
+ if(!paymentJwksCache.has(url))paymentJwksCache.set(url,createRemoteJWKSet(new URL(url+'/.well-known/jwks.json')));
+ return {resolver:paymentJwksCache.get(url),issuer:new URL(url).origin};
+}
 async function validateSession(request,env){
- const cookie=request.headers.get('Cookie')||'',authorization=request.headers.get('Authorization')||'';
- if(!cookie&&!/^Bearer\s+\S+/i.test(authorization))return null;
- const headers=new Headers({Accept:'application/json'});if(cookie)headers.set('Cookie',cookie);if(authorization)headers.set('Authorization',authorization);
- try {
-  const r=await fetch(String(env.NEON_AUTH_URL||DEFAULT_AUTH_URL).replace(/\/+$/,'')+'/get-session',{headers,signal:AbortSignal.timeout(8000),redirect:'error'});
-  if(!r.ok)return null;const p=await r.json();if(!p?.user?.id||!p?.session)return null;
+ const authorization=request.headers.get('Authorization')||'';
+ const match=authorization.match(/^Bearer\s+(.+)$/i);
+ if(match){
+  try{
+   const {resolver,issuer}=paymentJwks(authUrlForRequest(request,env));
+   const {payload}=await jwtVerify(match[1],resolver,{issuer});
+   if(!payload?.sub)return null;
+   return {id:String(payload.sub),email:String(payload.email||'').trim().toLowerCase()};
+  }catch(error){
+   console.warn('EDDU_PAYMENT_AUTH_REJECTED',String(error?.code||error?.message||'JWT_INVALID'));
+   return null;
+  }
+ }
+ const cookie=request.headers.get('Cookie')||'';
+ if(!cookie)return null;
+ try{
+  const r=await fetch(authUrlForRequest(request,env)+'/get-session',{headers:{Accept:'application/json',Cookie:cookie},signal:AbortSignal.timeout(8000),redirect:'error'});
+  if(!r.ok)return null;
+  const p=await r.json();
+  if(!p?.user?.id||!p?.session)return null;
   if(p.session.expiresAt&&new Date(p.session.expiresAt).getTime()<=Date.now())return null;
   return {id:String(p.user.id),email:String(p.user.email||'').trim().toLowerCase()};
- } catch(error) {
+ }catch(error){
   console.error('EDDU_PAYMENT_AUTH_VALIDATION_FAILED',String(error?.message||error));
   return null;
  }
@@ -46,19 +68,39 @@ function enabled(env,g){
  if(g==='Asaas')return !!env.ASAAS_API_KEY;
  return false; // PicPay remained hidden in the last validated production flow pending card tokenization.
 }
-function estimate(amount,gateway,method,installments,env){
+function gatewayConfigAllows(config,method){
+ if(!config)return true; // Backward compatible until an explicit Neon config is saved.
+ if(config.active!==true)return false;
+ if(method==='pix')return config.pix_enabled===true;
+ if(method==='debit_card')return config.debit_enabled===true;
+ if(method==='card')return config.credit_card_enabled===true;
+ return false;
+}
+function estimate(amount,gateway,method,installments,env,config=null){
  const prefix={PagBank:'PAGBANK',Asaas:'ASAAS',Stripe:'STRIPE'}[gateway];
  if(!prefix)return {fee_known:false,fee_percent:null,fee_amount:null,net_amount:null,fee_source:'not_verified'};
  const kind=method==='pix'?'PIX':method==='debit_card'?'DEBIT':installments===1?'CREDIT':'CREDIT_INSTALLMENT';
  const configured=env[prefix+'_FEE_'+kind+'_PERCENT'];
  const fixedConfigured=env[prefix+'_FEE_'+kind+'_FIXED'];
+ const feeConfig=config?.fee_config&&typeof config.fee_config==='object'?config.fee_config:{};
+ const storedPercent=method==='pix'
+   ? (feeConfig.pix_percent??feeConfig.pix)
+   : method==='debit_card'
+     ? feeConfig.debit_percent
+     : (feeConfig.credit?.[String(installments)]??feeConfig['credit_'+installments+'x_percent']);
+ const storedFixed=method==='pix'?feeConfig.pix_fixed:method==='debit_card'?feeConfig.debit_fixed:feeConfig.credit_fixed;
  const table=VERIFIED_GATEWAY_RATES[gateway]||{};
  const verified=method==='pix'?table.pix:method==='debit_card'?null:table.credit?.[installments];
- const pct=configured!==undefined&&String(configured).trim()!==''?Number(configured):verified;
- const fixed=fixedConfigured!==undefined&&String(fixedConfigured).trim()!==''?Number(fixedConfigured):0;
+ const pct=configured!==undefined&&String(configured).trim()!==''?Number(configured)
+   :storedPercent!==undefined&&storedPercent!==null&&String(storedPercent).trim()!==''?Number(storedPercent)
+   :verified;
+ const fixed=fixedConfigured!==undefined&&String(fixedConfigured).trim()!==''?Number(fixedConfigured)
+   :storedFixed!==undefined&&storedFixed!==null&&String(storedFixed).trim()!==''?Number(storedFixed):0;
  if(pct==null||!Number.isFinite(pct)||pct<0||!Number.isFinite(fixed)||fixed<0)return {fee_known:false,fee_percent:null,fee_amount:null,net_amount:null,fee_source:'not_verified_for_method_or_installment'};
  const fee=money(amount*pct/100+fixed);
- return {fee_known:true,fee_percent:pct,fee_amount:fee,net_amount:money(amount-fee),fixed_fee_amount:fixed,fee_source:configured!==undefined&&String(configured).trim()!==''?'cloudflare_environment':'historically_verified_rate'};
+ const source=configured!==undefined&&String(configured).trim()!==''?'cloudflare_environment'
+   :storedPercent!==undefined&&storedPercent!==null?'neon_gateway_config':'historically_verified_rate';
+ return {fee_known:true,fee_percent:pct,fee_amount:fee,net_amount:money(amount-fee),fixed_fee_amount:fixed,fee_source:source};
 }
 async function createPagBank({env,origin,commandId,amount,method,installments,customer,reference}){
   const token=env.PAGBANK_TOKEN,base=String(env.PAGBANK_API_BASE||'https://api.pagseguro.com').replace(/\/$/,'');
@@ -108,10 +150,19 @@ export async function onRequestGet({request,env}){
  if(!env.NEON_DATABASE_URL)return json({ok:false,error:'NEON_DATABASE_URL não configurada'},503);
  const auth=await validateSession(request,env);if(!auth)return json({ok:false,error:'UNAUTHORIZED'},401);
  const sql=neon(env.NEON_DATABASE_URL),user=await applicationUser(sql,auth);if(!user||!canCharge(user))return json({ok:false,error:'FORBIDDEN'},403);
- const amount=money(u.searchParams.get('amount')),method=clean(u.searchParams.get('method')||'pix').toLowerCase(),installments=Math.max(1,Math.min(12,Number(u.searchParams.get('installments'))||1));
+ const amount=money(u.searchParams.get('amount')),method=clean(u.searchParams.get('method')||'pix').toLowerCase(),installments=Math.max(1,Math.min(6,Number(u.searchParams.get('installments'))||1));
  if(!(amount>0)||!['pix','debit_card','card'].includes(method))return json({ok:false,error:'amount/method inválido'},400);
- const candidates=method==='debit_card'?[]:method==='pix'?['PagBank','Asaas']:installments>1?['PagBank','Asaas']:['PagBank','Asaas','Stripe'];
- const ranking=candidates.map(g=>({gateway:g,available:enabled(env,g),...estimate(amount,g,method,installments,env)})).filter(x=>x.available).sort((a,b)=>a.fee_known!==b.fee_known?(a.fee_known?-1:1):(a.net_amount??0)-(b.net_amount??0)).map((x,i)=>({...x,position:i+1}));
+ const candidates=method==='debit_card'?['PagBank']:method==='pix'?['PagBank','Asaas']:installments>1?['PagBank','Asaas']:['PagBank','Asaas','Stripe'];
+ const savedConfigs=await sql`SELECT gateway,active,pix_enabled,debit_enabled,credit_card_enabled,fee_config FROM public.payment_gateway_configs WHERE gateway IN ('pagbank','asaas','stripe')`;
+ const configs=Object.fromEntries(savedConfigs.map(x=>[String(x.gateway).toLowerCase(),x]));
+ const ranking=candidates.map(g=>{
+   const config=configs[g.toLowerCase()]||null;
+   return {gateway:g,available:enabled(env,g)&&gatewayConfigAllows(config,method),...estimate(amount,g,method,installments,env,config)};
+ }).filter(x=>x.available).sort((a,b)=>{
+   if(a.fee_known!==b.fee_known)return a.fee_known?-1:1;
+   if(!a.fee_known)return 0;
+   return Number(b.net_amount)-Number(a.net_amount);
+ }).map((x,i)=>({...x,position:i+1}));
  return json({ok:true,method,installments,currency:'BRL',ranking,generated_at:new Date().toISOString()});
 }
 export async function onRequestPost({request,env}){
@@ -121,12 +172,16 @@ export async function onRequestPost({request,env}){
  if(!body||typeof body!=='object'||Array.isArray(body))return json({ok:false,error:'INVALID_BODY'},400);
  const sql=neon(env.NEON_DATABASE_URL),user=await applicationUser(sql,auth);if(!user||!canCharge(user))return json({ok:false,error:'FORBIDDEN'},403);
  const amount=money(body.amount),gatewayName=clean(body.gateway).toLowerCase(),provider=({pagbank:'PagBank',asaas:'Asaas',stripe:'Stripe',picpay:'PicPay'})[gatewayName];
- const method=clean(body.method||'pix').toLowerCase(),installments=Math.max(1,Math.min(12,Number(body.installments)||1));
+ const method=clean(body.method||'pix').toLowerCase(),installments=Math.max(1,Math.min(6,Number(body.installments)||1));
+ const configRows=provider?await sql`SELECT gateway,active,pix_enabled,debit_enabled,credit_card_enabled,fee_config FROM public.payment_gateway_configs WHERE gateway=${gatewayName} LIMIT 1`:[];
+ const gatewayConfig=configRows[0]||null;
  const commandId=clean(body.commandId||body.command_id),idem=clean(request.headers.get('Idempotency-Key')||'EDDU-'+commandId+'-'+gatewayName+'-'+method+'-'+installments);
  if(!(amount>0)||!provider||!['pix','debit_card','card','wallet'].includes(method)||!commandId||idem.length>200)return json({ok:false,error:'Dados de cobrança inválidos'},400);
- if(method==='debit_card')return json({ok:false,error:'Débito online não possui tarifa homologada nem rota de checkout validada.'},400);
+ if(gatewayConfig&&!gatewayConfigAllows(gatewayConfig,method))return json({ok:false,error:'Gateway desativado ou forma de pagamento não habilitada nas configurações do Smart Gateway.'},409);
+ if(method==='debit_card'&&provider!=='PagBank')return json({ok:false,error:'Débito online está disponível apenas no PagBank neste ambiente.'},400);
+ if(method==='debit_card'&&installments!==1)return json({ok:false,error:'Débito deve ser processado em uma única transação.'},400);
  if(provider==='PicPay')return json({ok:false,error:'PicPay permanece desabilitado até a conclusão da tokenização e homologação do checkout.'},409);
- if(method==='card'&&![1,12].includes(installments))return json({ok:false,error:'O Smart Gateway só libera parcelamentos com taxa homologada: 1x ou 12x.'},400);
+ if(method==='card'&&![1,2,3,4,5,6].includes(installments))return json({ok:false,error:'O Smart Gateway libera parcelamento de 1x a 6x.'},400);
  if(method==='wallet')return json({ok:false,error:'PicPay permanece desabilitado até a conclusão da tokenização e homologação do checkout.'},400);
  if(method==='pix'&&!['PagBank','Asaas'].includes(provider))return json({ok:false,error:'Gateway sem PIX habilitado.'},400);
  const [existing]=await sql`SELECT * FROM public.payments WHERE idempotency_key=${idem} LIMIT 1`;
@@ -145,7 +200,7 @@ export async function onRequestPost({request,env}){
   else if(provider==='Asaas'){if(method==='wallet'||method==='debit_card')return json({ok:false,error:'Forma de pagamento não suportada pelo Asaas neste fluxo.'},400);result=await createAsaas({env,origin,commandId,amount,method,installments,customer,reference});}
   else result=await createPicPay({env,commandId,amount,method,installments,customer,reference});
  }catch(error){console.error('EDDU_GATEWAY_CREATE_ERROR',{provider,error:String(error?.message||error)});return json({ok:false,error:String(error?.message||'Falha ao criar cobrança no gateway')},502);}
- const est=estimate(amount,provider,method,installments,env);
+ const est=estimate(amount,provider,method,installments,env,gatewayConfig);
  const metadata={checkoutUrl:result.checkoutUrl||null,qrCode:result.qrCode||null,qrCodeBase64:result.qrCodeBase64||null,reference,providerData:result.providerData||null,feeEstimate:est};
  const rows=await sql.query(`WITH ins AS (
   INSERT INTO public.payments(command_id,client_id,amount,method,gateway,installments,status,external_id,idempotency_key,metadata)

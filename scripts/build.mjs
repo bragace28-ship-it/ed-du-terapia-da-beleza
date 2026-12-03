@@ -19,15 +19,33 @@ if(/@supabase|VITE_SUPABASE|supabase\.co/i.test(legacyFree)) throw new Error('Le
 
 const validationFiles=[
   'master/runtime-navigation-hardening.js',
+  'master/runtime-safe-modal.js',
+  'master/runtime-gateway-settings.js',
+  'master/runtime-receivables.js',
+  'master/runtime-legacy-checkout-guard.js',
+  'master/runtime-card-invoices.js',
+  'master/runtime-recurring-payable.js',
   'master/runtime-real-checkout.js',
   'master/runtime-production-guard.js',
   'master/neon-live-bridge.js',
   'master/runtime-neon-persistence.js',
   'master/runtime-client-registration.js',
+  'master/runtime-neon-catalog-management.js',
+  'master/runtime-neon-coupons.js',
+  'master/runtime-client-loyalty.js',
+  'master/runtime-neon-commissions.js',
+  'master/runtime-neon-anamnesis.js',
+  'master/runtime-neon-terms.js',
+  'master/runtime-neon-referrals.js',
+  'master/runtime-neon-admin-settings.js',
   'master/runtime-agenda-sync.js',
   'master/runtime-command-operations.js',
   'master/runtime-agenda-workflow.js',
   'master/neon-auth-sdk-entry.js',
+  'master/runtime-agenda-data-guard.js',
+  'functions/api/app-config.js',
+  'functions/api/_lib/auth.js',
+  'functions/api/appointments.js',
   'functions/api/data/[entity].js',
   'functions/api/payments.js',
   'functions/api/commands.js',
@@ -35,12 +53,17 @@ const validationFiles=[
   'functions/api/client/session.js',
   'functions/api/client/link.js',
   'functions/api/client/dashboard.js',
+  'functions/api/client/appointments.js',
+  'functions/api/google-calendar.js',
+  'functions/api/google-calendar/callback.js',
   'functions/api/payables.js',
+  'functions/api/receivables.js',
   'functions/api/_lib/payment-settlement.js',
   'functions/api/webhooks/asaas.js',
   'functions/api/webhooks/pagbank.js',
   'functions/api/webhooks/picpay.js',
-  'functions/api/webhooks/stripe.js'
+  'functions/api/webhooks/stripe.js',
+  'scripts/e2e-release-gate.mjs'
 ];
 for(const file of validationFiles){
   const source=await readFile(resolve(root,file),'utf8');
@@ -86,15 +109,25 @@ const injectBeforeClosingBody=(document,markup)=>{
 const runtimeFiles=[
   'master/neon-live-bridge.js',
   'master/runtime-neon-persistence.js',
+  'master/runtime-command-gateway.js',
   'master/runtime-real-checkout.js',
   'master/runtime-production-guard.js',
   'master/runtime-navigation-hardening.js',
   'master/runtime-agenda-sync.js',
+  'master/runtime-agenda-rebuild.js',
   'master/runtime-client-registration.js',
   'master/runtime-command-operations.js',
   'master/runtime-agenda-workflow.js',
   'master/runtime-client-portal.js',
-  'master/runtime-payables-dashboard.js'
+  'master/runtime-payables-dashboard.js',
+  'master/runtime-neon-reconciliation.js',
+  'master/runtime-safe-modal.js',
+  'master/runtime-gateway-settings.js',
+  'master/runtime-receivables.js',
+  'master/runtime-legacy-checkout-guard.js',
+  'master/runtime-card-invoices.js',
+  'master/runtime-recurring-payable.js',
+  'master/runtime-agenda-data-guard.js'
 ];
 const runtimeBlocks=[];
 for(const file of runtimeFiles){
@@ -133,7 +166,7 @@ console.log('Built inline script syntax: PASS ('+checkedScripts+')');
 const builtBytes=Buffer.from(built,'utf8');
 const builtSha=createHash('sha256').update(builtBytes).digest('hex');
 if(builtBytes.length<3000000) throw new Error('MASTER build output is unexpectedly small.');
-await writeFile(resolve(dist,'_redirects'),'/* /index.html 200\n');
+await writeFile(resolve(dist,'_redirects'),'');
 await writeFile(resolve(dist,'_headers'),[
   '/',
   '  Cache-Control: no-store, no-cache, must-revalidate, max-age=0',

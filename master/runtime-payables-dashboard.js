@@ -12,7 +12,7 @@
   const $ = id => document.getElementById(id);
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;','\'':'&#39;'}[c]));
   const money = value => new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(Number(value)||0);
-  const today = () => new Date().toISOString().slice(0,10);
+  const today = () => { const d=new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); };
   const datePt = value => value ? new Date(String(value).slice(0,10)+'T12:00:00').toLocaleDateString('pt-BR') : 'Sem data';
   const toast = message => { try { window.toast?.(message); } catch (_) {} };
   const sessionHeaders = async () => {
@@ -332,5 +332,129 @@
   }
   replaceProShortcut();
   document.addEventListener('DOMContentLoaded',replaceProShortcut);
+
+  /* Replace static dashboard/report demo figures with confirmed Neon transactions. */
+  const commercialTarget=7000;
+  const brlCommercial=value=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(Number(value)||0);
+  function commercialMetrics(){
+    const now=new Date(),monthStart=new Date(now.getFullYear(),now.getMonth(),1),monthEnd=new Date(now.getFullYear(),now.getMonth()+1,1);
+    const tx=Array.isArray(window.data?.financialTransactions)?window.data.financialTransactions:[];
+    const dateOf=row=>{const value=row.paid_at||row.due_date||row.created_at||row.transaction_date||'';const date=new Date(String(value).slice(0,10)+'T12:00:00');return Number.isNaN(date.getTime())?null:date;};
+    const paid=tx.filter(row=>row.direction==='in'&&['paid','paga','recebido','received','settled'].includes(String(row.status||'').toLowerCase()));
+    const monthPaid=paid.filter(row=>{const d=dateOf(row);return d&&d>=monthStart&&d<monthEnd;});
+    const revenue=monthPaid.reduce((sum,row)=>sum+Number(row.amount||0),0);
+    const appointments=Array.isArray(window.data?.appointments)?window.data.appointments:[];
+    const activeAppointments=appointments.filter(row=>!['cancelled','canceled','cancelado','no_show'].includes(String(row.status||'').toLowerCase()));
+    const today=now.getFullYear()+'-'+String(now.getMonth()+1).padStart(2,'0')+'-'+String(now.getDate()).padStart(2,'0');
+    const todayCount=activeAppointments.filter(row=>String(row.starts_at||row.date||'').slice(0,10)===today).length;
+    const weekStart=new Date(now);weekStart.setDate(now.getDate()-6);weekStart.setHours(0,0,0,0);
+    const weekClients=new Set(activeAppointments.filter(row=>{const d=new Date(row.starts_at||((row.date||'')+'T12:00:00'));return Number.isFinite(d.getTime())&&d>=weekStart&&d<=now;}).map(row=>row.client_id).filter(Boolean)).size;
+    return {revenue,target:commercialTarget,remaining:Math.max(0,commercialTarget-revenue),progress:Math.min(100,Math.round(revenue/commercialTarget*100)),todayCount,weekClients,transactions:monthPaid.length};
+  }
+  function updateCommercialOverlay(){
+    const node=document.querySelector('.performance-card-overlay');if(!node)return;
+    const m=commercialMetrics(),values=node.querySelectorAll('.pc-k b');
+    if(values[0])values[0].textContent=brlCommercial(m.revenue);
+    if(values[1])values[1].textContent=m.progress+'%';
+    if(values[2])values[2].textContent=brlCommercial(m.target);
+    const bar=node.querySelector('.pc-bar i');if(bar)bar.style.width=m.progress+'%';
+    const goal=node.querySelector('.pc-goal');if(goal)goal.textContent=m.remaining>0?brlCommercial(m.remaining)+' para atingir a meta do salão.':'Meta mensal atingida.';
+    node.setAttribute('data-source','neon-financial-transactions');
+  }
+  viewsRef.performance=function(){
+    const m=commercialMetrics();
+    return '<div class="masterFinance"><h2>Desempenho Comercial</h2><p class="sub">Indicadores calculados a partir dos lançamentos confirmados no Neon.</p>'+
+      '<div class="metric-grid"><div class="metric"><b>'+m.todayCount+'</b><small>Atendimentos hoje</small></div>'+
+      '<div class="metric"><b>'+m.weekClients+'</b><small>Clientes atendidos nos últimos 7 dias</small></div>'+
+      '<div class="metric good"><b>'+brlCommercial(m.revenue)+'</b><small>Recebido no mês · '+m.transactions+' lançamento(s)</small></div>'+
+      '<div class="metric"><b>'+m.progress+'%</b><small>Da meta de '+brlCommercial(m.target)+'</small></div></div>'+
+      '<div class="card"><div class="row"><span>Saldo para a meta</span><b>'+brlCommercial(m.remaining)+'</b></div></div>'+
+      '<button class="btn primary full" onclick="openSheet(\'saleSimulation\')">Simulação Smart Gateway / Orçamento</button>'+
+      '<button class="btn full" onclick="openSheet(\'more\')">← Voltar</button></div>';
+  };
+  viewsRef.reports=function(){
+    const m=commercialMetrics();
+    return '<div class="masterFinance"><h2>Relatórios e performance</h2><p class="sub">Resumo baseado nos lançamentos financeiros confirmados no Neon.</p>'+
+      '<div class="metric-grid"><div class="metric good"><b>'+brlCommercial(m.revenue)+'</b><small>Recebido no mês</small></div>'+
+      '<div class="metric"><b>'+m.todayCount+'</b><small>Atendimentos hoje</small></div>'+
+      '<div class="metric"><b>'+m.weekClients+'</b><small>Clientes nos últimos 7 dias</small></div>'+
+      '<div class="metric"><b>'+m.transactions+'</b><small>Lançamentos recebidos</small></div></div>'+
+      '<div class="card"><div class="row"><span>Meta mensal</span><b>'+brlCommercial(m.target)+'</b></div><div class="row"><span>Falta para a meta</span><b>'+brlCommercial(m.remaining)+'</b></div><div class="row"><span>Progresso</span><b>'+m.progress+'%</b></div></div>'+
+      '<button class="btn primary full" onclick="openSheet(\'reconciliation33\')">Abrir conciliação financeira</button></div>';
+  };
+  window.addEventListener('eddu-neon-sync-complete',updateCommercialOverlay);
+  window.addEventListener('eddu-neon-data-loaded',event=>{if(event.detail?.entity==='financial_transactions'||event.detail?.entity==='appointments')updateCommercialOverlay();});
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',updateCommercialOverlay,{once:true});else updateCommercialOverlay();
+
+  // Legacy finance shortcuts must use the same authenticated Neon workflow as the V46 payables dashboard.
+  const legacyNewPayable33View=viewsRef.newPayable33;
+  viewsRef.newPayable33=function(){
+    state.editId=null;state.attachment=null;
+    return typeof legacyNewPayable33View==='function'?legacyNewPayable33View():formView();
+  };
+  window.preparePayableOCR33=async function(){
+    const description=$('fpdesc')?.value.trim();
+    const amount=Number($('fpamount')?.value);
+    const due_at=$('fpdue')?.value;
+    if(!description||!(amount>0)||!due_at){toast('Preencha descrição, valor e vencimento.');return false;}
+    const file=$('fpfile')?.files?.[0]||null;
+    let attachment=null;
+    if(file){
+      if(file.size>1400000){toast('Anexo acima de 1,4 MB. Reduza o arquivo e tente novamente.');return false;}
+      if(!['image/png','image/jpeg','image/webp','application/pdf'].includes(file.type)){toast('Anexe uma imagem PNG/JPEG/WEBP ou PDF.');return false;}
+      attachment=await new Promise((resolve,reject)=>{
+        const reader=new FileReader();
+        reader.onload=()=>resolve({filename:file.name,mime_type:file.type,data:String(reader.result||'')});
+        reader.onerror=()=>reject(new Error('Não foi possível ler o documento.'));
+        reader.readAsDataURL(file);
+      }).catch(error=>{toast(error.message);return null;});
+      if(!attachment)return false;
+    }
+    window._ocrDraft33={
+      desc:description,amount,due:due_at,
+      cat:$('fpcat')?.value||'Outros',
+      origin:$('fporigin')?.value||'Outros',
+      note:$('fpnote')?.value||'',
+      doc:file?file.name:'Nenhum documento anexado',
+      attachment
+    };
+    window.openSheet?.('ocrConfirm33');
+    return true;
+  };
+  viewsRef.ocrConfirm33=function(){
+    const x=window._ocrDraft33||{};
+    const date=x.due?new Date(x.due+'T12:00:00').toLocaleDateString('pt-BR'):'—';
+    return '<div class="masterFinance"><h2>Conferência do documento</h2>'+
+      '<p class="sub">Revise os dados antes de lançar a conta. O arquivo será associado ao registro no Neon.</p>'+
+      '<div class="card"><div class="row"><span>Documento</span><b>'+esc(x.doc||'Nenhum documento')+'</b></div>'+
+      '<div class="row"><span>Descrição informada</span><b>'+esc(x.desc||'—')+'</b></div>'+
+      '<div class="row"><span>Valor</span><b>'+money(x.amount||0)+'</b></div>'+
+      '<div class="row"><span>Vencimento</span><b>'+esc(date)+'</b></div>'+
+      '<div class="row"><span>Categoria</span><b>'+esc(x.cat||'Outros')+'</b></div>'+
+      '<div class="row"><span>Origem</span><b>'+esc(x.origin||'—')+'</b></div></div>'+
+      '<p class="note">A leitura automática por OCR ainda não está conectada. Os campos acima foram preenchidos manualmente e precisam ser conferidos antes da gravação.</p>'+
+      '<div class="actions"><button class="btn primary" type="button" onclick="confirmPayableOCR33()">✓ Confirmar e gravar no Neon</button>'+
+      '<button class="btn" type="button" onclick="openSheet(\'newPayable33\')">✎ Corrigir dados</button></div>'+
+      '<button class="btn full" type="button" onclick="openSheet(\'payables\')">Cancelar</button></div>';
+  };
+  window.confirmPayableOCR33=async function(){
+    const x=window._ocrDraft33;
+    if(!x){toast('Nenhuma conta está em conferência.');return false;}
+    try{
+      const result=await api('/api/payables','POST',{
+        description:x.desc,amount:x.amount,due_at:x.due,supplier:x.origin,
+        category:x.cat,classification:'Salão',
+        metadata:{notes:x.note||'',document_review:'human_confirmed'},
+        ...(x.attachment?{attachment:x.attachment}:{})
+      });
+      if(!result.payable?.id)throw new Error('O Neon não confirmou o lançamento.');
+      window._ocrDraft33=null;state.loaded=false;await load(true);
+      toast('Conta e documento gravados no Neon.');
+      window.openSheet?.('payables');
+      return true;
+    }catch(error){toast('Falha ao gravar: '+String(error?.message||error));return false;}
+  };
+  window.savePayable33=window.confirmPayableOCR33;
+
   window.EDDU_PAYABLES_RUNTIME_READY=true;
 })();
