@@ -226,5 +226,22 @@
    return result;
   }catch(error){appointment.googleSync='pending';appointment.googleSyncError=String(error.message||error);queue();window.toast?.('Agendamento salvo; Google Agenda pendente: '+appointment.googleSyncError);return {ok:false,pending:true,error:appointment.googleSyncError};}
  };
+
+ window.syncPendingGoogleAppointmentsV13=async function(){
+  const configKey='eddu_google_calendar_master_v13';let cfg={};
+  try{cfg=JSON.parse(localStorage.getItem(configKey)||'{}')}catch{}
+  if(!cfg.connected){window.toast?.('Conecte o Google Agenda primeiro.');return false;}
+  const list=Array.isArray(window.data?.appointments)?window.data.appointments:[];
+  let synced=0,failed=0;
+  for(const appointment of list){
+   if(appointment.googleSync==='synced'||appointment.googleSync==='cancelled')continue;
+   const status=String(appointment.status||'').toLowerCase();
+   const action=['cancelled','cancelado'].includes(status)?'cancel':appointment.googleEventId?'update':'create';
+   const result=await window.edduGoogleCalendarSync?.(appointment,action);
+   if(result?.ok)synced++;else failed++;
+  }
+  window.toast?.('Google Agenda: '+synced+' sincronizado(s) · '+failed+' pendente(s).');
+  return failed===0;
+ };
  window.EDDU_CLIENT_PORTAL_RUNTIME_READY=true;
 })();
