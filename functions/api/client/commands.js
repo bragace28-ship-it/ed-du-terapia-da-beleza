@@ -1,18 +1,9 @@
 import { neon } from '@neondatabase/serverless';
+import { getNeonAuthUser } from '../_lib/neon-jwt.js';
 const json=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store, private','Vary':'Cookie, Authorization'}});
-const DEFAULT_AUTH_URL='https://ep-sweet-meadow-b43jne0i.neonauth.c-6.us-east-2.aws.neon.tech/neondb/auth';
-async function validateSession(request,env){
- const cookie=request.headers.get('Cookie')||'',authorization=request.headers.get('Authorization')||'';
- if(!cookie&&!/^Bearer\s+\S+/i.test(authorization))return null;
- const headers=new Headers({Accept:'application/json'});if(cookie)headers.set('Cookie',cookie);if(authorization)headers.set('Authorization',authorization);
- const response=await fetch(String(env.NEON_AUTH_URL||DEFAULT_AUTH_URL).replace(/\/+$/,'')+'/get-session',{headers,signal:AbortSignal.timeout(8000),redirect:'error'});
- if(!response.ok)return null;const payload=await response.json();if(!payload?.user?.id||!payload?.session)return null;
- if(payload.session.expiresAt&&new Date(payload.session.expiresAt).getTime()<=Date.now())return null;
- return {id:String(payload.user.id),email:String(payload.user.email||'').trim().toLowerCase(),emailVerified:payload.user.emailVerified===true};
-}
 export async function onRequestGet({request,env}){
  if(!env.NEON_DATABASE_URL)return json({ok:false,error:'NEON_DATABASE_URL não configurada'},503);
- const auth=await validateSession(request,env);if(!auth)return json({ok:false,error:'UNAUTHORIZED'},401);
+ const auth=await getNeonAuthUser(request,env);if(!auth)return json({ok:false,error:'UNAUTHORIZED'},401);
  if(!auth.email)return json({ok:false,error:'CLIENT_EMAIL_REQUIRED'},403);
  if(!auth.emailVerified)return json({ok:false,error:'EMAIL_NOT_VERIFIED'},403);
  const sql=neon(env.NEON_DATABASE_URL);
