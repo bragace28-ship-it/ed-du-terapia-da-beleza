@@ -403,3 +403,34 @@ if (!commandRuntimeSource.includes("commandRequest('PATCH',{id,action:'close'})"
 console.log('Agenda PATCH lifecycle and atomic Command action QA: PASS');
 
 
+const reconciliationApiSource = await readFile('functions/api/reconciliation.js','utf8');
+const reconciliationRuntimeSource = await readFile('master/runtime-neon-reconciliation.js','utf8');
+if (!payablesRuntimeSource.includes('viewsRef.newPayable33=function()') ||
+    !payablesRuntimeSource.includes('window.preparePayableOCR33=async function()') ||
+    !payablesRuntimeSource.includes('window.confirmPayableOCR33=async function()') ||
+    !payablesRuntimeSource.includes("api('/api/payables','POST',{") ||
+    !payablesRuntimeSource.includes('A leitura automática por OCR ainda não está conectada'))
+  throw new Error('Legacy payable/OCR routes must persist to Neon and disclose that automatic OCR is not connected.');
+if (!receivablesApiSource.includes('RECEIVABLES_ADMIN_EMAILS') ||
+    !receivablesApiSource.includes('RECEIVABLES_ADMIN_EMAILS.has(email)') ||
+    !receivablesApiSource.includes("canManage(user,auth)"))
+  throw new Error('Receivables API must be restricted to the two active linked administrators.');
+if (!reconciliationApiSource.includes('authUrlForRequest') ||
+    !reconciliationApiSource.includes("ADMIN_EMAILS.has(String(u.email||'').trim().toLowerCase())") ||
+    !reconciliationApiSource.includes("body.action==='register'") ||
+    !reconciliationApiSource.includes("body.action==='match'") ||
+    !reconciliationApiSource.includes("body.action==='unmatch'") ||
+    !reconciliationApiSource.includes("reconciliation_status='matched'") ||
+    !reconciliationApiSource.includes('ABS(b.amount-p.amount)<=0.01') ||
+    !reconciliationApiSource.includes("upper(status) IN ('PAID','RECEIVED','CONFIRMED','PAYED','SETTLED','PAGA','PAGO')"))
+  throw new Error('Reconciliation API must validate admin access, confirmed payments, matching amounts, and unmatch operations.');
+if (!reconciliationRuntimeSource.includes("fetch('/api/reconciliation'") ||
+    !reconciliationRuntimeSource.includes('data-eddu-recon-action="register"') ||
+    !reconciliationRuntimeSource.includes('data-eddu-recon-action="match"') ||
+    !reconciliationRuntimeSource.includes('data-eddu-recon-action="unmatch"') ||
+    !buildSource.includes("'master/runtime-neon-reconciliation.js'"))
+  throw new Error('Reconciliation UI must use its Neon API for register, match and unmatch actions and be included in the Cloud build.');
+console.log('Finance payables, receivables, reconciliation and OCR-route Neon QA: PASS');
+
+
+
