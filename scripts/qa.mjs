@@ -180,7 +180,7 @@ if (!agendaSyncSource.includes('aptServiceSelect') || !agendaSyncSource.includes
   throw new Error('Agenda must use a service dropdown with multi-item add/remove controls.');
 if (!commandRuntimeSource.includes('eddu-command-card') || !commandRuntimeSource.includes('eddu-command-buttons') || !commandRuntimeSource.includes('Fechar comanda') || !commandRuntimeSource.includes("action==='close'"))
   throw new Error('Command workspace must show stacked action buttons and an explicit close-to-payment transition.');
-if (!authRuntimeSource.includes('QA_VISUAL_ONLY') || !authRuntimeSource.includes("host.endsWith('.pages.dev')") || !authRuntimeSource.includes("host!=='ed-du-terapia-da-beleza.pages.dev'") || !authRuntimeSource.includes("dispatch('eddu-neon-qa-visual-only',{authenticated:false,readOnly:true})"))
+if (!authRuntimeSource.includes('QA_VISUAL_ONLY') || !authRuntimeSource.includes("host.endsWith('.ed-du-terapia-da-beleza.pages.dev')") || !authRuntimeSource.includes("dispatch('eddu-neon-qa-visual-only',{authenticated:false,readOnly:true})"))
   throw new Error('QA visual access must be restricted to non-production Pages previews and remain read-only.');
 console.log('Agenda and Command atomic save, checkout handoff and responsive QA: PASS');
 
