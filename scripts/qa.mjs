@@ -387,8 +387,11 @@ if (!commandApiSource.includes('unit_price,total,professional_id'))
 console.log('Professional multi-service pricing, client price privacy, appointment command launch and command lifecycle QA: PASS');
 if (!commandRuntimeSource.includes('save-and-pay') || !commandRuntimeSource.includes('Salvar e enviar para pagamento'))
   throw new Error('Comanda must expose Save and Send to Payment as one explicit action.');
-if (!commandCheckoutSource.includes("fetch('/api/commands'") || !commandCheckoutSource.includes("appointment_id:c.appointment_id||c.appointmentId||null"))
-  throw new Error('Gateway checkout must preserve command appointment relationship through the atomic command API.');
+if (!commandCheckoutSource.includes("await window.EDDU_NEON_SYNC?.()") ||
+    !commandCheckoutSource.includes("const saved=[...stateCommands,...dataCommands].find(x=>x.id===id)") ||
+    !commandCheckoutSource.includes("const hydrated={...candidate,...saved,client:clientRow,professional:professionalRow,items:savedItems}") ||
+    commandCheckoutSource.includes("fetch('/api/commands'"))
+  throw new Error('Gateway checkout must use the already-persisted Neon command and preserve its appointment link without a second write.');
 if (!commandCheckoutSource.includes('O gateway criou a cobrança, mas a comanda não confirmou o status de pagamento pendente no Neon.'))
   throw new Error('Gateway checkout must verify the persisted payment_pending status.');
 if (!commandApiSourceForQA.includes('jsonb_to_recordset') || !commandApiSourceForQA.includes('INSERT INTO public.command_items'))
