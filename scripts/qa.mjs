@@ -400,7 +400,7 @@ if (!agendaBlocksApiSource.includes("pg_advisory_xact_lock(hashtext('eddu_agenda
     !agendaSyncSource.includes("fetch('/api/agenda-blocks'") ||
     !agendaSyncSource.includes('window.saveAgendaBlockM = async function ()'))
   throw new Error('Agenda block button must persist through the authenticated Neon API and reject conflicting schedule entries.');
-if ((appointmentApiSource.match(/hashtext\\('eddu_agenda_global'\\)/g)||[]).length < 3)
+if ((appointmentApiSource.match(/hashtext\('eddu_agenda_global'\)/g)||[]).length < 3)
   throw new Error('Appointment creation, full edit and reschedule must share the global schedule lock with block creation.');
 console.log('Agenda block persistence and shared schedule-lock QA: PASS');
 
