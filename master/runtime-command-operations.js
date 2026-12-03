@@ -49,9 +49,10 @@
     const client=typeof c.client==='string'?c.client:c.client?.name||'Cliente';
     const professional=typeof c.professional==='string'?c.professional:c.professional?.name||'Profissional';
     const paymentState=paymentStateForCommand(c.id),hasPendingPayment=paymentState==='pending',hasSettledPayment=paymentState==='settled',hasBlockingPayment=paymentState!=='none',hasAnyPaymentRecord=hasAnyPayment(c.id);
+    const hasInProgressAppointment=rows('appointments').some(a=>a.id===c.appointment_id&&String(a.status||'').toLowerCase()==='in_progress');
     const actions=isEditable&&!hasBlockingPayment
       ? '<button type="button" class="btn" data-eddu-command-action="edit" data-command-id="'+esc(c.id)+'">Editar comanda</button>'+'<button type="button" class="btn" data-eddu-command-action="close" data-command-id="'+esc(c.id)+'">Fechar comanda</button>'+'<button type="button" class="btn primary" data-eddu-command-action="payment" data-command-id="'+esc(c.id)+'">Enviar para pagamento</button>'+'<button type="button" class="btn" data-eddu-command-action="cancel" data-command-id="'+esc(c.id)+'">Cancelar comanda</button>' +
-        (status==='open'&&!hasAnyPaymentRecord ? '<button type="button" class="btn" data-eddu-command-action="delete" data-command-id="'+esc(c.id)+'">Excluir comanda</button>' : '')
+        (status==='open'&&!hasAnyPaymentRecord&&!hasInProgressAppointment ? '<button type="button" class="btn" data-eddu-command-action="delete" data-command-id="'+esc(c.id)+'">Excluir comanda</button>' : '')
       : isEditable&&hasBlockingPayment
         ? (hasSettledPayment?'<p class="sub">Pagamento confirmado pelo gateway. Esta comanda não pode mais ser alterada.</p>':'<p class="sub">Já existe cobrança ativa para esta comanda. Aguarde a confirmação do gateway antes de editar, enviar novamente ou cancelar.</p>')
       : isAwaitingPayment&&!hasPendingPayment
@@ -211,6 +212,11 @@
     await api();
     const result=await commandRequest('PATCH',{id,action:'cancel'}),saved=result.command;
     if(!saved?.id||String(saved.status||'').toLowerCase()!=='cancelled')throw new Error('O Neon não confirmou o cancelamento da comanda.');
+    if(result.appointment?.id){
+      window.data.appointments=[result.appointment,...rows('appointments').filter(item=>item.id!==result.appointment.id)];
+      window.dispatchEvent(new CustomEvent('eddu-neon-data-changed',{detail:{operation:'update',entity:'appointments',row:result.appointment}}));
+      try{if(typeof window.edduGoogleCalendarSync==='function')void window.edduGoogleCalendarSync({...result.appointment,status:'Cancelado'},'cancel');}catch(calendarError){console.error('[EDDU] appointment cancellation calendar sync failed',calendarError);}
+    }
     data().commands=[saved,...rows('commands').filter(x=>x.id!==id)];window.state=window.state||{};window.state.commands=data().commands;
     try{await window.EDDU_NEON_SYNC?.();}catch(syncError){console.error('[EDDU] command cancellation refresh failed',syncError);}
     window.toast?.('Comanda cancelada e confirmada no Neon.');refresh();
@@ -221,6 +227,7 @@
   async function removeCommand(id){
     const c=activeCommands().find(x=>x.id===id);if(!c)throw new Error('Comanda não encontrada.');
     if(String(c.status||'open').toLowerCase()!=='open')throw new Error('Só é possível excluir definitivamente comandas ainda não enviadas para pagamento. Para pagamentos pendentes, use o cancelamento.');
+    if(c.appointment_id&&rows('appointments').some(a=>a.id===c.appointment_id&&String(a.status||'').toLowerCase()==='in_progress'))throw new Error('Esta comanda está vinculada a um atendimento em andamento. Use Cancelar comanda para encerrar os dois registros com segurança.');
     const result=await commandRequest('DELETE',{id});
     data().commandItems=rows('commandItems').filter(x=>x.command_id!==id);data().commands=rows('commands').filter(x=>x.id!==id);window.state.commands=data().commands;
     if(window.state.activeCommandId===id)window.state.activeCommandId=null;
@@ -236,7 +243,7 @@
       if(!c.client_id||!c.items.length||!Number.isFinite(Number(c.total))||Number(c.total)<0)throw new Error('A comanda precisa ter cliente, itens e total válido.');
       await closeCommand(id);
       c=activeCommands().find(x=>x.id===id);status=String(c?.status||'').toLowerCase();
-      if(status==='paid'){window.toast?.('Comanda encerrada sem saldo a pagar.');return;}
+      if(status==='paid')return;
       if(status!=='awaiting_payment')throw new Error('A comanda não foi confirmada como fechada no Neon.');
     }
     if(!c.client_id||!c.items.length||!(Number(c.total)>0))throw new Error('A comanda precisa ter cliente, itens e saldo maior que zero para gerar uma cobrança.');
