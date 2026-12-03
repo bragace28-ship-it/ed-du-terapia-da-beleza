@@ -106,7 +106,7 @@
  const clientCouponsMarkup=()=>{
   const active=loyaltyUI.coupons.filter(c=>c.active===true&&(!c.expires_at||new Date(c.expires_at).getTime()>Date.now()));
   if(!active.length)return '';
-  return '<div class="card"><b>Meus cupons disponíveis</b>'+active.map(c=>'<div class="option"><span><b>'+esc(c.code)+'</b><small>Desconto '+loyaltyMoney(c.value)+' · válido até '+(c.expires_at?new Date(c.expires_at).toLocaleDateString('pt-BR'):'sem prazo informado')+'</small></span><button type="button" class="btn" onclick="copyCoupon(\\''+esc(c.code)+'\\')">Copiar</button></div>').join('')+'</div>';
+  return '<div class="card"><b>Meus cupons disponíveis</b>'+active.map(c=>'<div class="option"><span><b>'+esc(c.code)+'</b><small>Desconto '+loyaltyMoney(c.value)+' · válido até '+(c.expires_at?new Date(c.expires_at).toLocaleDateString('pt-BR'):'sem prazo informado')+'</small></span><button type="button" class="btn" onclick="copyCoupon(\''+esc(c.code)+'\')">Copiar</button></div>').join('')+'</div>';
  };
  if(window.state){
   delete window.state.points;
@@ -135,13 +135,13 @@
    '<div class="row"><span>Valor disponível para desconto</span><b>'+loyaltyMoney(points/10)+'</b></div>'+
    '<div class="row"><span>Meta de resgate</span><b>1.000 pontos = R$ 100,00</b></div></div>'+
    '<p class="sub">'+(points===0?'Você ainda não possui pontos disponíveis.':'Faltam '+missing.toLocaleString('pt-BR')+' pontos para liberar a troca.')+' Pontos são atualizados conforme as regras de fidelidade do salão.</p>'+
-   '<button class="btn full" type="button" onclick="openSheet(\\'clientReferral\\')">Indicar cliente</button>'+
+   '<button class="btn full" type="button" onclick="openSheet(\'clientReferral\')">Indicar cliente</button>'+
    clientCouponsMarkup()+
    (loyaltyUI.error?'<p role="alert" style="color:#b42318">'+esc(loyaltyUI.error)+'</p>':'');
  };
  window.views.loyaltyCoupon=function(){
   const coupon=loyaltyUI.coupon||loyaltyUI.coupons[0]||null;
-  if(!coupon?.code)return '<h2>Resgate não confirmado</h2><p class="sub">Nenhum cupom foi confirmado no Neon e nenhum ponto foi consumido. Volte à fidelidade e tente novamente.</p><button class="btn primary full" onclick="openSheet(\\'loyalty\\')">Voltar à fidelidade</button>';
+  if(!coupon?.code)return '<h2>Resgate não confirmado</h2><p class="sub">Nenhum cupom foi confirmado no Neon e nenhum ponto foi consumido. Volte à fidelidade e tente novamente.</p><button class="btn primary full" onclick="openSheet(\'loyalty\')">Voltar à fidelidade</button>';
   return '<h2>Seu cupom foi gerado</h2><p class="sub">O cupom e o resgate de pontos foram gravados no banco oficial.</p>'+
    '<div class="coupon-box"><div class="coupon-code" id="couponCode">'+esc(coupon.code)+'</div>'+
    '<p><b>Desconto: '+loyaltyMoney(coupon.discount)+'</b></p>'+
