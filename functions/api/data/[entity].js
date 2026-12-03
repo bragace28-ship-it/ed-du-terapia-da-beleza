@@ -1,5 +1,5 @@
 import { neon } from '@neondatabase/serverless';
-import { createRemoteJWKSet, jwtVerify } from 'jose';
+import { getNeonAuthUser } from '../_lib/neon-jwt.js';
 
 const TABLES = {
   clients: ['name','email','phone','cpf','birth_date','notes','loyalty_points','active'],
@@ -49,40 +49,8 @@ const PERMISSIONS = {
 };
 const READ_ONLY = new Set(['audit_logs','webhook_events']);
 const MAX_LIMIT = 500;
-const DEFAULT_AUTH_URL = 'https://ep-sweet-meadow-b43jne0i.neonauth.c-6.us-east-2.aws.neon.tech/neondb/auth';
 const json = (data, status = 200) => Response.json(data, { status, headers: { 'Cache-Control':'no-store, private', 'X-Content-Type-Options':'nosniff', 'Vary':'Cookie, Authorization' } });
 
-function bearer(request) {
-  const value = request.headers.get('Authorization') || '';
-  const match = value.match(/^Bearer\s+(.+)$/i);
-  return match ? match[1] : null;
-}
-const jwksCache = new Map();
-function getAuthJwks(authBaseUrl) {
-  const base = String(authBaseUrl || DEFAULT_AUTH_URL).replace(/\/+$/, '');
-  let resolver = jwksCache.get(base);
-  if (!resolver) {
-    resolver = createRemoteJWKSet(new URL(base + '/.well-known/jwks.json'));
-    jwksCache.set(base, resolver);
-  }
-  return { resolver, issuer:new URL(base).origin };
-}
-async function validateSession(request, env) {
-  const token = bearer(request);
-  if (!token) return null;
-  try {
-    const { resolver, issuer } = getAuthJwks(env?.NEON_AUTH_URL);
-    const { payload } = await jwtVerify(token, resolver, { issuer });
-    if (!payload?.sub) return null;
-    return {
-      id:String(payload.sub),
-      email:String(payload.email || '').trim().toLowerCase()
-    };
-  } catch (error) {
-    console.warn('EDDU_AUTH_TOKEN_REJECTED', String(error?.code || error?.message || 'JWT_INVALID'));
-    return null;
-  }
-}
 function allowed(user, table, method) {
   if (['admin','owner','super_admin','administrator'].includes(String(user.role || '').toLowerCase())) return true;
   const key = PERMISSIONS[table];
@@ -145,7 +113,7 @@ async function handler({ request, env, params }) {
   if (method !== 'GET' && READ_ONLY.has(table)) return json({ ok:false, error:'READ_ONLY_ENTITY' }, 403);
   try {
     const sql = neon(env.NEON_DATABASE_URL);
-    const authUser = await validateSession(request, env);
+    const authUser = await getNeonAuthUser(request, env);
     if (!authUser) return json({ ok:false, error:'UNAUTHORIZED' }, 401);
     const user = await applicationUser(sql, authUser);
     if (!user) return json({ ok:false, error:'APPLICATION_USER_NOT_ACTIVE' }, 403);
