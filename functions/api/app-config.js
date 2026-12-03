@@ -10,7 +10,7 @@ function endpoint(value,fallback,suffix){
   try{
     const url=new URL(String(value||fallback).trim());
     if(url.protocol!=='https:' || !url.hostname.endsWith('.neon.tech') || !url.pathname.endsWith(suffix)) return fallback;
-    return url.toString().replace(/\\/+$/,'');
+    return url.toString().replace(/\/+$/,'');
   }catch{return fallback;}
 }
 const QA_PREVIEW_SUFFIX='.ed-du-terapia-da-beleza-master-v46-qa.pages.dev';
