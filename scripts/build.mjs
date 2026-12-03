@@ -112,6 +112,7 @@ const runtimeFiles=[
   'master/runtime-agenda-workflow.js',
   'master/runtime-client-portal.js',
   'master/runtime-payables-dashboard.js',
+  'master/runtime-neon-reconciliation.js',
   'master/runtime-safe-modal.js',
   'master/runtime-gateway-settings.js',
   'master/runtime-receivables.js',
