@@ -170,6 +170,7 @@ async function handler({ request, env, params }) {
   if (!['GET','POST','PATCH','DELETE'].includes(method)) return json({ ok:false, error:'METHOD_NOT_ALLOWED' }, 405);
   if (!env.NEON_DATABASE_URL) return json({ ok:false, error:'DATABASE_NOT_CONFIGURED' }, 503);
   if (method !== 'GET' && !checkOrigin(request)) return json({ ok:false, error:'INVALID_ORIGIN' }, 403);
+  if (method !== 'GET' && ['appointments','appointment_services'].includes(table)) return json({ ok:false, error:'USE_APPOINTMENTS_API' }, 405);
   if (method !== 'GET' && READ_ONLY.has(table)) return json({ ok:false, error:'READ_ONLY_ENTITY' }, 403);
   try {
     const sql = neon(env.NEON_DATABASE_URL);
