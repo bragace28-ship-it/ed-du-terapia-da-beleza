@@ -650,14 +650,14 @@ if (!buildSource.includes("'master/runtime-neon-admin-settings.js'"))
 console.log('User permissions, operating hours and honest Open Finance QA: PASS');
 
 
-if (!appointmentsApiSource.includes("async function assertWithinSchedule(sql,start,end)") ||
-    !appointmentsApiSource.includes("public.app_settings WHERE key='salon_schedule'") ||
-    (appointmentsApiSource.match(/await assertWithinSchedule\(sql,start,end\)/g)||[]).length!==3 ||
-    !appointmentsApiSource.includes("timeZone:'America/Sao_Paulo'") ||
-    !appointmentsApiSource.includes("FORA_DO_HORARIO_DE_FUNCIONAMENTO"))
+if (!appointmentApiSource.includes("async function assertWithinSchedule(sql,start,end)") ||
+    !appointmentApiSource.includes("public.app_settings WHERE key='salon_schedule'") ||
+    (appointmentApiSource.match(/await assertWithinSchedule\(sql,start,end\)/g)||[]).length!==3 ||
+    !appointmentApiSource.includes("timeZone:'America/Sao_Paulo'") ||
+    !appointmentApiSource.includes("FORA_DO_HORARIO_DE_FUNCIONAMENTO"))
   throw new Error('Appointment create, full edit and reschedule must all enforce the saved weekly salon hours on the server.');
-if (!usersApiSource.includes("ROLE_NOT_ALLOWED")===false &&
-    !usersApiSource.includes("role<>'admin'"))
+if (!usersApiSource.includes("role==='client'") ||
+    !usersApiSource.includes("WHERE id=${id} AND role<>'admin'"))
   throw new Error('User management must protect administrator records and never allow creating additional admins.');
 if (!settingsApiSource.includes("ON CONFLICT(key) DO UPDATE") ||
     !settingsApiSource.includes("America/Sao_Paulo"))
