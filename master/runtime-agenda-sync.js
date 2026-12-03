@@ -73,8 +73,23 @@
     if(list)list.innerHTML=selected.length?selected.map(item=>'<div class="row" style="align-items:center;padding:9px;border:1px solid var(--border,#ddd);border-radius:10px"><span style="flex:1;min-width:0"><b>'+escapeHtml(item.name)+'</b><small style="display:block">'+money(item.price_base??item.price??0)+' · '+Number(item.duration_minutes||60)+' min</small></span><button type="button" class="btn" data-eddu-apt-service-remove="'+escapeHtml(item.id)+'">Remover</button></div>').join(''):'<p class="sub">Nenhum serviço adicionado.</p>';
     if(summary)summary.innerHTML='<div class="row"><span>Serviços selecionados</span><b>'+selected.length+'</b></div><div class="row"><span>Duração total</span><b>'+duration+' min</b></div><div class="row"><b>Total previsto</b><b>'+money(total)+'</b></div>';
   }
-  function openAdd(day) {
+  async function openAdd(day) {
     const date = day || localDate(new Date());
+    // Always load the three Agenda catalogs from Neon before rendering the form.
+    // The previous synchronous path could render empty dropdowns while the initial
+    // background synchronization was still running.
+    try {
+      await requireSession();
+      await Promise.all([
+        api().get('clients', { limit: 500 }),
+        api().get('professionals', { limit: 500 }),
+        api().get('services', { limit: 500 })
+      ]);
+    } catch (error) {
+      console.error('[EDDU] agenda catalog load failed', error);
+      toast('Não foi possível carregar clientes, profissionais e serviços do Neon. Verifique a conexão e tente novamente. ' + String(error?.message || error));
+      return;
+    }
     const clients = rows('clients').filter(x => x.active !== false && String(x.status || 'Ativo').toLowerCase() !== 'inativo');
     const professionals = rows('professionals').filter(x => x.active !== false && String(x.status || 'Ativo').toLowerCase() !== 'inativo');
     const services = rows('services').filter(x => x.active !== false && String(x.status || 'Ativo').toLowerCase() !== 'inativo');
