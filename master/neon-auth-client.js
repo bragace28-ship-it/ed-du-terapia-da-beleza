@@ -9,7 +9,7 @@
   const QA_VISUAL_ONLY = (() => {
     try {
       const host=String(window.location.hostname||'').toLowerCase();
-      return host.endsWith('.pages.dev') && host!=='ed-du-terapia-da-beleza.pages.dev' && new URLSearchParams(window.location.search).get('qa_visual')==='1';
+      return host.endsWith('.ed-du-terapia-da-beleza.pages.dev') && new URLSearchParams(window.location.search).get('qa_visual')==='1';
     } catch (_) { return false; }
   })();
   window.__EDDU_QA_VISUAL_ONLY=QA_VISUAL_ONLY;
