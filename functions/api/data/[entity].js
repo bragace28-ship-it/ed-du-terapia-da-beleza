@@ -1,6 +1,7 @@
 import { neon } from '@neondatabase/serverless';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { authUrlForRequest } from '../_lib/auth.js';
+import { qaAdminForRequest } from '../_lib/qa-auth.js';
 
 const TABLES = {
   clients: ['name','email','phone','cpf','birth_date','notes','loyalty_points','active'],
@@ -72,7 +73,8 @@ function getAuthJwks(authBaseUrl) {
   }
   return { resolver, issuer:new URL(base).origin };
 }
-async function validateSession(request, env) {
+async function validateSession(request, env, sql) {
+  const qa=await qaAdminForRequest(request,env,sql);if(qa)return qa;
   const token = bearer(request);
   if (!token) return null;
   try {
@@ -182,7 +184,7 @@ async function handler({ request, env, params }) {
   if (method !== 'GET' && READ_ONLY.has(table)) return json({ ok:false, error:'READ_ONLY_ENTITY' }, 403);
   try {
     const sql = neon(env.NEON_DATABASE_URL);
-    const authUser = await validateSession(request, env);
+    const authUser = await validateSession(request, env, sql);
     if (!authUser) return json({ ok:false, error:'UNAUTHORIZED' }, 401);
     const user = await applicationUser(sql, authUser);
     if (!user) return json({ ok:false, error:'APPLICATION_USER_NOT_ACTIVE' }, 403);
