@@ -366,11 +366,11 @@ if (!commandCheckoutSource.includes("fetch('/api/commands'") || !commandCheckout
 if (!commandCheckoutSource.includes('O gateway criou a cobrança, mas a comanda não confirmou o status de pagamento pendente no Neon.'))
   throw new Error('Gateway checkout must verify the persisted payment_pending status.');
 if (!commandApiSourceForQA.includes('jsonb_to_recordset') || !commandApiSourceForQA.includes('INSERT INTO public.command_items') || !commandApiSourceForQA.includes("request.method==='DELETE'") || !commandApiSourceForQA.includes('removed_items') || !commandApiSourceForQA.includes("body.action||''"))
+  throw new Error('Command save must persist items and delete commands atomically.');
 if (!commandApiSourceForQA.includes("method==='DELETE'?['commands.delete']") || !commandApiSourceForQA.includes('COMMAND_HAS_ACTIVE_PAYMENT_OR_NOT_CANCELLABLE'))
   throw new Error('Command deletion and cancellation must enforce permissions and payment state on the server.');
 if (!commandRuntimeSource.includes("return !['cancelled','canceled','failed','refunded','expired','rejected'].includes(status)"))
   throw new Error('Command actions must block duplicate payment while a gateway charge is active.');
-  throw new Error('Command save must persist items and delete commands atomically.');
 if (!appointmentApiSource.includes("request.method==='PATCH'") || !appointmentApiSource.includes('TIME_CONFLICT') || !appointmentApiSource.includes('pg_advisory_xact_lock') || !agendaWorkflowSource.includes("fetch('/api/appointments',{method:'PATCH'"))
   throw new Error('Appointment updates and rescheduling must enforce conflicts on the server.');
 if (!agendaWorkflowSource.includes('A comanda não foi localizada após a sincronização confirmada com o Neon.'))
