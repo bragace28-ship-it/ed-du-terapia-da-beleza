@@ -1,6 +1,7 @@
 import { neon } from '@neondatabase/serverless';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { authUrlForRequest } from './_lib/auth.js';
+import { qaAdminForRequest } from './_lib/qa-auth.js';
 
 const DEFAULT_AUTH_URL = 'https://ep-sweet-meadow-b43jne0i.neonauth.c-6.us-east-2.aws.neon.tech/neondb/auth';
 const json = (body, status = 200) => Response.json(body, { status, headers: { 'Cache-Control':'no-store, private', 'Vary':'Cookie, Authorization', 'X-Content-Type-Options':'nosniff' } });
@@ -21,7 +22,8 @@ function authJwks(base) {
   }
   return { resolver, issuer:new URL(base).origin };
 }
-async function authenticate(request, env) {
+async function authenticate(request, env, sql) {
+  const qa=await qaAdminForRequest(request,env,sql);if(qa)return qa;
   const token = bearer(request);
   if (!token) return null;
   try {
@@ -80,9 +82,9 @@ function validOrigin(request) {
 }
 async function context(request, env) {
   if (!env.NEON_DATABASE_URL) throw Object.assign(new Error('DATABASE_NOT_CONFIGURED'), { status:503 });
-  const auth = await authenticate(request, env);
-  if (!auth) throw Object.assign(new Error('UNAUTHORIZED'), { status:401 });
   const sql = neon(env.NEON_DATABASE_URL);
+  const auth = await authenticate(request, env, sql);
+  if (!auth) throw Object.assign(new Error('UNAUTHORIZED'), { status:401 });
   const user = await applicationUser(sql, auth);
   if (!user || !canManageFinance(user, auth)) throw Object.assign(new Error('FORBIDDEN'), { status:403 });
   return { sql, auth, user };
