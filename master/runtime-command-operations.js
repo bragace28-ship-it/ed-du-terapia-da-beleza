@@ -227,11 +227,19 @@
     window.toast?.('Comanda excluída do Neon.');refresh();
   }
   async function sendPayment(id){
-    const c=activeCommands().find(x=>x.id===id);if(!c)throw new Error('Comanda não encontrada.');
-    if(terminal.includes(String(c.status||'').toLowerCase()))throw new Error('Esta comanda já foi encerrada.');
-    if(String(c.status||'').toLowerCase()==='payment_pending')throw new Error('Esta comanda já foi enviada ao aplicativo do cliente e aguarda pagamento.');
+    let c=activeCommands().find(x=>x.id===id);if(!c)throw new Error('Comanda não encontrada.');
+    let status=String(c.status||'open').toLowerCase();
+    if(terminal.includes(status))throw new Error(status==='paid'?'Esta comanda já está paga e não possui saldo para nova cobrança.':'Esta comanda já foi encerrada.');
+    if(status==='payment_pending')throw new Error('Esta comanda já foi enviada ao aplicativo do cliente e aguarda pagamento.');
     if(blockingPayment(id))throw new Error('Esta comanda já possui cobrança ativa ou quitada. Consulte o pagamento antes de gerar outra cobrança.');
-    if(!c.client_id||!c.items.length||!(Number(c.total)>0))throw new Error('A comanda precisa ter cliente, itens e total válido.');
+    if(['open','in_service'].includes(status)){
+      if(!c.client_id||!c.items.length||!Number.isFinite(Number(c.total))||Number(c.total)<0)throw new Error('A comanda precisa ter cliente, itens e total válido.');
+      await closeCommand(id);
+      c=activeCommands().find(x=>x.id===id);status=String(c?.status||'').toLowerCase();
+      if(status==='paid'){window.toast?.('Comanda encerrada sem saldo a pagar.');return;}
+      if(status!=='awaiting_payment')throw new Error('A comanda não foi confirmada como fechada no Neon.');
+    }
+    if(!c.client_id||!c.items.length||!(Number(c.total)>0))throw new Error('A comanda precisa ter cliente, itens e saldo maior que zero para gerar uma cobrança.');
     window.state=window.state||{};window.state.activeCommandId=id;
     if(typeof window.__edduOpenGatewayRanking!=='function')throw new Error('O ranking de gateways não foi carregado.');
     await window.__edduOpenGatewayRanking(c);
