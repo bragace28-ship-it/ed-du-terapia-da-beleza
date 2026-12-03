@@ -26,19 +26,19 @@ export async function onRequest({request,env}){
   const neonUrlPresent=Boolean(env?.NEON_DATABASE_URL);
   let qaAuthBypass=false;
   let databaseBranchVerified=false;
-  let failureReason=!isQaPreview?'hostname_not_allowed':!flagPresent?'qa_flag_missing':!flagEnabled?'qa_flag_not_true':!neonUrlPresent?'neon_database_url_missing':'database_branch_not_verified';
-  if(isQaPreview&&flagEnabled&&neonUrlPresent){
+  let databaseCheckFailed=false;
+  if(isQaPreview&&neonUrlPresent){
     try{
       const sql=neon(env.NEON_DATABASE_URL);
       const branch=await sql`SELECT current_setting('neon.branch_id',true) AS branch_id`;
       databaseBranchVerified=String(branch?.[0]?.branch_id||'')===QA_BRANCH_ID;
-      qaAuthBypass=databaseBranchVerified;
-      failureReason=qaAuthBypass?null:'database_branch_mismatch';
     }catch(error){
-      failureReason='database_branch_check_failed';
-      console.error('EDDU_QA_APP_CONFIG_BRANCH_CHECK_FAILED',{error:String(error?.message||error),flagPresent,flagEnabled,neonUrlPresent,hostnameAllowed:isQaPreview,pagesBranch:env?.CF_PAGES_BRANCH||null});
+      databaseCheckFailed=true;
+      console.error('EDDU_QA_APP_CONFIG_BRANCH_CHECK_FAILED',{errorType:String(error?.name||'Error'),flagPresent,flagEnabled,neonUrlPresent,hostnameAllowed:isQaPreview,pagesBranch:env?.CF_PAGES_BRANCH||null});
     }
   }
+  qaAuthBypass=isQaPreview&&flagEnabled&&databaseBranchVerified;
+  const failureReason=!isQaPreview?'hostname_not_allowed':!neonUrlPresent?'neon_database_url_missing':databaseCheckFailed?'database_branch_check_failed':!databaseBranchVerified?'database_branch_mismatch':!flagPresent?'qa_flag_missing':!flagEnabled?'qa_flag_not_true':null;
   console.info('EDDU_QA_APP_CONFIG_DIAGNOSTICS',{flagPresent,flagEnabled,neonUrlPresent,hostnameAllowed:isQaPreview,pagesBranch:env?.CF_PAGES_BRANCH||null,databaseBranchVerified,qaAuthBypass,failureReason});
   return json({
     ok:true,
