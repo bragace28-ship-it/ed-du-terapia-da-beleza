@@ -65,6 +65,7 @@ export async function onRequest({request,env}){
     WITH target AS MATERIALIZED (
      SELECT c.id FROM public.commands c
      WHERE c.id=${body.id} AND c.status='open'
+       AND NOT EXISTS (SELECT 1 FROM public.appointments a WHERE a.id=c.appointment_id AND a.status='in_progress')
        AND NOT EXISTS (SELECT 1 FROM public.payments p WHERE p.command_id=c.id)
      FOR UPDATE
     ), removed_items AS (
@@ -106,18 +107,27 @@ export async function onRequest({request,env}){
     return json({ok:true,command:changed[0].command,appointment:changed[0].appointment||null});
    }
    const changed=await sql`
-    UPDATE public.commands c
-    SET status='cancelled',closed_at=COALESCE(c.closed_at,now()),updated_at=now()
-    WHERE c.id=${body.id} AND c.status IN ('open','in_service','awaiting_payment')
-      AND NOT EXISTS (
-       SELECT 1 FROM public.payments p
-       WHERE p.command_id=c.id
-         AND lower(btrim(p.status)) NOT IN ('cancelled','canceled','failed','refunded','expired','rejected')
-      )
-    RETURNING c.*
+    WITH cancelled_command AS (
+     UPDATE public.commands c
+     SET status='cancelled',closed_at=COALESCE(c.closed_at,now()),updated_at=now()
+     WHERE c.id=${body.id} AND c.status IN ('open','in_service','awaiting_payment')
+       AND NOT EXISTS (
+        SELECT 1 FROM public.payments p
+        WHERE p.command_id=c.id
+          AND lower(btrim(p.status)) NOT IN ('cancelled','canceled','failed','refunded','expired','rejected')
+       )
+     RETURNING c.*
+    ), cancelled_appointment AS (
+     UPDATE public.appointments a SET status='cancelled',updated_at=now()
+     FROM cancelled_command c WHERE a.id=c.appointment_id AND a.status='in_progress'
+     RETURNING a.*
+    )
+    SELECT row_to_json(c) AS command,
+      (SELECT row_to_json(a) FROM cancelled_appointment a LIMIT 1) AS appointment
+    FROM cancelled_command c
    `;
-   if(changed.length!==1)return json({ok:false,error:'COMMAND_HAS_ACTIVE_PAYMENT_OR_NOT_CANCELLABLE',message:'A comanda não pode ser cancelada enquanto houver cobrança ativa ou quando já estiver encerrada.'},409);
-   return json({ok:true,command:changed[0]});
+   if(changed.length!==1||!changed[0].command)return json({ok:false,error:'COMMAND_HAS_ACTIVE_PAYMENT_OR_NOT_CANCELLABLE',message:'A comanda não pode ser cancelada enquanto houver cobrança ativa ou quando já estiver encerrada.'},409);
+   return json({ok:true,command:changed[0].command,appointment:changed[0].appointment||null});
   }
   const v=validate(body);
   if(request.method==='POST'){
