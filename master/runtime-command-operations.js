@@ -16,10 +16,16 @@
     window.__EDDU_NEON_SESSION=!!session;
     window.__EDDU_NEON_SESSION_DATA=session||null;
     if(!session){window.__EDDU_NEON_AUTH_REQUIRED?.();throw new Error('AUTH_REQUIRED');}
-    if(!window.EDDU_NEON_API)throw new Error('A conexão de dados do Neon não foi inicializada.');
-    if(window.__EDDU_NEON_CONNECTED!==true&&typeof window.EDDU_NEON_SYNC==='function')await window.EDDU_NEON_SYNC();
-    if(window.__EDDU_NEON_CONNECTED!==true)throw new Error('Não foi possível sincronizar clientes, profissionais, serviços e comandas com o Neon.');
-    return window.EDDU_NEON_API;
+    const db=window.EDDU_NEON_API;
+    if(!db)throw new Error('A conexão de dados do Neon não foi inicializada.');
+    // Always hydrate the command workspace from Neon before it renders or saves.
+    // Do not trust an old in-memory snapshot or the background sync timing.
+    const required=['clients','professionals','services','products','appointments','commands','command_items','coupons','payments'];
+    const results=await Promise.all(required.map(entity=>db.get(entity,{limit:500})));
+    const failed=required.filter((entity,index)=>!Array.isArray(results[index]));
+    if(failed.length)throw new Error('Falha ao carregar do Neon: '+failed.join(', '));
+    window.__EDDU_COMMAND_DATA_READY=true;
+    return db;
   };
   const refresh=()=>{if(typeof window.render==='function')window.render('command');else window.openSheet?.('command');};
   const statusLabel=s=>({open:'Aberta',awaiting_payment:'Aguardando gateway',payment_pending:'Aguardando pagamento',paid:'Paga',closed:'Finalizada',cancelled:'Cancelada',refunded:'Estornada'})[String(s||'open').toLowerCase()]||s||'Aberta';
@@ -206,7 +212,7 @@
     window.toast?.('Comanda cancelada e confirmada no Neon.');refresh();
   }
   window.edduCancelCommand=cancelCommand;
-  window.edduCreateCommand=async()=>{window.__EDDU_COMMAND_MODE='form';await saveDraft();};
+  window.edduCreateCommand=async()=>{await api();window.__EDDU_COMMAND_MODE='form';await saveDraft();};
   window.edduSendCommandToPayment=sendPayment;
   async function removeCommand(id){
     const c=activeCommands().find(x=>x.id===id);if(!c)throw new Error('Comanda não encontrada.');
@@ -233,7 +239,7 @@
     event.preventDefault();event.stopPropagation();if(b.dataset.busy==='1')return;b.dataset.busy='1';
     const action=b.dataset.edduCommandAction,id=b.dataset.commandId;
     try{
-      if(action==='new')draftNew();
+      if(action==='new'){await api();draftNew();}
       else if(action==='filter-open'||action==='filter-awaiting'||action==='filter-history'){
         window.__EDDU_COMMAND_FILTER=action==='filter-awaiting'?'awaiting':action==='filter-history'?'history':'open';
         window.__EDDU_COMMAND_MODE='list';refresh();
