@@ -123,7 +123,7 @@
     const sum=totals(d);
     const appointmentOptions=appointments.map(a=>{const c=clients.find(x=>x.id===a.client_id),p=professionals.find(x=>x.id===a.professional_id);return '<option value="'+esc(a.id)+'" data-client="'+esc(a.client_id||'')+'" data-professional="'+esc(a.professional_id||'')+'" '+(d.appointmentId===a.id?'selected':'')+'>'+esc((c?.name||'Cliente')+' · '+(p?.name||'Profissional')+' · '+new Date(a.starts_at).toLocaleString('pt-BR'))+'</option>';}).join('');
     const itemRows=d.items.map((i,n)=>'<div class="row" style="padding:8px 0;border-bottom:1px solid #eee"><span>'+esc(i.description)+'<small style="display:block">'+esc(i.quantity)+' × '+money(i.unit_price)+'</small></span><b>'+money(i.total)+'</b><button type="button" class="btn" data-eddu-command-action="remove-item" data-item-index="'+n+'">Remover</button></div>').join('');
-    return '<div class="eddu-command-shell eddu-command-form"><h2>'+(d.id?'Editar comanda':'Lançar nova comanda')+'</h2><p class="sub">Selecione o cliente e profissional e adicione quantos serviços e produtos forem necessários.</p><div id="edduCommandError" role="alert" style="display:none;color:#b42318;margin:10px 0"></div>'+
+    return '<div class="eddu-command-shell eddu-command-form"'+(window.__EDDU_COMMAND_LOADING?' aria-busy="true" style="pointer-events:none;opacity:.65"':'')+'><h2>'+(d.id?'Editar comanda':'Lançar nova comanda')+'</h2><p class="sub">Selecione o cliente e profissional e adicione quantos serviços e produtos forem necessários.</p>'+(window.__EDDU_COMMAND_LOADING?'<p role="status" class="sub">Carregando cadastros do Neon...</p>':'')+'<div id="edduCommandError" role="alert" style="display:none;color:#b42318;margin:10px 0"></div>'+
       '<label>Vincular agendamento (opcional)</label><select id="edduCommandAppointment"><option value="">Sem agendamento</option>'+appointmentOptions+'</select>'+
       '<label>Cliente *</label><select id="edduCommandClient">'+options(clients,'Selecione o cliente',d.clientId)+'</select>'+
       '<label>Profissional *</label><select id="edduCommandProfessional">'+options(professionals,'Selecione o profissional',d.professionalId)+'</select>'+
@@ -239,7 +239,13 @@
     event.preventDefault();event.stopPropagation();if(b.dataset.busy==='1')return;b.dataset.busy='1';
     const action=b.dataset.edduCommandAction,id=b.dataset.commandId;
     try{
-      if(action==='new'){await api();draftNew();}
+      if(action==='new'){
+        // Show the command form first. A failed optional catalog request must not swallow the form.
+        window.__EDDU_COMMAND_LOADING=true;
+        draftNew();
+        try { await api(); }
+        finally { window.__EDDU_COMMAND_LOADING=false; refresh(); }
+      }
       else if(action==='filter-open'||action==='filter-awaiting'||action==='filter-history'){
         window.__EDDU_COMMAND_FILTER=action==='filter-awaiting'?'awaiting':action==='filter-history'?'history':'open';
         window.__EDDU_COMMAND_MODE='list';refresh();
