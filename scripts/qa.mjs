@@ -126,6 +126,21 @@ if (!html.includes('window.__EDDU_MASTER_LOCAL_DATA=window.data=') || html.inclu
 if (!html.includes('eddu_master_data_v1') || !html.includes("operation:'delete'"))
   throw new Error('Neon write-through or DELETE synchronization is missing.');
 console.log('Master shared state, demo-data removal and Neon DELETE QA: PASS');
+const agendaOpenFormStart = agendaSyncSource.indexOf('async function openAdd(day)');
+const agendaOpenFormEnd = agendaSyncSource.indexOf('window.openAgendaProfessionalCreateM', agendaOpenFormStart);
+const agendaOpenFormSource = agendaSyncSource.slice(agendaOpenFormStart, agendaOpenFormEnd);
+if (agendaOpenFormSource.indexOf("window.openSheet('agendaAdd')") < 0 ||
+    agendaOpenFormSource.indexOf("window.openSheet('agendaAdd')") > agendaOpenFormSource.indexOf('await requireSession()') ||
+    !agendaOpenFormSource.includes('catalogLoadError = String(error?.message || error)'))
+  throw new Error('Agenda form must open before Neon catalog loading and remain visible on catalog failure.');
+const commandNewStart = commandRuntimeSource.indexOf("if(action==='new')");
+const commandNewEnd = commandRuntimeSource.indexOf("else if(action==='filter-open'", commandNewStart);
+const commandNewSource = commandRuntimeSource.slice(commandNewStart, commandNewEnd);
+if (commandNewStart < 0 || commandNewSource.indexOf('draftNew()') < 0 ||
+    commandNewSource.indexOf('draftNew()') > commandNewSource.indexOf('await api()') ||
+    !commandNewSource.includes('finally { window.__EDDU_COMMAND_LOADING=false; refresh(); }'))
+  throw new Error('Command form must open before Neon catalog loading and remain visible on catalog failure.');
+console.log('Agenda and Command form visibility independent of Neon catalog latency/failure QA: PASS');
 if (!html.includes('EDDU_AGENDA_RUNTIME_READY') || !html.includes('clientAppointmentsView') || !html.includes('edduSaveAppointment')) throw new Error('Agenda create/close/client visibility runtime is missing.');
 console.log('Master Agenda save, modal controls and client view QA: PASS');
 if (!html.includes('openAgendaProfessionalCreateM') || !html.includes('saveAgendaProfessionalM') || !html.includes('openAgendaServiceCreateM') || !html.includes('saveAgendaServiceM'))
