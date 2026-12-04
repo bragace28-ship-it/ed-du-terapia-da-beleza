@@ -75,9 +75,11 @@
   }
   async function openAdd(day) {
     const date = day || localDate(new Date());
-    // Always load the three Agenda catalogs from Neon before rendering the form.
-    // The previous synchronous path could render empty dropdowns while the initial
-    // background synchronization was still running.
+    // Open the form immediately; Neon catalog readiness must never control modal visibility.
+    window.views = window.views || {};
+    window.views.agendaAdd = () => '<h2>Adicionar agendamento</h2><p class="sub">Carregando clientes, profissionais e serviços do Neon...</p><button type="button" class="btn full" onclick="window.closeSheet()">Cancelar</button>';
+    window.openSheet('agendaAdd');
+    let catalogLoadError = '';
     try {
       await requireSession();
       await Promise.all([
@@ -87,8 +89,8 @@
       ]);
     } catch (error) {
       console.error('[EDDU] agenda catalog load failed', error);
-      toast('Não foi possível carregar clientes, profissionais e serviços do Neon. Verifique a conexão e tente novamente. ' + String(error?.message || error));
-      return;
+      catalogLoadError = String(error?.message || error);
+      toast('Formulário aberto. Não foi possível atualizar os cadastros do Neon: ' + catalogLoadError);
     }
     const clients = rows('clients').filter(x => x.active !== false && String(x.status || 'Ativo').toLowerCase() !== 'inativo');
     const professionals = rows('professionals').filter(x => x.active !== false && String(x.status || 'Ativo').toLowerCase() !== 'inativo');
@@ -111,6 +113,7 @@
     window.__EDDU_PENDING_CLIENT_ID = null;
     window.views.agendaAdd = () =>
       '<h2>Adicionar agendamento</h2><p class="sub">Novo atendimento diretamente na Agenda.</p>'+
+      (catalogLoadError ? '<div class="card" role="alert" style="border:1px solid #e3a4a4;color:#8f2525">O formulário está aberto, mas não foi possível atualizar o catálogo do Neon. '+escapeHtml(catalogLoadError)+'</div>' : '')+
       '<div class="card eddu-agenda-form"><label>Cliente</label>'+clientField+
       '<label>Profissional</label>'+professionalField+
       '<label>Serviços do atendimento</label><p class="sub">Selecione quantos procedimentos forem necessários. Os valores aparecem somente nesta tela profissional.</p>'+serviceField+
