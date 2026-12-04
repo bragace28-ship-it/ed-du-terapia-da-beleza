@@ -38,12 +38,12 @@ if (!agendaSyncSource.includes('async function requireSession()') || !agendaSync
   throw new Error('Agenda writes must refresh the Neon session instead of trusting a stale session flag.');
 if (!authRuntimeSource.includes('client.auth.signIn.email') || !authRuntimeSource.includes('showLogin();'))
   throw new Error('Neon Auth login must remain enabled for staff access.');
-if (!paymentApiSource.includes('EDDU_PAYMENT_AUTH_VALIDATION_FAILED'))
-  throw new Error('Payment auth validation must fail closed without causing an unhandled runtime exception.');
+if (!paymentApiSource.includes("import { getNeonAuthUser } from './_lib/neon-jwt.js';") || !paymentApiSource.includes('return getNeonAuthUser(request,env);') || !neonJwtHelperSource.includes('catch(error)') || !neonJwtHelperSource.includes('return null;'))
+  throw new Error('Payment auth validation must use the shared Neon JWT verifier and fail closed when token validation fails.');
 if (!authRuntimeSource.includes('client.auth.signIn.email') || !authRuntimeSource.includes('showLogin();'))
   throw new Error('Neon Auth login must remain enabled for staff access.');
-if (!paymentApiSource.includes('EDDU_PAYMENT_AUTH_VALIDATION_FAILED'))
-  throw new Error('Payment auth validation must fail closed without causing an unhandled runtime exception.');
+if (!paymentApiSource.includes("import { getNeonAuthUser } from './_lib/neon-jwt.js';") || !paymentApiSource.includes('return getNeonAuthUser(request,env);') || !neonJwtHelperSource.includes('catch(error)') || !neonJwtHelperSource.includes('return null;'))
+  throw new Error('Payment auth validation must use the shared Neon JWT verifier and fail closed when token validation fails.');
 if (!commandRuntimeSource.includes('await window.EDDU_NEON_REFRESH_SESSION()'))
   throw new Error('Command operations must refresh the Neon session before checking sync state.');
 
