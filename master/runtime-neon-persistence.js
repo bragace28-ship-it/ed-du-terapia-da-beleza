@@ -144,7 +144,9 @@
       if (entityStatus[entity]?.ok === false) continue;
       const rows = Array.isArray(data[key]) ? data[key] : [];
       const currentIds = new Set(rows.map(row => String(row?.id || '')).filter(id => UUID.test(id)));
-      for (const oldId of persistedIds[entity] || []) if (!currentIds.has(oldId)) { await window.EDDU_NEON_API.delete(entity, oldId); report.push({ entity, id:oldId, operation:'delete' }); }
+      // Sync é só aditivo (upsert): nunca apagar do Neon um registro ausente no window.data local.
+      // O loop de delete aqui apagou clients/professionals/services em produção em 2026-12-06
+      // quando uma escrita legada em localStorage substituiu o window.data por um snapshot parcial.
       for (let index = 0; index < rows.length; index++) {
         const source = rows[index];
         if (!source || typeof source !== 'object') continue;
@@ -232,7 +234,8 @@
       if (!window.data || typeof window.data !== 'object') window.data = {};
       if (key === 'eddu_data') Object.assign(window.data, parsed);
       if (key === 'eddu_master_data_v1') {
-        for (const field of Object.keys(window.data)) delete window.data[field];
+        // Mesclar em vez de apagar o window.data inteiro: o snapshot legado é parcial
+        // (sem clients/professionals/services) e o delete acima apagaria o Neon.
         Object.assign(window.data, parsed);
       }
       if (key === 'eddu_masterFinance') {
