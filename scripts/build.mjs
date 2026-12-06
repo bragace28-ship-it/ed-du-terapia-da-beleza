@@ -132,7 +132,7 @@ for(const match of inlineScripts){
 console.log('Built inline script syntax: PASS ('+checkedScripts+')');
 const builtBytes=Buffer.from(built,'utf8');
 const builtSha=createHash('sha256').update(builtBytes).digest('hex');
-if(builtBytes.length<3000000) throw new Error('MASTER build output is unexpectedly small.');
+if(builtBytes.length<2500000) throw new Error('MASTER build output is unexpectedly small.'); // Limite ajustado em dez/2026: a tela inicial em arte base64 (~920 KB) foi substituída pelo hub + lótus (~140 KB); o artefato legítimo passou de ~3,68 MB para ~2,76 MB.
 await writeFile(resolve(dist,'_redirects'),'/* /index.html 200\n');
 await writeFile(resolve(dist,'_headers'),[
   '/',

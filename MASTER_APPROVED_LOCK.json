@@ -2,7 +2,7 @@
   "artifact": "EDDU_MASTER_APPROVED_LOCK",
   "canonical_artifact": "MASTER",
   "canonical_release": "46.0.0",
-  "master_index_git_blob_sha": "5ef3590ac9826f2f5e861200ffe67cca9f8d2a15",
+  "master_index_git_blob_sha": "c9060229300164f1db13c6053e453369275ab595",
   "runtime_authority": "MASTER_ONLY",
   "legacy_versions": "NOT_DEPLOYABLE"
 }

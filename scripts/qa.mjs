@@ -93,7 +93,7 @@ if (/sk_(?:live|test)_[A-Za-z0-9_-]{12,}/i.test(html))
   throw new Error('Stripe secret-like credential found in executable frontend code.');
 if (/\$aact_(?:prod|hmlg)_[A-Za-z0-9_-]{12,}/i.test(html))
   throw new Error('Asaas secret-like credential found in executable frontend code.');
-if (Buffer.byteLength(html) < 3000000)
+if (Buffer.byteLength(html) < 2500000) // Limite ajustado em dez/2026: a tela inicial em arte base64 (~920 KB) foi substituída pelo hub + lótus (~140 KB); o artefato legítimo passou de ~3,68 MB para ~2,76 MB.
   throw new Error('Canonical Master build is unexpectedly small.');
 
 console.log('ED&DU Master static QA: PASS');
