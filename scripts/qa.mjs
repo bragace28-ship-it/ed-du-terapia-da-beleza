@@ -117,14 +117,16 @@ if (html.includes('v46AddTestPayment') || html.includes('eddu_master_clients_v1'
 console.log('MASTER V46 isolated runtime and real checkout QA: PASS');
 if (!html.includes('const views=window.views={') || !html.includes('const state=window.state={')) throw new Error('Master view/state registries are not shared with functional runtimes.');
 if (!html.includes('window.__EDDU_MASTER_LOCAL_DATA=window.data=') || html.includes('APT-DEMO-1')) throw new Error('Master agenda still contains local demo business data.');
-if (!html.includes("operation:'delete'") || !html.includes('eddu_masterFinance') || !html.includes('commandItems')) throw new Error('Neon DELETE, command item or finance bridge is missing.');
+if (!html.includes('EDDU_NEON_DELETE') || !html.includes('eddu_masterFinance') || !html.includes('commandItems')) throw new Error('Neon DELETE, command item or finance bridge is missing.');
 console.log('Master shared state, command items, Neon delete and finance QA: PASS');
 if (!html.includes('const views=window.views={'))
   throw new Error('Master view registry is not shared with the checkout runtime.');
 if (!html.includes('window.__EDDU_MASTER_LOCAL_DATA=window.data=') || html.includes('APT-DEMO-1') || html.includes('APT-DEMO-2'))
   throw new Error('Master agenda still contains local/demo business data.');
-if (!html.includes('eddu_master_data_v1') || !html.includes("operation:'delete'"))
+if (!html.includes('eddu_master_data_v1') || !html.includes('EDDU_NEON_DELETE'))
   throw new Error('Neon write-through or DELETE synchronization is missing.');
+if (html.includes("if (!currentIds.has(oldId))"))
+  throw new Error('Destructive sync-delete loop is present in the production artifact.');
 console.log('Master shared state, demo-data removal and Neon DELETE QA: PASS');
 const agendaOpenFormStart = agendaSyncSource.indexOf('async function openAdd(day)');
 const agendaOpenFormEnd = agendaSyncSource.indexOf('window.openAgendaProfessionalCreateM', agendaOpenFormStart);
