@@ -5,22 +5,24 @@ const QA_AUTH_URL='https://ep-royal-tooth-b42x1lhg.neonauth.c-6.us-east-2.aws.ne
 const QA_PREVIEW_HOST='qa-homologacao-v46-20261202.ed-du-terapia-da-beleza.pages.dev';
 const jwksCache=new Map();
 
-function issuerForRequest(request,env){
+function authConfigForRequest(request,env){
   let hostname='';
   try{hostname=new URL(request.url).hostname.toLowerCase();}catch{}
   const qa=hostname===QA_PREVIEW_HOST;
   const candidate=qa?QA_AUTH_URL:String(env?.NEON_AUTH_URL||DEFAULT_AUTH_URL);
+  const fallback=()=>qa?{issuer:new URL(QA_AUTH_URL).origin,authUrl:QA_AUTH_URL}:{issuer:new URL(DEFAULT_AUTH_URL).origin,authUrl:DEFAULT_AUTH_URL};
   try{
     const url=new URL(candidate.trim());
-    if(url.protocol!=='https:'||!url.hostname.endsWith('.neon.tech')||!url.pathname.endsWith('/neondb/auth'))return qa?QA_AUTH_URL:DEFAULT_AUTH_URL;
-    return url.toString().replace(/\/+$/,'');
-  }catch{return qa?QA_AUTH_URL:DEFAULT_AUTH_URL;}
+    if(url.protocol!=='https:'||!url.hostname.endsWith('.neon.tech')||!url.pathname.endsWith('/neondb/auth'))return fallback();
+    // O JWT traz como iss só o host do Neon Auth, sem o caminho /neondb/auth; o JWKS continua no caminho completo.
+    return {issuer:url.origin,authUrl:url.toString().replace(/\/+$/,'')};
+  }catch{return fallback();}
 }
-function resolverFor(issuer){
-  let resolver=jwksCache.get(issuer);
+function resolverFor(authUrl){
+  let resolver=jwksCache.get(authUrl);
   if(!resolver){
-    resolver=createRemoteJWKSet(new URL(issuer+'/.well-known/jwks.json'));
-    jwksCache.set(issuer,resolver);
+    resolver=createRemoteJWKSet(new URL(authUrl+'/.well-known/jwks.json'));
+    jwksCache.set(authUrl,resolver);
   }
   return resolver;
 }
@@ -29,8 +31,8 @@ export async function getNeonAuthUser(request,env){
   const bearer=authorization.match(/^Bearer\s+(.+)$/i);
   if(!bearer)return null;
   try{
-    const issuer=issuerForRequest(request,env);
-    const {payload}=await jwtVerify(bearer[1],resolverFor(issuer),{issuer});
+    const {issuer,authUrl}=authConfigForRequest(request,env);
+    const {payload}=await jwtVerify(bearer[1],resolverFor(authUrl),{issuer});
     if(!payload?.sub)return null;
     return {
       id:String(payload.sub),
