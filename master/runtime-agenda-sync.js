@@ -35,7 +35,7 @@
     const serviceLinks = rows('appointmentServices').filter(x => x.appointment_id === row.id);
     const linkedServices = serviceLinks.map(link => rows('services').find(x => x.id === link.service_id)).filter(Boolean);
     const serviceNames = linkedServices.map(x => x.name);
-    const service = linkedServices[0] || rows('services').find(x => x.id === row.service_id);
+    const service = linkedServices[0];
     return {
       ...row,
       date: row.date || localDate(row.starts_at),
@@ -47,7 +47,7 @@
       service_name: serviceNames.join(' + ') || row.service_name || service?.name || '',
       service_names: serviceNames.length ? serviceNames : (service?.name ? [service.name] : []),
       service_ids: serviceLinks.map(x => x.service_id),
-      service_id: row.service_id || serviceLinks[0]?.service_id || service?.id || null,
+      service_id: serviceLinks[0]?.service_id || service?.id || null,
       status: row.status || 'Confirmado'
     };
   }
