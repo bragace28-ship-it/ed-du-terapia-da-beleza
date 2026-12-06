@@ -6,7 +6,15 @@
   window.EDDU_PUBLIC_DEV_MODE = false;
   const dispatch = (name, detail) => window.dispatchEvent(new CustomEvent(name,{detail}));
   const waitForBody = () => document.body ? Promise.resolve() : new Promise(resolve => document.addEventListener('DOMContentLoaded',resolve,{once:true}));
-  const tokenOf = session => session?.token || session?.accessToken || session?.access_token || session?.session?.token || session?.session?.accessToken || session?.session?.access_token || session?.data?.session?.token || session?.data?.session?.accessToken || session?.data?.session?.access_token || session?.data?.access_token || null;
+  const isJwt = token => typeof token==='string' && token.split('.').length===3;
+  async function getJwtToken(){
+    // O SDK (@neondatabase/neon-js) não expõe o JWT: client.auth.getJWTToken() devolve o token opaco da sessão (32 caracteres), que o servidor rejeita com 401. O JWT do plugin Better Auth só vem de GET {AUTH_URL}/token, com o cookie da sessão.
+    const response=await fetch(AUTH_URL.replace(/\/+$/,'')+'/token',{credentials:'include',cache:'no-store',headers:{Accept:'application/json'}});
+    const payload=await response.json().catch(()=>({}));
+    const token=payload?.token||payload?.data?.token||null;
+    if(!response.ok||!isJwt(token))throw new Error('Não foi possível obter o token de acesso. Entre novamente.');
+    return token;
+  }
   async function start() {
     try {
       const mod=await import('/neon-auth-sdk.bundle.js');
@@ -19,9 +27,8 @@
       window.EDDU_NEON_GET_ACCESS_TOKEN=async()=>{
         const result=await client.auth.getSession();
         if(result?.error)throw new Error(result.error.message||'Não foi possível recuperar o token Neon.');
-        const token=tokenOf(result?.data?.session)||tokenOf(result?.session)||tokenOf(result?.data)||tokenOf(result);
-        if(!token)throw new Error('A sessão Neon não disponibilizou um token de acesso válido.');
-        return token;
+        if(!result?.data?.session&&!result?.session)throw new Error('A sessão Neon não disponibilizou um token de acesso válido.');
+        return getJwtToken();
       };
       window.EDDU_NEON_SIGNIN=async(email,password)=>{
         const result=await client.auth.signIn.email({email:String(email).trim(),password});
@@ -74,8 +81,7 @@
       };
       async function classifySession(session){
         if(!session){window.__EDDU_USER_ROLE=null;window.__EDDU_CLIENT_LINKED=false;return null;}
-        const token=tokenOf(session);
-        if(!token)throw new Error('A sessão Neon não forneceu token de acesso.');
+        const token=await getJwtToken();
         const response=await fetch('/api/client/session',{credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json',Authorization:'Bearer '+token}});
         const payload=await response.json().catch(()=>({}));
         if(!response.ok||payload.ok===false)throw new Error(payload.error||'Não foi possível identificar o perfil de acesso.');
@@ -189,8 +195,8 @@
     }
     async function linkClient(){
       const session=await window.EDDU_NEON_REFRESH_SESSION();
-      const token=tokenOf(session);
-      if(!token)throw new Error('Sessão não encontrada após confirmação.');
+      if(!session)throw new Error('Sessão não encontrada após confirmação.');
+      const token=await getJwtToken();
       const response=await fetch('/api/client/link',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({name:$('eddu-neon-name').value.trim(),phone:$('eddu-neon-phone').value.trim()})});
       const payload=await response.json().catch(()=>({}));
       if(!response.ok||!payload.ok)throw new Error(payload.error||'Não foi possível vincular o cadastro do cliente.');
