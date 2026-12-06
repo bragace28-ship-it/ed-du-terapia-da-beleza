@@ -106,14 +106,14 @@
         if(changed) {
           dispatch('eddu-neon-session-changed',{authenticated:!!session,role});
           if(role==='client')dispatch('eddu-neon-client-authenticated',{clientId:profile?.clientId||window.__EDDU_CLIENT_PROFILE?.id||null});
-          else if(profile&&['admin','owner','super_admin','administrator','professional'].includes(String(role).toLowerCase()))dispatch('eddu-neon-authenticated',{authenticated:true,role});
+          else if(profile&&['admin','owner','super_admin','administrator','professional','manager','receptionist','finance'].includes(String(role).toLowerCase()))dispatch('eddu-neon-authenticated',{authenticated:true,role});
         }
         return session;
       }
       window.EDDU_NEON_REFRESH_SESSION=sessionState;
       const session=await sessionState();
       dispatch('eddu-neon-ready',{authenticated:!!session,role:window.__EDDU_USER_ROLE||null});
-      if(!session||!['client','admin','owner','super_admin','administrator','professional'].includes(String(window.__EDDU_USER_ROLE||'' ).toLowerCase())){
+      if(!session||!['client','admin','owner','super_admin','administrator','professional','manager','receptionist','finance'].includes(String(window.__EDDU_USER_ROLE||'' ).toLowerCase())){
         await waitForBody();showLogin();
       }
     } catch(error){
@@ -121,6 +121,11 @@
       window.__EDDU_NEON_LAST_ERROR=String(error?.message||error);
       dispatch('eddu-neon-ready',{authenticated:false,error:window.__EDDU_NEON_LAST_ERROR});
       console.error('[EDDU] Neon Auth initialization failed:',error);
+      try{
+        await waitForBody();showLogin();
+        const errorNode=document.getElementById('eddu-neon-auth-error');
+        if(errorNode)errorNode.textContent=window.__EDDU_NEON_LAST_ERROR;
+      }catch(_){}
     }
   }
   function showLogin(){
@@ -254,7 +259,7 @@
         const session=await window.EDDU_NEON_REFRESH_SESSION();
         if(!session)throw new Error('A autenticação não retornou uma sessão válida.');
         const role=window.__EDDU_USER_ROLE;
-        if(['admin','owner','super_admin','administrator','professional'].includes(String(role||'').toLowerCase())){
+        if(['admin','owner','super_admin','administrator','professional','manager','receptionist','finance'].includes(String(role||'').toLowerCase())){
           overlay.remove();dispatch('eddu-neon-authenticated',{authenticated:true,role});
           if(typeof window.EDDU_NEON_SYNC==='function')await window.EDDU_NEON_SYNC();
           return;
