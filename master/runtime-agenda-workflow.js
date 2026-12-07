@@ -42,9 +42,11 @@
    const box=document.createElement('div');box.className='eddu-agenda-lifecycle';
    const btn=(action,label,primary=false)=>{const b=document.createElement('button');b.type='button';b.className='btn'+(primary?' primary':'');b.textContent=label;b.dataset.edduAgendaAction=action;b.dataset.appointmentId=apt.id;return b;};
    if(!terminal&&status!=='in_progress')box.appendChild(btn('start','▶ Iniciar atendimento',true));
+   if(status==='in_progress')box.appendChild(btn('file','📋 Ficha do atendimento',true));
    if(!terminal)box.appendChild(btn('cancel','Cancelar atendimento'));
    if(!terminal)box.appendChild(btn('reschedule','Reagendar atendimento'));
    if(!apt.client_id||!apt.professional_id){const note=document.createElement('p');note.className='sub eddu-agenda-incomplete';note.setAttribute('role','status');note.textContent='Cadastro incompleto: confira cliente e profissional antes de iniciar.';box.appendChild(note);}
+   if(!terminal&&status!=='in_progress'&&!rows('appointmentServices').some(x=>x.appointment_id===apt.id)){const note=document.createElement('p');note.className='sub eddu-agenda-incomplete';note.setAttribute('role','status');note.textContent='Sem serviços vinculados: edite o agendamento e selecione ao menos um serviço antes de iniciar.';box.appendChild(note);}
    card.style.display='block';card.style.width='100%';card.style.maxWidth='100%';card.style.minWidth='0';card.style.boxSizing='border-box';card.style.overflow='visible';
    card.appendChild(box);
   });
@@ -80,9 +82,8 @@
    const statusSaved=await api().update('appointments',id,{status:'in_progress'});
    if(!statusSaved?.id)throw new Error('O Neon não confirmou o início do atendimento.');
    try{await window.EDDU_NEON_SYNC?.();}catch(e){console.error('[EDDU] start appointment sync failed',e);}
-   if(typeof window.edduOpenCommandForEdit==='function')window.edduOpenCommandForEdit(existing.id);
-   else{window.__EDDU_COMMAND_MODE='list';window.__EDDU_COMMAND_DRAFT=null;window.state=window.state||{};window.state.activeCommandId=existing.id;if(typeof window.render==='function')window.render('command');else window.openSheet?.('command');}
-   toast('A comanda vinculada foi recuperada e aberta.');
+   toast('Atendimento iniciado. Comanda vinculada recuperada.');
+   openAttendanceFile(id);
    return;
   }
   const links=rows('appointmentServices').filter(x=>x.appointment_id===id);
@@ -99,9 +100,8 @@
    try{await window.EDDU_NEON_SYNC?.();}catch(e){console.error('[EDDU] start appointment sync failed',e);}
    const created=rows('commands').find(c=>c.appointment_id===id&&!['cancelled','closed','paid','refunded'].includes(String(c.status||'').toLowerCase()));
    if(!created?.id)throw new Error('A comanda não foi localizada após a sincronização confirmada com o Neon.');
-   if(typeof window.edduOpenCommandForEdit==='function')window.edduOpenCommandForEdit(created.id);
-   else{window.__EDDU_COMMAND_MODE='list';window.__EDDU_COMMAND_DRAFT=null;window.state=window.state||{};window.state.activeCommandId=created.id;if(typeof window.render==='function')window.render('command');else window.openSheet?.('command');}
-   toast('Atendimento iniciado. Comanda e serviços gravados no Neon e abertos para edição.');
+   toast('Atendimento iniciado. Comanda criada no Neon — ficha do atendimento aberta.');
+   openAttendanceFile(id);
   }catch(error){
    try{await api().update('appointments',id,{status:previousStatus||'confirmed'});}catch(rollbackError){console.error('[EDDU] appointment status rollback failed',rollbackError);}
    throw error;
@@ -113,14 +113,86 @@
   const saved=await api().update('appointments',id,{status:'cancelled'});if(!saved?.id)throw new Error('O Neon não confirmou o cancelamento.');
   toast('Atendimento cancelado e sincronizado com o Neon.');await refresh();
  }
+ /* Ficha do atendimento do dia (dez/2026): o que aconteceu, anamnese, foto antes/depois,
+    comanda vinculada e termo de responsabilidade para procedimento químico.
+    O registro "o que aconteceu" vai para appointments.notes (coluna que já existe no Neon);
+    a anamnese continua vinculada ao cliente (anamneses não tem appointment_id);
+    o termo é registrado em terms (status 'sent') e enviado pelo WhatsApp do salão. */
+ function openAttendanceFile(id){
+  const apt=getAppointment(id);if(!apt){toast('Agendamento não encontrado.');return;}
+  const client=rows('clients').find(x=>x.id===apt.client_id);
+  const professional=rows('professionals').find(x=>x.id===apt.professional_id);
+  const links=rows('appointmentServices').filter(x=>x.appointment_id===id);
+  const services=links.map(link=>rows('services').find(x=>x.id===link.service_id)).filter(Boolean);
+  const serviceNames=services.map(s=>s.name);
+  const command=rows('commands').find(c=>c.appointment_id===id&&!['cancelled','closed','paid','refunded'].includes(String(c.status||'').toLowerCase()));
+  const isChemical=/colora|selagem|progressiva|alisamento|mechas|descolor|qu[ií]mica/i.test(serviceNames.join(' '));
+  const clientName=client?.name||apt.client||'';
+  const money=v=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(Number(v)||0);
+  window.__EDDU_ATTENDANCE_CLIENT=clientName;
+  window.views=window.views||{};
+  window.views.attendanceFile=()=>{
+   let h='<h2>Ficha do atendimento</h2><p class="sub">'+esc(localDate(apt.starts_at))+' · '+esc(localTime(apt.starts_at))+'–'+esc(localTime(apt.ends_at))+' · '+esc(String(apt.status||''))+'</p>'
+   +'<div class="card"><div class="row"><span>Cliente</span><b>'+esc(clientName||'—')+'</b></div><div class="row"><span>Profissional</span><b>'+esc(professional?.name||apt.professional||'—')+'</b></div><div class="row"><span>Serviço</span><b>'+esc(serviceNames.join(' + ')||apt.service||'—')+'</b></div></div>'
+   +'<label>O que aconteceu no atendimento</label><textarea id="edduAttendanceNotes" style="width:100%;min-height:110px;margin-top:5px;border:1px solid #dcd0e3;border-radius:11px;padding:12px;font:inherit" placeholder="Ex.: coloração aplicada, como o cabelo chegou, reação, resultado, próximos passos">'+esc(apt.notes||'')+'</textarea>'
+   +'<div class="action-row"><button type="button" class="btn primary" data-eddu-agenda-save-notes="'+esc(apt.id)+'">✓ Salvar registro do atendimento</button></div>'
+   +'<div class="grid2"><button type="button" class="btn" onclick="newAnamnesis(window.__EDDU_ATTENDANCE_CLIENT)">＋ Nova anamnese</button><button type="button" class="btn" onclick="newBeforeAfter(window.__EDDU_ATTENDANCE_CLIENT)">📷 Foto antes / depois</button></div>';
+   if(command){
+    h+='<div class="card"><div class="row"><span>Comanda</span><b>'+money(command.total||0)+'</b></div><div class="row"><span>Status</span><b>'+esc(String(command.status||''))+'</b></div></div><button type="button" class="btn primary full" data-eddu-agenda-open-command="'+esc(command.id)+'">Abrir comanda</button>';
+   }else{
+    h+='<p class="sub">Nenhuma comanda vinculada a este atendimento.</p><button type="button" class="btn primary full" data-eddu-agenda-action="start" data-appointment-id="'+esc(apt.id)+'">▶ Iniciar atendimento</button>';
+   }
+   if(isChemical){
+    h+='<button type="button" class="btn full" data-eddu-agenda-send-term="'+esc(apt.id)+'">📄 Enviar termo de responsabilidade (procedimento químico)</button>';
+   }
+   h+='<button type="button" class="btn full" onclick="openSheet(\'agenda\')">← Voltar à agenda</button>';
+   return h;
+  };
+  window.openSheet('attendanceFile');
+ }
+ async function saveAttendanceNotes(id){
+  const apt=getAppointment(id);if(!apt)throw new Error('Agendamento não encontrado.');
+  const text=String($('edduAttendanceNotes')?.value||'').trim();
+  const saved=await api().update('appointments',id,{notes:text});
+  if(!saved?.id)throw new Error('O Neon não confirmou o registro do atendimento.');
+  apt.notes=text;
+  try{await window.EDDU_NEON_SYNC?.();}catch(e){console.error('[EDDU] attendance notes sync failed',e);}
+  toast('Registro do atendimento salvo no Neon.');
+ }
+ function openCommandFromAttendance(commandId){
+  if(typeof window.edduOpenCommandForEdit==='function'){window.edduOpenCommandForEdit(commandId);return;}
+  window.__EDDU_COMMAND_MODE='list';window.__EDDU_COMMAND_DRAFT=null;window.state=window.state||{};window.state.activeCommandId=commandId;
+  if(typeof window.render==='function')window.render('command');else window.openSheet?.('command');
+ }
+ async function sendAttendanceTerm(id){
+  const apt=getAppointment(id);if(!apt)throw new Error('Agendamento não encontrado.');
+  const client=rows('clients').find(x=>x.id===apt.client_id);
+  const phone=String(client?.phone||'').replace(/\D/g,'');
+  if(!client||!phone)throw new Error('Cadastre o WhatsApp do cliente para enviar o termo de responsabilidade.');
+  const services=rows('appointmentServices').filter(x=>x.appointment_id===id).map(link=>rows('services').find(x=>x.id===link.service_id)).filter(Boolean).map(s=>s.name);
+  const date=new Date(apt.starts_at).toLocaleDateString('pt-BR');
+  const msg='ED & DU | Terapia da Beleza — Termo de responsabilidade\n\nOlá, '+client.name+'! Antes do procedimento ('+services.join(' + ')+') realizado em '+date+', pedimos que leia e confirme o termo de responsabilidade para procedimentos químicos: o procedimento pode alterar a estrutura dos fios; siga as orientações do profissional antes e depois; informe alergias, gestação ou uso de medicamentos. Ao confirmar, você declara estar ciente e de acordo.\n\nResponda "DE ACORDO" para confirmar.';
+  let recorded=false;
+  try{
+   const saved=await api().insert('terms',{client_id:client.id,status:'sent',sent_at:new Date().toISOString(),payload:{appointment_id:id,service:services.join(' + '),channel:'whatsapp',template:'responsibility_chemical'}});
+   recorded=!!saved?.id;
+  }catch(e){console.error('[EDDU] attendance term record failed',e);}
+  const wa='55'+phone.replace(/^55/,'');
+  window.open('https://wa.me/'+wa+'?text='+encodeURIComponent(msg),'_blank');
+  toast(recorded?'Termo enviado ao cliente e registrado no Neon.':'Termo aberto no WhatsApp — o registro no Neon falhou; tente novamente.');
+ }
  document.addEventListener('click',async event=>{
-  const action=event.target?.closest?.('[data-eddu-agenda-action],[data-eddu-agenda-save-reschedule],[data-eddu-agenda-close]');if(!action)return;
+  const action=event.target?.closest?.('[data-eddu-agenda-action],[data-eddu-agenda-save-reschedule],[data-eddu-agenda-close],[data-eddu-agenda-save-notes],[data-eddu-agenda-open-command],[data-eddu-agenda-send-term]');if(!action)return;
   event.preventDefault();event.stopPropagation();if(action.dataset.busy==='1')return;action.dataset.busy='1';
   try{
+   if(action.hasAttribute('data-eddu-agenda-save-notes')){await saveAttendanceNotes(action.dataset.edduAgendaSaveNotes);return;}
+   if(action.hasAttribute('data-eddu-agenda-open-command')){openCommandFromAttendance(action.dataset.edduAgendaOpenCommand);return;}
+   if(action.hasAttribute('data-eddu-agenda-send-term')){await sendAttendanceTerm(action.dataset.edduAgendaSendTerm);return;}
    if(action.hasAttribute('data-eddu-agenda-close')){window.closeSheet?.();return;}
    if(action.hasAttribute('data-eddu-agenda-save-reschedule'))await reschedule(action.dataset.edduAgendaSaveReschedule);
    else{const id=action.dataset.appointmentId,apt=getAppointment(id);if(!apt)throw new Error('Agendamento não encontrado.');
     if(action.dataset.edduAgendaAction==='start')await startAppointment(id);
+    if(action.dataset.edduAgendaAction==='file')openAttendanceFile(id);
     if(action.dataset.edduAgendaAction==='cancel')await cancelAppointment(id);
     if(action.dataset.edduAgendaAction==='reschedule')openReschedule(apt);
    }
