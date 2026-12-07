@@ -3407,7 +3407,7 @@ views.payables=()=>`<h2>Contas a pagar</h2><div class="option" onclick="openShee
 body.sheet-open #eddu-home-fab,body:has(#client.active) #eddu-home-fab{display:flex}
 </style>
 <style id="eddu-portal-css">
-/* ED & DU — Portal cósmico de abertura (vinheta, dez/2026): céu, espiral neon, lótus, mensagem do universo e Abracadabra. Toca 1x por sessão, antes do login. */
+/* ED & DU — Portal cósmico de abertura (vinheta, dez/2026): céu, espiral galáxia neon (rosa/roxo/azul, ref. StockCake "Cosmic Neon Spiral"), lótus, mensagem do universo e Abracadabra. Toca 1x por dia por pessoa, antes do login. */
 #eddu-portal{position:fixed;inset:0;z-index:2147483647;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;overflow:hidden;cursor:pointer;background:radial-gradient(120% 90% at 50% 0%,#3d1e63 0%,#22103d 48%,#0d0419 100%);opacity:0;transition:opacity .6s ease;-webkit-tap-highlight-color:transparent}
 #eddu-portal.on{opacity:1}
 #eddu-portal.exit{opacity:0;transition:opacity .7s ease}
@@ -3416,29 +3416,36 @@ body.sheet-open #eddu-home-fab,body:has(#client.active) #eddu-home-fab{display:f
 @keyframes edduPortalTwinkle{from{opacity:.45}to{opacity:1}}
 .eddu-portal-center{position:relative;width:min(76vw,400px);height:min(76vw,400px);display:flex;align-items:center;justify-content:center;transition:transform .7s ease,opacity .7s ease}
 #eddu-portal.exit .eddu-portal-center{transform:scale(1.7) rotate(30deg);opacity:0}
-.eddu-portal-ring{position:absolute;inset:-4%;border-radius:50%;background:conic-gradient(from 0deg,transparent 0deg,#d4af37 55deg,#f0abfc 140deg,#a855f7 220deg,#fde68a 300deg,transparent 360deg);-webkit-mask:radial-gradient(circle,transparent 61%,#000 64%);mask:radial-gradient(circle,transparent 61%,#000 64%);filter:blur(7px) saturate(1.5);animation:edduPortalSpin 9s linear infinite}
-.eddu-portal-ring2{inset:3%;background:conic-gradient(from 180deg,transparent 0deg,#f0abfc 70deg,#d4af37 170deg,#c084fc 260deg,transparent 360deg);filter:blur(4px) saturate(1.4);animation:edduPortalSpinRev 13s linear infinite}
+.eddu-portal-ring{position:absolute;inset:-4%;border-radius:50%;background:conic-gradient(from 0deg,transparent 0deg,#d4af37 55deg,#f0abfc 140deg,#22d3ee 200deg,#a855f7 260deg,#fde68a 300deg,transparent 360deg);-webkit-mask:radial-gradient(circle,transparent 61%,#000 64%);mask:radial-gradient(circle,transparent 61%,#000 64%);filter:blur(7px) saturate(1.5);animation:edduPortalSpin 9s linear infinite}
+.eddu-portal-ring2{inset:3%;background:conic-gradient(from 180deg,transparent 0deg,#f0abfc 70deg,#22d3ee 150deg,#d4af37 210deg,#c084fc 280deg,transparent 360deg);filter:blur(4px) saturate(1.4);animation:edduPortalSpinRev 13s linear infinite}
 .eddu-portal-spiral{position:absolute;inset:6%;width:88%;height:88%;animation:edduPortalSpin 18s linear infinite}
 .eddu-portal-spiral-smoke{fill:none;stroke:url(#edduPortalGrad);stroke-width:15;stroke-linecap:round;stroke-linejoin:round;opacity:.38;filter:blur(7px)}
 .eddu-portal-spiral-core{fill:none;stroke:url(#edduPortalGrad);stroke-width:3.5;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 0 7px #f0abfc) drop-shadow(0 0 18px rgba(232,121,249,.9)) drop-shadow(0 0 34px rgba(34,211,238,.5))}
+.eddu-portal-spiral-nebula{fill:none;stroke:url(#edduPortalGrad);stroke-width:24;stroke-linecap:round;stroke-linejoin:round;opacity:.3;filter:blur(14px)}
+.eddu-portal-spiral-blue{fill:none;stroke:url(#edduPortalGradBlue);stroke-width:6;stroke-linecap:round;stroke-linejoin:round;opacity:.85;filter:drop-shadow(0 0 6px rgba(34,211,238,.9)) drop-shadow(0 0 16px rgba(59,130,246,.7))}
+.eddu-portal-spiral-pink{fill:none;stroke:url(#edduPortalGradPink);stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 0 6px #f472b6) drop-shadow(0 0 16px rgba(232,121,249,.8))}
+.eddu-portal-core{position:absolute;left:50%;top:50%;z-index:1;width:42%;height:42%;transform:translate(-50%,-50%);border-radius:50%;background:radial-gradient(circle,#fff 0%,#ffd6f2 18%,#f0abfc 38%,#c084fc 58%,transparent 72%);filter:blur(6px);opacity:.9;animation:edduPortalCore 2.6s ease-in-out infinite alternate}
+@keyframes edduPortalCore{from{transform:translate(-50%,-50%) scale(1);opacity:.85}to{transform:translate(-50%,-50%) scale(1.14);opacity:1}}
+.eddu-portal-stars3{background-image:radial-gradient(1.8px 1.8px at 12% 22%,#f472b6 50%,transparent 51%),radial-gradient(1.6px 1.6px at 48% 8%,#22d3ee 50%,transparent 51%),radial-gradient(2px 2px at 78% 32%,#f0abfc 50%,transparent 51%),radial-gradient(1.5px 1.5px at 30% 78%,#fff 50%,transparent 51%),radial-gradient(1.8px 1.8px at 88% 68%,#38bdf8 50%,transparent 51%),radial-gradient(1.4px 1.4px at 62% 52%,#f9a8d4 50%,transparent 51%);background-size:420px 420px;background-position:90px 30px;animation-duration:5.4s;opacity:.85}
 @keyframes edduPortalSpin{to{transform:rotate(360deg)}}
 @keyframes edduPortalSpinRev{to{transform:rotate(-360deg)}}
 .eddu-portal-smoke{position:absolute;border-radius:50%;pointer-events:none;filter:blur(26px);opacity:.55;mix-blend-mode:screen}
 .eddu-portal-smoke1{width:64%;height:64%;left:-10%;top:4%;background:radial-gradient(circle,#ff2d95 0%,transparent 65%);animation:edduPortalDrift1 7s ease-in-out infinite alternate}
 .eddu-portal-smoke2{width:60%;height:60%;right:-8%;bottom:0;background:radial-gradient(circle,#00e5ff 0%,transparent 65%);animation:edduPortalDrift2 8.5s ease-in-out infinite alternate}
-.eddu-portal-smoke3{width:48%;height:48%;left:26%;top:-6%;background:radial-gradient(circle,#f3d97a 0%,transparent 65%);animation:edduPortalDrift3 9.5s ease-in-out infinite alternate}
+.eddu-portal-smoke3{width:48%;height:48%;left:26%;top:-6%;background:radial-gradient(circle,#6366f1 0%,transparent 65%);animation:edduPortalDrift3 9.5s ease-in-out infinite alternate}
 @keyframes edduPortalDrift1{from{transform:translate(0,0) scale(1)}to{transform:translate(14%,10%) scale(1.15)}}
 @keyframes edduPortalDrift2{from{transform:translate(0,0) scale(1.1)}to{transform:translate(-12%,-8%) scale(.95)}}
 @keyframes edduPortalDrift3{from{transform:translate(0,0)}to{transform:translate(-8%,12%) scale(1.12)}}
 #eddu-portal.fast .eddu-portal-ring{animation-duration:1.1s}
 #eddu-portal.fast .eddu-portal-ring2{animation-duration:1.4s}
 #eddu-portal.fast .eddu-portal-spiral{animation-duration:2.2s}
+#eddu-portal.fast .eddu-portal-core{animation-duration:1s}
 .eddu-portal-lotus{position:relative;z-index:2;width:47%;height:auto;display:block;filter:drop-shadow(0 0 18px rgba(212,175,55,.65)) drop-shadow(0 6px 14px rgba(0,0,0,.6));animation:edduPortalFloat 3.4s ease-in-out infinite}
 @keyframes edduPortalFloat{0%,100%{transform:translateY(-5px)}50%{transform:translateY(6px)}}
 .eddu-portal-msgbox{position:relative;z-index:3;width:min(88vw,540px);text-align:center;padding:0 12px}
 .eddu-portal-label{margin:0 0 10px;font-size:11px;letter-spacing:5px;color:#f3d97a;text-transform:uppercase;opacity:0;transition:opacity .8s ease}
 .eddu-portal-msg{margin:0;font-family:Georgia,'Times New Roman',serif;font-size:21px;line-height:1.55;color:#fff;text-shadow:0 0 18px rgba(232,121,249,.65),0 2px 10px rgba(0,0,0,.6);opacity:0;transform:translateY(10px);transition:opacity .8s ease,transform .8s ease}
-.eddu-portal-abra{position:absolute;left:0;right:0;top:50%;margin:0;font-family:Georgia,'Times New Roman',serif;font-size:52px;line-height:1.1;letter-spacing:3px;font-weight:700;background:linear-gradient(180deg,#fdf3c4 0%,#f3d97a 35%,#d4af37 62%,#9a7b1e 100%);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 0 14px rgba(212,175,55,.85)) drop-shadow(0 0 34px rgba(212,175,55,.45));opacity:0;transform:translateY(-50%) scale(.7);transition:opacity .6s ease,transform .6s ease}
+.eddu-portal-abra{position:absolute;left:0;right:0;top:50%;margin:0;font-family:Georgia,'Times New Roman',serif;font-size:clamp(30px,11vw,52px);line-height:1.1;letter-spacing:clamp(1px,.7vw,3px);white-space:nowrap;font-weight:700;background:linear-gradient(180deg,#fdf3c4 0%,#f3d97a 35%,#d4af37 62%,#9a7b1e 100%);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 0 14px rgba(212,175,55,.85)) drop-shadow(0 0 34px rgba(212,175,55,.45));opacity:0;transform:translateY(-50%) scale(.7);transition:opacity .6s ease,transform .6s ease}
 #eddu-portal.show-msg .eddu-portal-label,#eddu-portal.show-msg .eddu-portal-msg{opacity:1;transform:none}
 #eddu-portal.swirl-msg .eddu-portal-label{opacity:0}
 #eddu-portal.swirl-msg .eddu-portal-msg{opacity:0;transform:rotate(-150deg) scale(.15);transition:opacity .7s ease,transform .7s cubic-bezier(.55,0,.85,.36)}
@@ -3446,7 +3453,7 @@ body.sheet-open #eddu-home-fab,body:has(#client.active) #eddu-home-fab{display:f
 #eddu-portal.show-abra .eddu-portal-msg{opacity:0}
 #eddu-portal.show-abra .eddu-portal-abra{opacity:1;transform:translateY(-50%) scale(1)}
 .eddu-portal-skip{position:absolute;left:0;right:0;bottom:16px;z-index:3;margin:0;text-align:center;font-size:12px;letter-spacing:1px;color:rgba(255,255,255,.55)}
-@media (prefers-reduced-motion:reduce){.eddu-portal-ring,.eddu-portal-ring2,.eddu-portal-spiral,.eddu-portal-smoke,.eddu-portal-lotus,.eddu-portal-stars{animation:none!important}}
+@media (prefers-reduced-motion:reduce){.eddu-portal-ring,.eddu-portal-ring2,.eddu-portal-spiral,.eddu-portal-smoke,.eddu-portal-lotus,.eddu-portal-stars,.eddu-portal-core{animation:none!important}}
 </style>
 <script id="v44-final-header-js">
 (function(){
@@ -3523,24 +3530,42 @@ window.addEventListener('eddu:client-screen-ready',()=>setTimeout(mount,50));
 })();
 </script>
 <script id="eddu-portal-js">
-/* ED & DU — Portal cósmico de abertura (vinheta, dez/2026). Sequência: portal + espiral neon + lótus -> mensagem do universo (~5s) -> espiral leva a mensagem -> "Abracadabra" dourado -> espiral abre a home. 1x por sessão (sessionStorage). Toque pula. Toca antes do login (o overlay de login tem z-index menor e nasce depois, via init assíncrono do auth). */
+/* ED & DU — Portal cósmico de abertura (vinheta, dez/2026). Sequência: portal + espiral galáxia neon + lótus -> mensagem do universo (~5s) -> espiral leva a mensagem -> "Abracadabra" dourado -> espiral abre a home. 1x por dia por pessoa (localStorage, flag por data + último usuário conhecido). Toque pula. Toca antes do login (o overlay de login tem z-index menor e nasce depois, via init assíncrono do auth). */
 (function(){
 'use strict';
-var FLAG='eddu_portal_seen_v1';
-try{if(window.sessionStorage&&sessionStorage.getItem(FLAG))return;}catch(e){return;}
+var FLAG='eddu_portal_day_v2';
+var LAST_USER_KEY='eddu_portal_last_user_v1';
+function hashStr(s){var h=5381;for(var i=0;i<s.length;i++){h=((h<<5)+h+s.charCodeAt(i))>>>0;}return h;}
+function todayKey(){try{var d=new Date();return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2);}catch(e){return '';}}
+function lastUserKey(){try{var raw=window.localStorage&&localStorage.getItem(LAST_USER_KEY);if(!raw)return '';var o=JSON.parse(raw);var k=(o&&(o.email||o.name||o.id))||'';return String(k).trim().toLowerCase();}catch(e){return '';}}
+/* O portal toca antes do login, então a pessoa é o último usuário conhecido
+   neste aparelho (gravado em localStorage a cada login — neon-auth-client.js).
+   Sem usuário conhecido, offset 0 = mensagem do dia, como antes. */
+var userKey=lastUserKey();
+var today=todayKey();
+try{
+  if(window.localStorage&&today){
+    var seen=JSON.parse(localStorage.getItem(FLAG)||'null');
+    if(seen&&seen.d===today&&String(seen.u||'')===userKey)return;
+  }
+}catch(e){}
 var MSGS=["Hoje o universo conspira a seu favor. Acredite, agradeça e receba: a prosperidade já está a caminho.", "Tudo o que você deseja já existe. Caminhe como quem já recebeu, e o caminho se abre.", "O amor que você espalha volta multiplicado. Hoje, alguém vai lembrar de você com carinho.", "Seus sonhos não são acaso: são o destino te chamando. Dê hoje o primeiro passo.", "A abundância começa na gratidão. Agradeça o que tem, e o universo te entrega mais.", "Você é luz onde passa. Hoje, sua energia abre portas que estavam fechadas.", "O destino sorri para quem age com o coração. Confie: o melhor está por vir.", "Prosperidade não é sorte, é sintonia. Alinhe seus pensamentos e receba.", "Hoje é dia de florescer. Como a lótus, você cresce na luz e desabrocha em beleza.", "O universo ouve o que você sente. Sinta-se próspero, e a prosperidade responde.", "Cada cliente que chega é um presente do destino. Receba com amor e o retorno vem.", "Seus sonhos são sementes: regue com fé e colha com alegria.", "O amor-próprio é o primeiro passo da prosperidade. Cuide de você hoje.", "Nada é por acaso: hoje traz exatamente o que você precisa para crescer.", "Agradeça em silêncio e observe: o universo trabalha a seu favor o tempo todo.", "Sua luz atrai tudo o que é bom. Hoje, boas notícias batem à sua porta.", "O destino recompensa quem não desiste. Continue: seu momento está chegando.", "Prosperidade é energia em movimento. Faça circular o bem e ele volta para você.", "Hoje, permita-se receber. Você merece tudo o que sonha, e mais.", "A beleza que você cria no mundo volta para você em forma de amor e abundância.", "Confie no tempo do universo: o que é seu está a caminho, no momento certo.", "Seus pensamentos criam sua realidade. Pense grande, sinta-se merecedor.", "O amor está nos detalhes: um sorriso, um cuidado, um gesto. Hoje espalhe amor.", "Você nasceu para brilhar. Hoje o universo te lembra disso com um sinal.", "Sonhos se materializam para quem age com fé. Dê o próximo passo hoje.", "A gratidão abre portas que o esforço sozinho não abre. Agradeça e receba.", "Hoje é um portal de novos começos. Atravesse com coragem e o universo te acompanha.", "Sua prosperidade cresce quando você ajuda outros a florescer. Compartilhe luz.", "O destino escreve com amor a sua história. Hoje, um novo capítulo começa.", "Você é a prova de que sonhos se realizam. Acredite, visualize e materialize."];
 var reduced=false;
 try{reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;}catch(e){}
 var day=1;
 try{day=new Date().getDate();}catch(e){}
-var msg=MSGS[Math.min(29,Math.max(0,day-1))]||MSGS[0];
+/* Mensagem por pessoa por dia: deslocamento determinístico da identidade
+   (Carlos offset 7, Edgard offset 0 — mensagens diferentes no mesmo dia;
+   sem usuário conhecido, offset 0 = mensagem do dia, como antes). */
+var offset=userKey?hashStr(userKey)%30:0;
+var msg=MSGS[(Math.min(30,Math.max(1,day))-1+offset)%30]||MSGS[0];
 var overlay=document.createElement('div');
 overlay.id='eddu-portal';
 overlay.setAttribute('role','presentation');
 overlay.setAttribute('aria-hidden','true');
-overlay.innerHTML='<div class="eddu-portal-stars"></div><div class="eddu-portal-stars eddu-portal-stars2"></div>'
+overlay.innerHTML='<div class="eddu-portal-stars"></div><div class="eddu-portal-stars eddu-portal-stars2"></div><div class="eddu-portal-stars eddu-portal-stars3"></div>'
  +'<div class="eddu-portal-center"><div class="eddu-portal-ring"></div><div class="eddu-portal-ring eddu-portal-ring2"></div><div class="eddu-portal-smoke eddu-portal-smoke1"></div><div class="eddu-portal-smoke eddu-portal-smoke2"></div><div class="eddu-portal-smoke eddu-portal-smoke3"></div>'
- +'<svg class="eddu-portal-spiral" viewBox="0 0 200 200" aria-hidden="true"><defs><linearGradient id="edduPortalGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fde68a"/><stop offset=".45" stop-color="#e879f9"/><stop offset="1" stop-color="#a855f7"/></linearGradient><path id="edduSpiralPath" d="M 106.0 100.0 L 106.9 101.0 L 107.5 102.3 L 107.9 103.8 L 108.0 105.5 L 107.8 107.3 L 107.2 109.1 L 106.2 110.9 L 104.9 112.5 L 103.1 114.0 L 101.1 115.3 L 98.7 116.2 L 96.1 116.7 L 93.3 116.8 L 90.4 116.4 L 87.5 115.5 L 84.6 114.1 L 81.9 112.2 L 79.4 109.7 L 77.3 106.8 L 75.6 103.5 L 74.5 99.8 L 73.9 95.8 L 73.9 91.7 L 74.6 87.5 L 76.0 83.3 L 78.1 79.2 L 80.9 75.5 L 84.3 72.1 L 88.3 69.2 L 92.9 66.9 L 97.8 65.2 L 103.1 64.4 L 108.6 64.3 L 114.2 65.2 L 119.7 66.9 L 125.1 69.5 L 130.0 73.0 L 134.5 77.2 L 138.4 82.3 L 141.5 87.9 L 143.7 94.1 L 145.1 100.8 L 145.4 107.6 L 144.6 114.6 L 142.7 121.5 L 139.8 128.2 L 135.8 134.5 L 130.8 140.2 L 124.9 145.2 L 118.2 149.2 L 110.8 152.3 L 102.9 154.3 L 94.7 155.0 L 86.3 154.5 L 78.0 152.7 L 69.8 149.6 L 62.2 145.3 L 55.1 139.7 L 48.9 133.1 L 43.7 125.5 L 39.6 117.0 L 36.8 107.9 L 35.4 98.4 L 35.5 88.6 L 37.0 78.8 L 40.1 69.2 L 44.6 60.0 L 50.5 51.5 L 57.8 44.0 L 66.2 37.5 L 75.6 32.2 L 85.8 28.4 L 96.6 26.2 L 107.8 25.6 L 119.1 26.7 L 130.2 29.5 L 140.9 34.0 L 150.9 40.2 L 159.9 47.8 L 167.8 56.9 L 174.4 67.1 L 179.4 78.3 L 182.6 90.3 L 184.1 102.8 L 183.6 115.5 L 181.2 128.2 L 176.9 140.4 L 170.8 152.0 L 162.9 162.7 L 153.4 172.1 L 142.4 180.1 L 130.3 186.4 L 117.2 190.9 L 103.5 193.4"/></defs><use href="#edduSpiralPath" class="eddu-portal-spiral-smoke"/><use href="#edduSpiralPath" class="eddu-portal-spiral-core"/></svg></div>'
+ +'<svg class="eddu-portal-spiral" viewBox="0 0 200 200" aria-hidden="true"><defs><linearGradient id="edduPortalGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fde68a"/><stop offset=".45" stop-color="#e879f9"/><stop offset="1" stop-color="#a855f7"/></linearGradient><linearGradient id="edduPortalGradBlue" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#22d3ee"/><stop offset=".45" stop-color="#3b82f6"/><stop offset="1" stop-color="#8b5cf6"/></linearGradient><linearGradient id="edduPortalGradPink" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset=".45" stop-color="#f472b6"/><stop offset="1" stop-color="#e879f9"/></linearGradient><path id="edduSpiralPath" d="M 106.0 100.0 L 106.9 101.0 L 107.5 102.3 L 107.9 103.8 L 108.0 105.5 L 107.8 107.3 L 107.2 109.1 L 106.2 110.9 L 104.9 112.5 L 103.1 114.0 L 101.1 115.3 L 98.7 116.2 L 96.1 116.7 L 93.3 116.8 L 90.4 116.4 L 87.5 115.5 L 84.6 114.1 L 81.9 112.2 L 79.4 109.7 L 77.3 106.8 L 75.6 103.5 L 74.5 99.8 L 73.9 95.8 L 73.9 91.7 L 74.6 87.5 L 76.0 83.3 L 78.1 79.2 L 80.9 75.5 L 84.3 72.1 L 88.3 69.2 L 92.9 66.9 L 97.8 65.2 L 103.1 64.4 L 108.6 64.3 L 114.2 65.2 L 119.7 66.9 L 125.1 69.5 L 130.0 73.0 L 134.5 77.2 L 138.4 82.3 L 141.5 87.9 L 143.7 94.1 L 145.1 100.8 L 145.4 107.6 L 144.6 114.6 L 142.7 121.5 L 139.8 128.2 L 135.8 134.5 L 130.8 140.2 L 124.9 145.2 L 118.2 149.2 L 110.8 152.3 L 102.9 154.3 L 94.7 155.0 L 86.3 154.5 L 78.0 152.7 L 69.8 149.6 L 62.2 145.3 L 55.1 139.7 L 48.9 133.1 L 43.7 125.5 L 39.6 117.0 L 36.8 107.9 L 35.4 98.4 L 35.5 88.6 L 37.0 78.8 L 40.1 69.2 L 44.6 60.0 L 50.5 51.5 L 57.8 44.0 L 66.2 37.5 L 75.6 32.2 L 85.8 28.4 L 96.6 26.2 L 107.8 25.6 L 119.1 26.7 L 130.2 29.5 L 140.9 34.0 L 150.9 40.2 L 159.9 47.8 L 167.8 56.9 L 174.4 67.1 L 179.4 78.3 L 182.6 90.3 L 184.1 102.8 L 183.6 115.5 L 181.2 128.2 L 176.9 140.4 L 170.8 152.0 L 162.9 162.7 L 153.4 172.1 L 142.4 180.1 L 130.3 186.4 L 117.2 190.9 L 103.5 193.4"/></defs><use href="#edduSpiralPath" class="eddu-portal-spiral-nebula"/><use href="#edduSpiralPath" class="eddu-portal-spiral-smoke"/><use href="#edduSpiralPath" class="eddu-portal-spiral-blue" transform="rotate(140 100 100)"/><use href="#edduSpiralPath" class="eddu-portal-spiral-core"/><use href="#edduSpiralPath" class="eddu-portal-spiral-pink" transform="rotate(255 100 100)"/></svg><div class="eddu-portal-core"></div></div>'
  +'<div class="eddu-portal-msgbox"><p class="eddu-portal-label">\u2726 Mensagem do universo \u2726</p><p class="eddu-portal-msg"></p><p class="eddu-portal-abra">Abracadabra</p></div>'
  +'<p class="eddu-portal-skip">Toque para pular</p>';
 var lotus=document.createElement('img');
@@ -3555,7 +3580,7 @@ var msgEl=overlay.querySelector('.eddu-portal-msg');
 if(msgEl)msgEl.textContent=msg;
 if(!document.body)return;
 document.body.appendChild(overlay);
-try{sessionStorage.setItem(FLAG,'1');}catch(e){}
+try{if(window.localStorage&&today)localStorage.setItem(FLAG,JSON.stringify({d:today,u:userKey}));}catch(e){}
 var timers=[];
 function later(fn,ms){timers.push(setTimeout(fn,ms));}
 var done=false;
