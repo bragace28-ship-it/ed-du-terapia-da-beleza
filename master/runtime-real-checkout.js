@@ -14,11 +14,17 @@ function clientOf(c){const x=c?.client||c?.customer||c?.cliente||{};return typeo
 function open(route){return typeof window.openSheet==='function'?window.openSheet(route):typeof window.__masterOpenSheet==='function'?window.__masterOpenSheet(route):false}
 function persist(p){try{localStorage.setItem('eddu_gateway_checkout_pending',JSON.stringify(p))}catch(_){}}
 function providerLabel(g){return g}
+let __edduJwtCache={token:'',at:0};
 async function sessionHeaders(){
- const refreshed=await window.EDDU_NEON_REFRESH_SESSION?.();
- const result=refreshed||await window.EDDU_NEON_GET_SESSION?.();
+ if(window.__EDDU_NEON_SESSION===false)__edduJwtCache={token:'',at:0};
+ if(!window.__EDDU_NEON_SESSION_DATA||!window.__EDDU_USER_ROLE){await window.EDDU_NEON_REFRESH_SESSION?.();}
+ const result=window.__EDDU_NEON_SESSION_DATA||await window.EDDU_NEON_GET_SESSION?.();
  const session=result?.data?.session||result?.session||result;
- const token=await window.EDDU_NEON_GET_ACCESS_TOKEN?.()||session?.token||session?.accessToken||session?.access_token||session?.session?.access_token||session?.data?.session?.access_token;
+ let token=__edduJwtCache.token;
+ if(!token||Date.now()-__edduJwtCache.at>10*60*1000){
+  token=await window.EDDU_NEON_GET_ACCESS_TOKEN?.()||session?.token||session?.accessToken||session?.access_token||session?.session?.access_token||session?.data?.session?.access_token;
+  if(token)__edduJwtCache={token,at:Date.now()};
+ }
  if(!token)throw new Error('Sessão autenticada do Neon indisponível. Entre novamente.');
  return {'Authorization':'Bearer '+token};
 }
@@ -90,9 +96,9 @@ window.__edduOpenGatewayRanking=async function(command){
  setTimeout(async()=>{
   const methodEl=document.getElementById('v52Method'),installmentsEl=document.getElementById('v52RankInstallments'),box=document.getElementById('v52RankBox');
   const render=async()=>{const method=methodEl?.value||'pix',installments=method==='card'?Number(installmentsEl?.value||1):1;if(installmentsEl)installmentsEl.style.display=method==='card'?'block':'none';if(method==='pdv'){box.innerHTML='<div class="option"><span><b>PDV presencial</b><small>Registrar pagamento feito na máquina/PDV.</small></span><strong>›</strong></div><button class="btn primary full" id="v52Pdv" type="button">Registrar pagamento no PDV</button>';document.getElementById('v52Pdv')?.addEventListener('click',()=>window.__edduSelectGateway('PDV'));return}
-   try{const u='/api/payments?mode=rank&amount='+encodeURIComponent(p.amount)+'&method='+method+'&installments='+installments;const r=await fetch(u,{credentials:'include',headers:await sessionHeaders()});const d=await r.json();if(!r.ok||!d.ok)throw new Error(d.error||'Falha ao consultar ranking');const rows=d.ranking||[];box.innerHTML=rows.length?rows.map(x=>'<button class="option gateway-choice" data-gateway="'+esc(x.gateway)+'" style="width:100%;text-align:left;margin:7px 0" type="button"><span><b>'+esc(x.position)+'. '+esc(providerLabel(x.gateway))+'</b><small>'+(x.fee_known?('Líquido estimado: '+money(x.net_amount)+' · taxa '+Number(x.fee_percent).toFixed(2)+'%'):'Conectado · taxa a confirmar')+'</small></span><strong>›</strong></button>').join(''):'<p>Nenhum gateway com credencial disponível no ambiente.</p>';
+   try{const u='/api/payments?mode=rank&amount='+encodeURIComponent(p.amount)+'&method='+method+'&installments='+installments;const ctl=new AbortController();const timer=setTimeout(()=>ctl.abort(),15000);let r;try{r=await fetch(u,{credentials:'include',headers:await sessionHeaders(),signal:ctl.signal})}finally{clearTimeout(timer)}const d=await r.json();if(!r.ok||!d.ok)throw new Error(d.error||'Falha ao consultar ranking');const rows=d.ranking||[];box.innerHTML=rows.length?rows.map(x=>'<button class="option gateway-choice" data-gateway="'+esc(x.gateway)+'" style="width:100%;text-align:left;margin:7px 0" type="button"><span><b>'+esc(x.position)+'. '+esc(providerLabel(x.gateway))+'</b><small>'+(x.fee_known?('Líquido estimado: '+money(x.net_amount)+' · taxa '+Number(x.fee_percent).toFixed(2)+'%'):'Conectado · taxa a confirmar')+'</small></span><strong>›</strong></button>').join(''):(method==='debit_card'?'<p>Débito online não tem gateway habilitado.</p>':'<p>Nenhum gateway com credencial disponível no ambiente.</p>');
     box.querySelectorAll('.gateway-choice').forEach(b=>b.addEventListener('click',e=>{e.preventDefault();window.__edduSelectGateway(b.dataset.gateway,method,installments)}));
-   }catch(e){box.innerHTML='<p>Não foi possível consultar o ranking: '+esc(e.message)+'</p>'}
+   }catch(e){if(/UNAUTHORIZED/i.test(String(e?.message||'')))__edduJwtCache={token:'',at:0};const timedOut=e&&e.name==='AbortError';box.innerHTML='<p>'+(timedOut?'A consulta demorou demais (15 s). Verifique a conexão e tente de novo.':'Não foi possível consultar o ranking: '+esc(e.message))+'</p><button class="btn full" type="button" id="v52RankRetry">Tentar de novo</button>';document.getElementById('v52RankRetry')?.addEventListener('click',render)}
   };
   methodEl?.addEventListener('change',render);installmentsEl?.addEventListener('change',render);render();
  },30);
@@ -111,7 +117,7 @@ window.__edduSelectGateway=function(gateway,method,installments){
   try{
    const body={commandId:p.commandId,clientId:p.client?.id||null,amount:p.amount,gateway,method:p.method,installments:n,customerName:p.client?.name||'Cliente ED & DU',customerEmail:p.client?.email||'',customerPhone:p.client?.phone||'',customerDocument:p.client?.document||'',description:'Comanda '+p.commandId};
    const idem='EDDU-'+p.commandId+'-'+gateway+'-'+p.method+'-'+n;
-   const r=await fetch('/api/payments',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json','Idempotency-Key':idem,...await sessionHeaders()},body:JSON.stringify(body)});
+   const ctl=new AbortController();const timer=setTimeout(()=>ctl.abort(),30000);let r;try{r=await fetch('/api/payments',{method:'POST',credentials:'include',signal:ctl.signal,headers:{'Content-Type':'application/json','Idempotency-Key':idem,...await sessionHeaders()},body:JSON.stringify(body)})}finally{clearTimeout(timer)}
    const d=await r.json().catch(()=>({}));
    if(!r.ok||!d.ok)throw new Error(d.error||'Não foi possível gerar a cobrança.');
    const record={...p,payment:d.payment,checkoutUrl:d.checkoutUrl||null,qrCode:d.qrCode||null,qrCodeBase64:d.qrCodeBase64||null,status:'CHECKOUT_PENDING',createdAt:new Date().toISOString()};
@@ -134,8 +140,9 @@ window.__edduSelectGateway=function(gateway,method,installments){
     toast('Cobrança criada. Aguardando confirmação do gateway.');
    }
   }catch(error){
-   const info=document.getElementById('v52CheckoutInfo');if(info)info.textContent='Falha ao criar cobrança: '+String(error?.message||error);
-   toast('Não foi possível gerar a cobrança: '+String(error?.message||error));
+   const info=document.getElementById('v52CheckoutInfo');
+   if(error&&error.name==='AbortError'){if(info)info.textContent='O provedor demorou para responder (30 s). A cobrança pode ter sido criada — verifique o ranking antes de tentar de novo.';toast('O provedor demorou para responder. Verifique o ranking antes de tentar de novo.');}
+   else{if(info)info.textContent='Falha ao criar cobrança: '+String(error?.message||error);toast('Não foi possível gerar a cobrança: '+String(error?.message||error));}
   }
  })();
 };
