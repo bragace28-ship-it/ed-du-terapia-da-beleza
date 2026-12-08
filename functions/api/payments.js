@@ -96,7 +96,7 @@ async function createPicPay({env,origin,commandId,amount,method,installments,cus
   if(!r.ok)throw new Error(data?.errors?.message||data?.error?.message||'PicPay recusou a criação do Link de Pagamento.');
   const url=String(data?.link||'');
   if(!url)throw new Error('PicPay criou uma resposta sem link de pagamento.');
-  return {checkoutUrl:url,externalId:String(data?.paymentLinkId||data?.id||''),providerData:{...data,order_number:order,linkApi:true}};
+  const linkId=String(data?.paymentLinkId||data?.id||url.match(/\\/p\\/([^/?]+)/)?.[1]||'');\n  return {checkoutUrl:url,externalId:linkId,providerData:{...data,paymentLinkId:linkId,order_number:order,linkApi:true}};
 }
 
 export async function onRequestGet({request,env}){
