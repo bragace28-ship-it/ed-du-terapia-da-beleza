@@ -37,6 +37,7 @@ const validationFiles=[
   'functions/api/client/dashboard.js',
   'functions/api/payables.js',
   'functions/api/_lib/payment-settlement.js',
+  'functions/api/_lib/gateway-reference.js',
   'functions/api/drive/photo-upload.js',
   'functions/api/drive/photo-download.js',
   'master/runtime-invoice-ocr.js',

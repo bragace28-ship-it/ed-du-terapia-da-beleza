@@ -52,6 +52,7 @@ const apiFiles=[
   'functions/api/payables.js',
   'functions/api/drive/photo-upload.js',
   'functions/api/drive/photo-download.js',
+  'functions/api/_lib/gateway-reference.js',
   'functions/api/webhooks/asaas.js'
 ];
 

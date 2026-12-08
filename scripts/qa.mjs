@@ -1,4 +1,5 @@
 import {readFile} from 'node:fs/promises';
+import {gatewayReference} from '../functions/api/_lib/gateway-reference.js';
 
 const html = await readFile('dist/index.html','utf8');
 const release = JSON.parse(await readFile('dist/version.json','utf8'));
@@ -252,6 +253,9 @@ console.log('Anamnesis per-appointment, Drive media and client privacy QA: PASS'
 // Frente 3 — cores do ranking: verde → laranja → amarelo → vermelho, sem mudar taxas.
 if (!commandCheckoutSource.includes('eddu-rank-1') || !commandCheckoutSource.includes('eddu-rank-4') || !commandCheckoutSource.includes('Maior líquido'))
   throw new Error('Gateway ranking must carry the net-value color scale (green to red).');
+// Correção dez/2026 — a Simulação usa a mesma escala (antes as linhas eram brancas).
+if (!html.includes('eddu-rank-${pos}') || !html.includes('Maior líquido') || !commandCheckoutSource.includes('__edduEnsureGatewayRankStyles'))
+  throw new Error('Simulation ranking must use the same net-value color scale as checkout.');
 console.log('Gateway ranking colors QA: PASS');
 
 // Frente 5 — ver-como-cliente: seletor, botão de volta só na prévia da equipe.
@@ -269,3 +273,19 @@ if (!clientPortalRuntimeSource.includes('eddu-ip-rule-value') || !clientPortalRu
 if (clientPortalRuntimeSource.includes('rgba(74,30,110,.9)'))
   throw new Error('VIP card must not keep the dark purple corner gradient.');
 console.log('Colorful VIP card QA: PASS');
+
+// Correção dez/2026 — rodada de correção (Asaas ≤48, PagBank trim, agenda re-sync, erro visível).
+const fixRefCases=[['c29e9757-8082-4dc5-836c-15445914ba9a','Asaas','pix',1],['c29e9757-8082-4dc5-836c-15445914ba9a','Asaas','card',12],['c29e9757-8082-4dc5-836c-15445914ba9a','PagBank','card',1],['c29e9757-8082-4dc5-836c-15445914ba9a','Stripe','card',1]].map(([c,g,m,i])=>gatewayReference(c,g,m,i));
+if (fixRefCases.some(r=>r.length>48)) throw new Error('Gateway reference must fit the 48-character Asaas Idempotency-Key limit.');
+if (new Set(fixRefCases).size!==fixRefCases.length) throw new Error('Gateway references must be distinct per (command, gateway, method, installments).');
+if (!paymentApiSource.includes('gatewayReference(commandId,gatewayName,method,installments)') || paymentApiSource.includes(').slice(0,64)'))
+  throw new Error('Payments API must use the hashed gateway reference instead of the 64-char slice.');
+if (!paymentApiSource.includes("String(env.PAGBANK_TOKEN||'').trim()") || !paymentApiSource.includes("String(env.ASAAS_API_KEY||'').trim()") || !paymentApiSource.includes("String(env.STRIPE_SECRET_KEY||'').trim()"))
+  throw new Error('Gateway credentials must be trimmed before use.');
+if (!agendaWorkflowSource.includes('resolveAppointment') || !agendaWorkflowSource.includes('fetchAppointmentFromNeon') || !agendaWorkflowSource.includes('showLifecycleError') || !agendaWorkflowSource.includes('edduAttendanceError'))
+  throw new Error('Agenda lifecycle must resolve appointments from Neon and show errors visibly.');
+if (!agendaSyncSource.includes('post-appointment verify failed'))
+  throw new Error('Appointment creation must verify the saved appointment in Neon after re-sync.');
+if (!html.includes('edduAgendaError'))
+  throw new Error('Agenda screen must carry the visible lifecycle error element.');
+console.log('Fix round (Asaas reference, PagBank trim, agenda re-sync, visible errors) QA: PASS');

@@ -2753,7 +2753,7 @@ views.payments=()=>`<h2>Pagamentos</h2><p class="sub">Suas cobranças aparecem a
     syncAgendaCalendarM();
     const arr=agendaAppointmentsM(selectedDayM),blocks=agendaBlockedM(selectedDayM),d=new Date(selectedDayM+'T12:00:00');
     let y=calCursorM.getFullYear(),mn=calCursorM.getMonth(),first=new Date(y,mn,1),days=new Date(y,mn+1,0).getDate(),start=(first.getDay()+6)%7,labels=['SEG','TER','QUA','QUI','SEX','SÁB','DOM'];
-    let h='<h2>Minha agenda</h2><div class="kpis"><div class="kpi"><b>'+arr.length+'</b><small>Atendimentos no dia</small></div><div class="kpi"><b>'+blocks.length+'</b><small>Bloqueios no dia</small></div></div>';
+    let h='<h2>Minha agenda</h2><div id="edduAgendaError" role="alert" style="display:'+(window.__edduAttendanceError?'block':'none')+';color:#b42318;font-weight:600;margin:8px 0">'+escM(window.__edduAttendanceError||'')+'</div><div class="kpis"><div class="kpi"><b>'+arr.length+'</b><small>Atendimentos no dia</small></div><div class="kpi"><b>'+blocks.length+'</b><small>Bloqueios no dia</small></div></div>';
     h+='<div class="action-row"><button class="btn primary" onclick="openAgendaAddM(\''+selectedDayM+'\')">＋ Adicionar agendamento</button><button class="btn" onclick="openAgendaBlockM(\''+selectedDayM+'\')">⏱ Bloquear horário</button></div>';
     h+='<div class="calendar"><div class="cal-head"><button onclick="masterAgendaPrevMonth()">‹</button><div class="cal-title">'+first.toLocaleDateString('pt-BR',{month:'long',year:'numeric'})+'</div><button onclick="masterAgendaNextMonth()">›</button></div><div class="cal-week">'+labels.map(x=>'<span>'+x+'</span>').join('')+'</div><div class="cal-grid">';
     for(let i=0;i<start;i++)h+='<button class="cal-day muted" disabled></button>';
@@ -3185,6 +3185,10 @@ views.payments=()=>`<h2>Pagamentos</h2><p class="sub">Suas cobranças aparecem a
       if(list.length>before){
         await sync(list[list.length-1],'create');
       }
+      /* Correção dez/2026 — após criar o agendamento, força a re-sincronização
+         com o Neon, para a agenda não mostrar o dia vazio (o agendamento existe
+         no Neon, mas a lista local estava desatualizada). */
+      try{await window.EDDU_NEON_SYNC?.();}catch(e){console.error('[EDDU] post-appointment sync failed',e);}
       return result;
     };
   }
@@ -3457,9 +3461,15 @@ views.payments=()=>`<h2>Pagamentos</h2><p class="sub">Suas cobranças aparecem a
   }
   function lotusSvg(){return `<svg viewBox="0 0 260 150" xmlns="http://www.w3.org/2000/svg" aria-label="Flor de lótus ED & DU"><defs><linearGradient id="lg" x1="0" x2="1"><stop stop-color="#6f2dbd"/><stop offset="1" stop-color="#b43cff"/></linearGradient></defs><rect width="260" height="150" rx="24" fill="#faf6ff"/><path d="M130 122 C90 122 54 105 42 80 C72 84 96 96 110 105 C94 81 92 55 101 38 C119 57 127 72 130 94 C133 72 141 57 159 38 C168 55 166 81 150 105 C164 96 188 84 218 80 C206 105 170 122 130 122Z" fill="url(#lg)"/><path d="M130 122 C110 112 95 99 87 82 C104 85 118 94 130 105 C142 94 156 85 173 82 C165 99 150 112 130 122Z" fill="#8f4de0"/></svg>`}
   window.v17CalcGateway=window.v17CalcGateway||function(){
-    const amount=Number(document.getElementById('gAmount')?.value||0),method=document.getElementById('gMethod')?.value||'card',inst=Number(document.getElementById('gInst')?.value||1); 
+    const amount=Number(document.getElementById('gAmount')?.value||0),method=document.getElementById('gMethod')?.value||'card',inst=Number(document.getElementById('gInst')?.value||1);
     const rows=ranking(amount,method,inst); const el=document.getElementById('gRanking'); if(!el)return;
-    el.innerHTML=rows.map((x,i)=>`<div class="option"><span><b>${i===0?'🥇 ':i===1?'🥈 ':i===2?'🥉 ':''}${esc(x.gateway)}</b><small>${(x.rate*100).toFixed(2)}% · ${inst}x · líquido ${brl(x.net)}</small></span><b>${brl(x.fee)} taxa</b></div>`).join('');
+    /* Correção dez/2026 — Simulação com a mesma escala de cores do ranking do
+       checkout (frente 3): verde = maior líquido, laranja, amarelo, vermelho =
+       menor líquido, com selo "Maior líquido" no 1º lugar. Só visual — nenhuma
+       taxa muda aqui. */
+    if(typeof window.__edduEnsureGatewayRankStyles==='function')window.__edduEnsureGatewayRankStyles();
+    const dots={1:'#2e7d32',2:'#ef6c00',3:'#f9a825',4:'#c62828'};
+    el.innerHTML='<p class="sub"><b>Verde</b> = maior líquido · <b>laranja</b> · <b>amarelo</b> · <b style="color:#c62828">vermelho</b> = menor líquido.</p>'+rows.map((x,i)=>{const pos=Math.min(i+1,4);return `<div class="option gateway-choice eddu-rank-${pos}"><span><b><span class="eddu-rank-dot" style="background:${dots[pos]}"></span>${i===0?'🥇 ':i===1?'🥈 ':i===2?'🥉 ':''}${esc(x.gateway)}${i===0?' <span class="eddu-rank-tag">· Maior líquido</span>':''}</b><small>${(x.rate*100).toFixed(2)}% · ${inst}x · líquido ${brl(x.net)}</small></span><b>${brl(x.fee)} taxa</b></div>`}).join('');
   };
   window.v17CreateQuote=function(){
     const service=document.getElementById('qService')?.value||serviceList()[0].name; const length=document.getElementById('qLength')?.value||'Médio'; const client=document.getElementById('qClient')?.value?.trim()||''; const obs=document.getElementById('qNotes')?.value?.trim()||''; const valid=document.getElementById('qValid')?.value||new Date().toISOString().slice(0,10);

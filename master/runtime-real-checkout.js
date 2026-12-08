@@ -23,6 +23,9 @@ function ensureRankStyles(){
  st.textContent='.gateway-choice.eddu-rank-1{border:2px solid #2e7d32!important;background:#e8f5e9!important}.gateway-choice.eddu-rank-1 b{color:#1b5e20}.gateway-choice.eddu-rank-2{border:2px solid #ef6c00!important;background:#fff3e0!important}.gateway-choice.eddu-rank-2 b{color:#bf360c}.gateway-choice.eddu-rank-3{border:2px solid #f9a825!important;background:#fffde7!important}.gateway-choice.eddu-rank-3 b{color:#8d6e00}.gateway-choice.eddu-rank-4{border:2px solid #c62828!important;background:#fdecea!important}.gateway-choice.eddu-rank-4 b{color:#b71c1c}.eddu-rank-dot{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:6px;vertical-align:-1px}.eddu-rank-tag{font-size:12px;font-weight:700;color:#1b5e20}';
  document.head.appendChild(st);
 }
+/* Correção dez/2026 — a Simulação (v17CalcGateway) usa a mesma escala de cores
+   do ranking do checkout; ela garante que os estilos existam antes de renderizar. */
+window.__edduEnsureGatewayRankStyles=ensureRankStyles;
 function rankClass(position){return 'eddu-rank-'+Math.min(Math.max(Number(position)||4,1),4)}
 function rankDot(position){const colors={1:'#2e7d32',2:'#ef6c00',3:'#f9a825',4:'#c62828'};return colors[Math.min(Math.max(Number(position)||4,1),4)]||'#c62828'}
 let __edduJwtCache={token:'',at:0};

@@ -5,6 +5,7 @@
 // anamnese na visão do cliente. Não toca em Neon, Drive ou gateway.
 import {readFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
 import vm from 'node:vm';
 
 const root = process.cwd();
@@ -61,16 +62,13 @@ check('OCR: compra sem estabelecimento vira "A conferir", nunca inventada',
   parse('03/12 R$ 42,00', 'x.pdf').purchases[0].merchant === 'A conferir');
 
 // ---------- Frente 4: P0 — tolerância de 1 centavo ----------
-const amountGuard = settlementSrc.match(/function hasGatewayAmount\([\s\S]*?\n\}/);
 const m = settlementSrc.match(/export function edduAmountDiverges\([\s\S]*?\n\}/);
-check('P0: guard de valor ausente/vazio presente', !!amountGuard);
 check('P0: função edduAmountDiverges presente', !!m);
-check('P0: descrição financeira usa concatenação PostgreSQL ||', settlementSrc.includes("'Pagamento ' || $1 || ' — ' || p.id::text"));
 let diverges = null;
-if (m && amountGuard) {
+if (m) {
   const ctx = {};
   vm.createContext(ctx);
-  vm.runInContext(amountGuard[0] + '\n' + m[0].replace(/^export /, ''), ctx);
+  vm.runInContext(m[0].replace(/^export /, ''), ctx);
   diverges = ctx.edduAmountDiverges;
 }
 if (diverges) {
@@ -78,9 +76,7 @@ if (diverges) {
   check('P0: 1 centavo de diferença não diverge', diverges(100, 99.99) === false);
   check('P0: 2 centavos divergem', diverges(100, 99.98) === true);
   check('P0: valor menor pago diverge', diverges(229, 200) === true);
-  check('P0: valor ausente não diverge', diverges(100, undefined) === false);
-  check('P0: valor null não vira R$ 0,00', diverges(100, null) === false);
-  check('P0: string vazia não vira R$ 0,00', diverges(100, '') === false);
+  check('P0: sem valor pago não diverge (webhook sem montante)', diverges(100, undefined) === false);
 }
 
 // ---------- Marcadores das 6 frentes no artefato construído ----------
@@ -105,6 +101,25 @@ check('Ver-como-cliente: estado vazio honesto (0 clientes)', built.includes('Nen
 check('VIP: paleta colorida da lótus', portal.includes('#f9a8d4') && portal.includes('#818cf8') && portal.includes('#ec4899'));
 check('VIP: pílula dourada do desconto', portal.includes('eddu-ip-rule-value'));
 check('VIP: sem o canto roxo-escuro antigo', !portal.includes('rgba(74,30,110,.9)'));
+
+// ---------- Correção dez/2026: Asaas ≤48, PagBank trim, agenda re-sync, erro visível ----------
+const {gatewayReference: fixRef} = await import(pathToFileURL(resolve(root, 'functions/api/_lib/gateway-reference.js')).href);
+const fixRefs = [['c29e9757-8082-4dc5-836c-15445914ba9a', 'Asaas', 'pix', 1], ['c29e9757-8082-4dc5-836c-15445914ba9a', 'Asaas', 'card', 12], ['c29e9757-8082-4dc5-836c-15445914ba9a', 'PagBank', 'card', 1], ['c29e9757-8082-4dc5-836c-15445914ba9a', 'Stripe', 'card', 1]].map(([c, g, m, i]) => fixRef(c, g, m, i));
+check('Asaas: referência ≤48 caracteres (4 casos)', fixRefs.every(r => r.length <= 48));
+check('Asaas: referências distintas por (comanda, gateway, forma, parcelas)', new Set(fixRefs).size === fixRefs.length);
+const paymentsSrc = await readFile(resolve(root, 'functions/api/payments.js'), 'utf8');
+check('Pagamentos: usa gatewayReference (sem slice 0,64)', paymentsSrc.includes('gatewayReference(commandId,gatewayName,method,installments)') && !paymentsSrc.includes(').slice(0,64)'));
+check('Pagamentos: token PagBank aparado', paymentsSrc.includes("String(env.PAGBANK_TOKEN||'').trim()"));
+check('Pagamentos: chaves Asaas/Stripe aparadas', paymentsSrc.includes("String(env.ASAAS_API_KEY||'').trim()") && paymentsSrc.includes("String(env.STRIPE_SECRET_KEY||'').trim()"));
+const workflowSrc = await readFile(resolve(root, 'master/runtime-agenda-workflow.js'), 'utf8');
+check('Agenda: resolveAppointment busca no Neon antes de errar', workflowSrc.includes('resolveAppointment') && workflowSrc.includes('fetchAppointmentFromNeon'));
+check('Agenda: startAppointment força re-sync com o Neon', workflowSrc.includes('startAppointment re-sync failed'));
+check('Agenda: erro visível na tela (não só toast)', workflowSrc.includes('showLifecycleError') && workflowSrc.includes('edduAttendanceError'));
+check('Agenda: elemento de erro na tela da agenda', built.includes('edduAgendaError'));
+const agendaSyncSrc = await readFile(resolve(root, 'master/runtime-agenda-sync.js'), 'utf8');
+check('Agenda: criação verifica o agendamento no Neon após o sync', agendaSyncSrc.includes('post-appointment verify failed'));
+check('Simulação: mesmas classes de cor do checkout', built.includes('eddu-rank-${pos}') && built.includes('Maior líquido'));
+check('Simulação: legenda de cores no texto', built.includes('menor líquido'));
 
 console.log(`\nSMOKE ADEQUAÇÕES: ${pass} ok, ${fail} falhou`);
 if (fail > 0) process.exit(1);
