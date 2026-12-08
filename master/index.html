@@ -637,7 +637,7 @@ body.sheet-open .client-main-actions-v9,body.sheet-open .client-main-actions-v10
 .nav-overlay{position:absolute;left:0;top:86.7%;width:100%;height:8.7%;z-index:150;display:grid;grid-template-columns:repeat(4,1fr);pointer-events:none}
 .nav-overlay button{border:0;background:transparent;pointer-events:auto;cursor:pointer}
 .pro-performance-hot{position:absolute;left:4%;top:37.35%;width:92%;height:14.75%;z-index:145;border:0;background:transparent;cursor:pointer}
-.performance-card-overlay{position:absolute;left:5%;top:37.5%;width:90%;height:14.4%;z-index:140;border-radius:20px;background:rgba(255,255,255,.97);border:1px solid rgba(111,50,151,.16);box-shadow:0 6px 18px rgba(89,33,117,.14);padding:11px 15px;color:#5f2194;pointer-events:none;box-sizing:border-box}
+.performance-card-overlay{position:absolute;left:5%;top:37.5%;width:90%;height:14.4%;z-index:140;border-radius:20px;background:#fff;border:1px solid rgba(111,50,151,.16);box-shadow:0 6px 18px rgba(89,33,117,.14);padding:11px 15px;color:#5f2194;pointer-events:none;box-sizing:border-box}
 .performance-card-overlay .pc-title{font-weight:900;font-size:14px;line-height:1.1;letter-spacing:.1px}.performance-card-overlay .pc-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin-top:7px}.performance-card-overlay .pc-k{background:#f7effb;border-radius:12px;padding:6px 4px;text-align:center}.performance-card-overlay b{font-size:15px}.performance-card-overlay small{display:block;font-size:9px;color:#6c6271;margin-top:2px}.performance-card-overlay .pc-bar{height:7px;background:#ece8ef;border-radius:99px;overflow:hidden;margin:7px 0 4px}.performance-card-overlay .pc-bar i{display:block;height:100%;width:18.3%;background:linear-gradient(90deg,#8b2bd2,#43d979);border-radius:99px}.performance-card-overlay .pc-goal{font-size:9px;text-align:center;color:#5d5362;font-weight:700}
 @media(max-width:500px){.performance-card-overlay{padding:9px 11px}.performance-card-overlay .pc-title{font-size:12px}.performance-card-overlay .pc-grid{gap:4px}.performance-card-overlay .pc-k{padding:5px 2px}.performance-card-overlay b{font-size:14px}.performance-card-overlay small{font-size:8px}.performance-card-overlay .pc-bar{margin:6px 0 3px;height:6px}.performance-card-overlay .pc-goal{font-size:8px}}
 </style>
@@ -777,6 +777,7 @@ window.edduShowProHome=function(which){
   var showOld=which==='old';
   hub.style.display=showOld?'none':'';
   old.hidden=!showOld;
+  if(showOld)setTimeout(function(){if(window.EDDU_CLIENT_IDENTITY_REFRESH)window.EDDU_CLIENT_IDENTITY_REFRESH();},50);
   window.scrollTo(0,0);
   return true;
 };
@@ -1283,7 +1284,7 @@ views.payments=()=>`<h2>Pagamentos</h2><p class="sub">Suas cobranças aparecem a
   views.reactivation=()=>`<h2>Clientes para reativar</h2><p class="sub">Lista de clientes sem atendimento recente para ação comercial do profissional.</p>${[['Juliana','último atendimento há 34 dias'],['Camila','último atendimento há 41 dias'],['Renata','último atendimento há 48 dias'],['Paula','último atendimento há 56 dias'],['Fernanda','último atendimento há 63 dias']].map(x=>`<div class="option"><span><b>${x[0]}</b><small>${x[1]}</small></span><button class="btn" onclick="reactivateClient('${x[0]}')">Reativar</button></div>`).join('')}<button class="btn full" onclick="openSheet('performance')">← Voltar ao desempenho</button>`;
   window.reactivateClient=function(n){const msg=`Olá, ${n}! Sentimos sua falta na ED & DU | Terapia da Beleza. Quer agendar seu próximo atendimento?`;window.open('https://wa.me/'+WA_NUMBER+'?text='+encodeURIComponent(msg),'_blank');toast('Mensagem de reativação preparada para '+n)};
   /* Força os botões de troca de perfil a usarem uma única função, sem depender da arte. */
-  window.switchRole=function(r){const c=document.getElementById('client'),p=document.getElementById('professional');if(!c||!p)return;c.classList.toggle('active',r==='client');p.classList.toggle('active',r==='professional');closeSheet();window.scrollTo(0,0);toast(r==='client'?'Área do cliente':'Área do profissional');};
+  window.switchRole=function(r){const c=document.getElementById('client'),p=document.getElementById('professional');if(!c||!p)return;c.classList.toggle('active',r==='client');p.classList.toggle('active',r==='professional');c.hidden=r!=='client';p.hidden=r!=='professional';closeSheet();window.scrollTo(0,0);toast(r==='client'?'Área do cliente':'Área do profissional');};
   /* Navegação do cliente também recebe uma camada de toque direta sobre a arte. */
   if(c&&!c.querySelector('.nav-overlay')){const n=document.createElement('nav');n.className='nav-overlay';n.innerHTML=`<button aria-label="Início" onclick="closeSheet();window.scrollTo(0,0)"></button><button aria-label="Agendar" onclick="openSheet('booking')"></button><button aria-label="Documentos" onclick="openSheet('documents')"></button><button aria-label="Pagamentos" onclick="openSheet('payments')"></button>`;c.appendChild(n);}
 })();
@@ -3562,7 +3563,7 @@ function mount(){
  updateV44Badge();
 }
 const oldSwitch=window.switchRole;
-window.switchRole=function(r){if(typeof oldSwitch==='function')oldSwitch(r);setTimeout(mount,80)};
+window.switchRole=function(r){if(typeof oldSwitch==='function')oldSwitch(r);setTimeout(function(){mount();if(window.EDDU_CLIENT_IDENTITY_REFRESH)window.EDDU_CLIENT_IDENTITY_REFRESH();},80)};
 setTimeout(mount,120);
 window.addEventListener('eddu-client-data-loaded',()=>setTimeout(updateV44Badge,50));
 window.addEventListener('eddu-neon-client-authenticated',()=>setTimeout(mount,80));

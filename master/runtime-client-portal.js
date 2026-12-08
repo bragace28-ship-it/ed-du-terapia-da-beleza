@@ -91,9 +91,10 @@
   if(document.getElementById('eddu-client-identity-css'))return;
   const style=document.createElement('style');style.id='eddu-client-identity-css';
   style.textContent=
-   '.eddu-identity-greeting{position:absolute;left:5%;top:17.2%;width:64%;height:5.8%;z-index:120;display:flex;align-items:center;background:linear-gradient(180deg,#fff,#fdfaff);border-radius:12px;padding:0 2%;box-sizing:border-box;font-weight:800;color:#2b1245;font-size:6.4vw;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}'+
+   '.eddu-identity-greeting{position:absolute;left:5%;top:13.5%;width:64%;height:5.8%;z-index:120;display:flex;align-items:center;background:linear-gradient(180deg,#fff,#fdfaff);border-radius:12px;padding:0 2%;box-sizing:border-box;font-weight:800;color:#2b1245;font-size:6.4vw;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}'+
    '.eddu-identity-greeting .eddu-identity-name{color:#7b2fbe;overflow:hidden;text-overflow:ellipsis}'+
-   '.eddu-identity-points{position:absolute;left:5%;top:27.6%;width:90%;height:15.9%;z-index:120;background:#fff;border-radius:18px;box-shadow:0 6px 18px rgba(89,33,117,.10);border:1px solid rgba(111,50,151,.10);padding:2% 3.5%;box-sizing:border-box;color:#2b1245}'+
+   '.eddu-identity-greeting.eddu-identity-greeting--old{top:15.0%;height:4.8%}'+
+   '.eddu-identity-points{position:absolute;left:5%;top:24.8%;width:90%;height:15.8%;z-index:120;background:#fff;border-radius:18px;box-shadow:0 6px 18px rgba(89,33,117,.10);border:1px solid rgba(111,50,151,.10);padding:2% 3.5%;box-sizing:border-box;color:#2b1245}'+
    '.eddu-identity-points .eddu-ip-head{display:flex;align-items:center;gap:2%}'+
    '.eddu-identity-points .eddu-ip-star{flex:0 0 auto;width:9vw;height:9vw;max-width:44px;max-height:44px;border-radius:50%;background:linear-gradient(145deg,#b53be8,#6e21b2);color:#fff;display:flex;align-items:center;justify-content:center;font-size:5vw}'+
    '.eddu-identity-points .eddu-ip-label{font-size:2.7vw;font-weight:800;letter-spacing:.4px;color:#5b3a68}'+
@@ -138,6 +139,7 @@
   if(!host)return;
   let el=host.querySelector(':scope > .eddu-identity-greeting');
   if(!el){el=document.createElement('div');el.className='eddu-identity-greeting';host.appendChild(el);}
+  el.classList.toggle('eddu-identity-greeting--old',host.id==='eddu-old-home');
   const name=identity?.name||null;
   el.innerHTML=name?('Olá, <span class="eddu-identity-name">'+esc(name)+'.</span>'):'Olá!';
  }
