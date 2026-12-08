@@ -104,7 +104,7 @@
       : '<p class="sub">Nenhum profissional cadastrado no Neon. Cadastre agora para liberar a Agenda.</p><button type="button" class="btn full" onclick="window.openAgendaProfessionalCreateM()">＋ Cadastrar novo profissional</button><select id="aptProfessionalId" required disabled><option value="">Profissional indisponível</option></select>';
     window.__EDDU_APT_SELECTED_SERVICE_IDS = pendingServiceIds.filter(id=>services.some(item=>item.id===id));
     const serviceField = services.length
-      ? '<div id="aptServicePicker"><div class="row"><select id="aptServiceSelect" style="flex:1;min-width:0"><option value="">Selecione um serviço</option>'+services.map(item=>'<option value="'+escapeHtml(item.id)+'">'+escapeHtml(item.name)+' · '+money(item.price_base??item.price??0)+' · '+Number(item.duration_minutes||60)+' min</option>').join('')+'</select><button type="button" class="btn primary" id="edduAddAppointmentService">Adicionar</button></div><div id="aptServicesSelected" style="display:grid;gap:8px;margin-top:10px"></div><div id="aptServicesSummary" class="card" style="margin-top:10px"></div></div>'
+      ? '<div id="aptServicePicker"><div class="row"><select id="aptServiceSelect" style="flex:1;min-width:0"><option value="">Selecione um serviço</option>'+services.map(item=>'<option value="'+escapeHtml(item.id)+'">'+escapeHtml(item.name)+' · '+money(item.price_base??item.price??0)+' · '+Number(item.duration_minutes||60)+' min</option>').join('')+'</select><button type="button" class="btn primary" id="edduAddAppointmentService">Adicionar</button></div><div id="aptServicesSelected" style="display:grid;gap:8px;margin-top:10px"></div><div id="aptServicesSummary" class="card" style="margin-top:10px"></div></div><button type="button" class="btn full" onclick="window.openAgendaServiceCreateM()">＋ Cadastrar novo serviço (combo personalizado)</button>'
       : '<p class="sub">Nenhum serviço cadastrado no Neon. Cadastre agora para liberar a Agenda.</p><button type="button" class="btn full" onclick="window.openAgendaServiceCreateM()">＋ Cadastrar serviço</button>';
     window.__EDDU_PENDING_PROFESSIONAL_ID = null;
     window.__EDDU_PENDING_SERVICE_ID = null;
@@ -195,6 +195,11 @@
     } catch(e) { console.error('[EDDU] professional create failed',e); fail('Não foi possível cadastrar o profissional: '+String(e?.message||e)); }
   };
   window.openAgendaServiceCreateM = function () {
+    // Guarda o que já foi preenchido no agendamento para voltar com tudo (o cadastro
+    // do serviço abre outra tela e o formulário seria remontado do zero).
+    if ($('aptClientId')?.value) window.__EDDU_PENDING_CLIENT_ID = $('aptClientId').value;
+    if ($('aptProfessionalId')?.value) window.__EDDU_PENDING_PROFESSIONAL_ID = $('aptProfessionalId').value;
+    if (Array.isArray(window.__EDDU_APT_SELECTED_SERVICE_IDS)) window.__EDDU_PENDING_SERVICE_IDS = window.__EDDU_APT_SELECTED_SERVICE_IDS.slice();
     const date = $('aptDate')?.value || window.selectedDayM || localDate(new Date());
     window.views.agendaServiceCreate = () =>
       '<h2>Novo serviço</h2><p class="sub">Cadastre o procedimento e sua duração. O registro será salvo no Neon.</p>'+
@@ -357,7 +362,10 @@
   function clientAppointmentsView() {
     refreshLocalAppointments();
     const email = currentClientEmail();
-    const client = email ? rows('clients').find(x => String(x.email || '').trim().toLowerCase() === email) : null;
+    const previewId = window.__EDDU_CLIENT_PREVIEW_ID || null;
+    const client = previewId
+      ? rows('clients').find(x => x.id === previewId) || null
+      : (email ? rows('clients').find(x => String(x.email || '').trim().toLowerCase() === email) : null);
     if (!client) return '<h2>Meus agendamentos</h2><p class="sub">Não foi possível vincular este acesso a um cadastro de cliente. Solicite ao salão a associação do e-mail da sua conta ao cadastro.</p>';
     const items = rows('appointments').map(hydrateAppointment).filter(x => x.client_id === client.id).sort((a,b) => String(a.starts_at).localeCompare(String(b.starts_at)));
     if (!items.length) return '<h2>Meus agendamentos</h2><p class="sub">Você ainda não possui agendamentos.</p>';
@@ -370,7 +378,13 @@
   window.addEventListener('eddu-neon-data-loaded', event => {
     if (event.detail?.entity === 'appointments' || event.detail?.entity === 'appointment_services' || event.detail?.entity === 'clients' || event.detail?.entity === 'professionals' || event.detail?.entity === 'services') refreshLocalAppointments();
   });
-  window.addEventListener('eddu-neon-sync-complete', refreshLocalAppointments);
+  window.addEventListener('eddu-neon-sync-complete', () => {
+    refreshLocalAppointments();
+    // O calendário aberto antes do fim do sync mostrava todos os dias livres: sem
+    // re-render, os agendamentos só apareciam depois de adicionar um novo.
+    const view = document.getElementById('view');
+    if (view && view.querySelector('.cal-day') && typeof window.render === 'function') window.render('agenda');
+  });
   const priorAppointmentsView = window.views?.appointments;
   if (window.views) window.views.appointments = clientAppointmentsView;
   window.addEventListener('eddu-neon-session-changed', () => {

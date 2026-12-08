@@ -96,6 +96,10 @@
         if(result?.error)throw new Error(result.error.message||'Não foi possível validar a sessão.');
         const session=result?.data?.session||null;
         const user=session?.user||{};
+        /* Portal cósmico: grava o último usuário conhecido neste aparelho
+           (localStorage) para a mensagem por pessoa por dia — o portal toca
+           antes do login e lê esta chave. Só grava com sessão real. */
+        try{if(session&&user&&(user.email||user.name||user.id)&&window.localStorage)localStorage.setItem('eddu_portal_last_user_v1',JSON.stringify({email:String(user.email||''),name:String(user.name||''),id:String(user.id||'')}));}catch(e){}
         const nextKey=session?String(user.id||'')+':'+String(user.emailVerified===true):null;
         const previousRole=window.__EDDU_USER_ROLE||null;
         window.__EDDU_NEON_SESSION=!!session;
