@@ -20,7 +20,7 @@ export function edduAmountDiverges(expected, paid) {
   return Math.abs(Math.round(Number(expected) * 100) - Math.round(Number(paid) * 100)) > 1;
 }
 
-export async function settlePayment({env,provider,eventId,eventType,payload,externalIds=[],reference='',paid,status='PENDING',paidAmount=null}){
+export async function settlePayment({env,provider,eventId,eventType,payload,externalIds=[],reference='',paid,status='PENDING',paidAmount=null,refundAmount=null}){
  if(!env.NEON_DATABASE_URL)throw new Error('NEON_DATABASE_URL_NOT_CONFIGURED');
  const sql=neon(env.NEON_DATABASE_URL);
  const id=String(eventId||reference||externalIds[0]||crypto.randomUUID()).slice(0,240);
@@ -42,23 +42,36 @@ export async function settlePayment({env,provider,eventId,eventType,payload,exte
  }
  const effectivePaid=divergence?false:!!paid;
  const effectiveStatus=divergence?'PENDING':String(status||'PENDING').toUpperCase();
+ const refundValue=hasGatewayAmount(refundAmount)&&Number(refundAmount)>0?Math.round(Number(refundAmount)*100)/100:null;
  const result=await sql.query(`
  WITH evt AS (
   INSERT INTO public.webhook_events(provider,event_id,event_type,signature_valid,processed,payload)
   VALUES ($1,$2,$3,true,false,$4::jsonb)
   ON CONFLICT(provider,event_id) DO UPDATE SET payload=EXCLUDED.payload,event_type=EXCLUDED.event_type WHERE public.webhook_events.processed=false RETURNING event_id
  ), pay AS (
-  UPDATE public.payments p SET status=CASE WHEN upper(p.status) IN ('PAID','RECEIVED','CONFIRMED','PAYED','SETTLED') THEN p.status ELSE $5 END,
+  UPDATE public.payments p SET
+   status=CASE
+    WHEN $10::numeric IS NOT NULL AND COALESCE((p.metadata->>'refundedAmount')::numeric,0)+$10::numeric>=p.amount-0.01 THEN 'REFUNDED'
+    WHEN $10::numeric IS NOT NULL THEN 'PARTIALLY_REFUNDED'
+    WHEN upper(p.status) IN ('PAID','RECEIVED','CONFIRMED','PAYED','SETTLED') AND $5 NOT IN ('CHARGEBACK','EXPIRED','REFUNDED','PARTREFUNDED','PARTIALLY_REFUNDED') THEN p.status
+    ELSE $5 END,
    paid_at=CASE WHEN $6 THEN COALESCE(p.paid_at,now()) ELSE p.paid_at END,
-   metadata=COALESCE(p.metadata,'{}'::jsonb)||jsonb_build_object('lastWebhook',$4::jsonb,'webhookEventId',$2,'webhookReceivedAt',now())||CASE WHEN $9::jsonb IS NOT NULL THEN jsonb_build_object('amountDivergence',$9::jsonb) ELSE '{}'::jsonb END,
+   metadata=COALESCE(p.metadata,'{}'::jsonb)||jsonb_build_object('lastWebhook',$4::jsonb,'webhookEventId',$2,'webhookReceivedAt',now())
+    ||CASE WHEN $9::jsonb IS NOT NULL THEN jsonb_build_object('amountDivergence',$9::jsonb) ELSE '{}'::jsonb END
+    ||CASE WHEN $10::numeric IS NOT NULL THEN jsonb_build_object('refundedAmount',LEAST(p.amount,COALESCE((p.metadata->>'refundedAmount')::numeric,0)+$10::numeric)) ELSE '{}'::jsonb END,
    updated_at=now()
   FROM evt e
   WHERE p.gateway=$1 AND (
    (cardinality($7::text[])>0 AND (p.external_id=ANY($7::text[]) OR p.metadata->>'reference'=$8))
    OR ($8<>'' AND p.metadata->>'reference'=$8)
-  ) RETURNING p.id,p.command_id,p.client_id,p.amount,p.status
+  ) RETURNING p.id,p.command_id,p.client_id,p.amount,p.status,COALESCE((p.metadata->>'refundedAmount')::numeric,0) AS refunded_amount
  ), fin_upd AS (
-  UPDATE public.financial_transactions f SET status=CASE WHEN $6 THEN 'paid' ELSE f.status END,
+  UPDATE public.financial_transactions f SET
+   amount=CASE WHEN $10::numeric IS NOT NULL THEN GREATEST(0,p.amount-p.refunded_amount) ELSE f.amount END,
+   status=CASE WHEN $10::numeric IS NOT NULL AND p.refunded_amount>=p.amount-0.01 THEN 'refunded'
+               WHEN $10::numeric IS NOT NULL THEN 'partially_refunded'
+               WHEN $5='CHARGEBACK' THEN 'chargeback'
+               WHEN $6 THEN 'paid' ELSE f.status END,
    paid_at=CASE WHEN $6 THEN COALESCE(f.paid_at,now()) ELSE f.paid_at END,updated_at=now()
   FROM pay p WHERE f.metadata->>'payment_id'=p.id::text RETURNING f.id
  ), fin_ins AS (
@@ -73,6 +86,14 @@ export async function settlePayment({env,provider,eventId,eventType,payload,exte
   FROM pay p WHERE $6 AND c.id=p.command_id AND
    COALESCE((SELECT sum(x.amount) FROM public.payments x WHERE x.command_id=p.command_id AND x.id<>p.id AND upper(x.status) IN ('PAID','RECEIVED','CONFIRMED','PAYED','SETTLED')),0)+p.amount >= c.total
   RETURNING c.id,c.professional_id,c.total
+ ), cmd_refund AS (
+  UPDATE public.commands c SET status='refunded',updated_at=now()
+  FROM pay p WHERE $10::numeric IS NOT NULL AND p.refunded_amount>=p.amount-0.01 AND c.id=p.command_id
+  RETURNING c.id
+ ), cmd_chargeback AS (
+  UPDATE public.commands c SET status='payment_disputed',updated_at=now()
+  FROM pay p WHERE $5='CHARGEBACK' AND c.id=p.command_id
+  RETURNING c.id
  ), comm AS (
   INSERT INTO public.commissions(professional_id,command_id,base_amount,commission_rate,commission_amount,status)
   SELECT x.professional_id,x.command_id,x.base_amount,x.rate,
@@ -92,8 +113,10 @@ export async function settlePayment({env,provider,eventId,eventType,payload,exte
  )
  SELECT (SELECT count(*) FROM pay)::int AS matched,
         (SELECT count(*) FROM cmd)::int AS commands_paid,
-        (SELECT count(*) FROM comm)::int AS commissions_created
- `,[provider,id,String(eventType||''),JSON.stringify(payload||{}),effectiveStatus,effectivePaid,ids,String(reference||''),divergence?JSON.stringify(divergence):null]);
+        (SELECT count(*) FROM comm)::int AS commissions_created,
+        (SELECT count(*) FROM cmd_refund)::int AS commands_refunded,
+        (SELECT count(*) FROM cmd_chargeback)::int AS commands_disputed
+ `,[provider,id,String(eventType||''),JSON.stringify(payload||{}),effectiveStatus,effectivePaid,ids,String(reference||''),divergence?JSON.stringify(divergence):null,refundValue]);
  const summary=result[0]||{matched:0,commands_paid:0,commissions_created:0};
  if(Number(summary.matched)>0)await sql`UPDATE public.webhook_events SET processed=true,processed_at=now() WHERE provider=${provider} AND event_id=${id}`;
  // P0: divergência registrada — lançamento no Financeiro + aviso aos admins.
