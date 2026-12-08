@@ -34,7 +34,7 @@ function enabled(env,g,method='pix'){
  if(g==='PagBank')return !!String(env.PAGBANK_TOKEN||'').trim();
  if(g==='Stripe')return !!String(env.STRIPE_SECRET_KEY||'').trim();
  if(g==='Asaas')return !!String(env.ASAAS_API_KEY||'').trim();
- if(g==='PicPay')return !!String(env.PICPAY_LINK_CLIENT_ID||env.PICPAY_CLIENT_ID||'').trim()&&!!String(env.PICPAY_LINK_CLIENT_SECRET||env.PICPAY_CLIENT_SECRET||'').trim();
+ if(g==='PicPay')return method==='wallet'?!!String(env.PICPAY_WALLET_CLIENT_ID||'').trim()&&!!String(env.PICPAY_WALLET_CLIENT_SECRET||'').trim()&&!!String(env.PICPAY_WALLET_WEBHOOK_TOKEN||'').trim():!!String(env.PICPAY_LINK_CLIENT_ID||'').trim()&&!!String(env.PICPAY_LINK_CLIENT_SECRET||'').trim();
  return false;
 }
 function estimate(amount,gateway,method,installments,env){
