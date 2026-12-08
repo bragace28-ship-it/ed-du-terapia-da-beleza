@@ -84,7 +84,7 @@ check('sino cliente vivo (ações v44 vão para o slot dourado no index)', built
 check('portal JS: pontos vão para o slot dourado', portal.includes("document.getElementById('edduGoldPointsSlot')"));
 check('portal JS: próximo atendimento vai para o slot dourado', portal.includes("document.getElementById('edduGoldNextApptSlot')"));
 check('portal JS: selo VIP só com dado (isVipClient)', portal.includes('function isVipClient'));
-check('portal JS: cartão VIP tem lótus + regra 1.000 = R$ 100', portal.includes('eddu-ip-lotus') && portal.includes('1.000 pontos = R$ 100,00 de desconto'));
+check('portal JS: cartão VIP tem lótus + regra 1.000 = R$ 100', portal.includes('eddu-ip-lotus') && portal.includes('1.000 pontos =') && portal.includes('R$ 100,00 de desconto') && portal.includes('eddu-ip-rule-value'));
 check('portal JS: próximo atendimento vazio sem ellipsis (linha com quebra)', portal.includes('.eddu-na-line{display:block') && portal.includes('white-space:normal'));
 check('portal JS: saudação sem ponto final após o nome', !portal.includes("esc(name)+'.</span>'"));
 check('portal JS: CSS de identidade sem position:absolute', !/\.eddu-identity-greeting\{[^}]*position:absolute/.test(portal) && !/\.eddu-identity-points\{[^}]*position:absolute/.test(portal) && !/\.eddu-next-appt\{[^}]*position:absolute/.test(portal));
@@ -113,7 +113,7 @@ check('lote item 1: tiles com ícones SVG (sem glifos ＋▣▤)', cli.includes(
 check('lote item 1: saudação do cliente em dourado serifado (gradiente na linha)', portal.includes(".eddu-identity-greeting .eddu-identity-line{background:linear-gradient(180deg,#8a6d1b"));
 check('lote item 1: grade de tiles preenche a tela do cliente', built.includes('#client.eddu-gold-home .shortcuts-v11{flex:1 0 auto'));
 check('defeito (c): faixa branca :after da arte antiga some na home dourada', built.includes('#client.eddu-gold-home > .v21-stage:after{display:none'));
-check('defeito (b): cartão VIP dourado (gradiente ouro, não roxo-escuro)', portal.includes("linear-gradient(135deg,#fdf3c4 0%,#f3d97a 30%,#d4af37 58%") && !/\.eddu-identity-points\{background:linear-gradient\(160deg,#4a1e6e/.test(portal));
+check('defeito (b): cartão VIP colorido (lótus rosa/roxo/azul/dourado, claro, sem canto roxo-escuro)', portal.includes("linear-gradient(135deg,#fbcfe8 0%,#f9a8d4 20%,#c084fc 45%,#818cf8 70%,#fde68a 100%)") && !portal.includes('rgba(74,30,110,.9)'));
 check('espec ChatGPT: cartão desempenho roxo profundo #771a80→#36083e, borda 3px #c5a04c, raio 27px', /\.eddu-gold-perf\{[^}]*border:3px solid #c5a04c;border-radius:27px;background:linear-gradient\(145deg,#771a80 0%,#52105e 52%,#36083e 100%\)/.test(built));
 check('espec ChatGPT: KPIs em creme (não amarelo saturado), 218px, borda #c9a75e', /\.eddu-gold-stat\{min-height:218px;border:2px solid #c9a75e;border-radius:23px;background:linear-gradient\(145deg,#fffdf4,#f7e8c9 100%\)/.test(built));
 check('espec ChatGPT: pílulas em creme, borda #c6a052, 78px', /\.eddu-gold-pill\{[^}]*min-height:78px;[^}]*border:2px solid #c6a052;[^}]*background:linear-gradient\(180deg,#fffdf5,#f2e3c5\)/.test(built));

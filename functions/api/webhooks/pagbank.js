@@ -72,7 +72,10 @@ export async function onRequestPost({request,env}){
   const reference=String(p?.reference_id||charge?.reference_id||'');
   const status=String(charge?.status||p?.status||'').toUpperCase();
   const paid=status==='PAID';
+  // P0 (§5): valor pago pelo gateway, em centavos no payload do PagBank.
+  const paidAmountCents=Number(charge?.amount?.value);
+  const paidAmount=Number.isFinite(paidAmountCents)?paidAmountCents/100:undefined;
 
-  const result=await settlePayment({env,provider:'PagBank',eventId:String(p?.id||reference||externalId)+'-'+status,eventType:status,payload:p,externalIds:[externalId,checkoutId].filter(Boolean),reference,paid,status:paid?'PAID':status||'PENDING'});
+  const result=await settlePayment({env,provider:'PagBank',eventId:String(p?.id||reference||externalId)+'-'+status,eventType:status,payload:p,externalIds:[externalId,checkoutId].filter(Boolean),reference,paid,paidAmount,status:paid?'PAID':status||'PENDING'});
   return json({ok:true,paid,...result});
 }

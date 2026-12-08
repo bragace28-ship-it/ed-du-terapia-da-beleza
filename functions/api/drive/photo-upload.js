@@ -35,18 +35,21 @@ export async function onRequestPost({ request, env }) {
   if (!checkOrigin(request)) return json({ ok: false, error: 'INVALID_ORIGIN' }, 403);
   let body;
   try { body = await request.json(); } catch { return json({ ok: false, error: 'INVALID_BODY' }, 400); }
+  const isResumable = body?.action === 'resumable';
   const dataUrl = typeof body?.dataUrl === 'string' ? body.dataUrl : '';
   const match = /^data:([A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*\/[A-Za-z0-9!#$&^_.+-]+);base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl);
-  if (!match) return json({ ok: false, error: 'INVALID_DATA_URL' }, 400);
-  const mimeType = match[1];
-  if (!mimeType.startsWith('image/')) return json({ ok: false, error: 'ONLY_IMAGES_SUPPORTED' }, 400);
-  let bytes;
-  try {
-    const bin = atob(match[2]);
-    if (bin.length > MAX_BYTES) return json({ ok: false, error: 'FILE_TOO_LARGE' }, 413);
-    bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  } catch { return json({ ok: false, error: 'INVALID_BASE64' }, 400); }
+  if (!isResumable && !match) return json({ ok: false, error: 'INVALID_DATA_URL' }, 400);
+  const mimeType = match ? match[1] : String(body?.mimeType || '');
+  if (!isResumable && !mimeType.startsWith('image/')) return json({ ok: false, error: 'ONLY_IMAGES_SUPPORTED' }, 400);
+  let bytes = null;
+  if (!isResumable) {
+    try {
+      const bin = atob(match[2]);
+      if (bin.length > MAX_BYTES) return json({ ok: false, error: 'FILE_TOO_LARGE' }, 413);
+      bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    } catch { return json({ ok: false, error: 'INVALID_BASE64' }, 400); }
+  }
   try {
     const sql = neon(env.NEON_DATABASE_URL);
     const authUser = await getNeonAuthUser(request, env);
@@ -66,6 +69,33 @@ export async function onRequestPost({ request, env }) {
     });
     const tokenOut = await tokenRes.json().catch(() => ({}));
     if (!tokenRes.ok || !tokenOut.access_token) return json({ ok: false, error: 'DRIVE_AUTH_FAILED' }, 502);
+
+    /* Adequações dez/2026 — vídeo da anamnese (ação 'resumable'): o vídeo é
+       grande demais para atravessar o Functions em base64. Aqui só é aberta
+       a sessão de envio do Drive e devolvida a URL; o navegador envia o
+       arquivo direto para o Google. Limite: 32 MB. */
+    if (isResumable) {
+      const videoMime = String(body?.mimeType || '');
+      const videoSize = Number(body?.size || 0);
+      if (!videoMime.startsWith('video/')) return json({ ok: false, error: 'ONLY_VIDEOS_SUPPORTED' }, 400);
+      if (!(videoSize > 0) || videoSize > 32 * 1024 * 1024) return json({ ok: false, error: 'VIDEO_TOO_LARGE' }, 413);
+      const videoName = String(body?.filename || 'video-anamnese.mp4').replace(/[\\/:*?"<>|]/g, '_').slice(0, 120) || 'video-anamnese.mp4';
+      const videoMeta = { name: videoName, mimeType: videoMime };
+      if (env.GOOGLE_DRIVE_FOLDER_ID) videoMeta.parents = [env.GOOGLE_DRIVE_FOLDER_ID];
+      const sessRes = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable', {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer ' + tokenOut.access_token,
+          'Content-Type': 'application/json',
+          'X-Upload-Content-Type': videoMime,
+          'X-Upload-Content-Length': String(videoSize)
+        },
+        body: JSON.stringify(videoMeta)
+      });
+      const uploadUrl = sessRes.headers.get('Location');
+      if (!sessRes.ok || !uploadUrl) return json({ ok: false, error: 'DRIVE_SESSION_FAILED' }, 502);
+      return json({ ok: true, uploadUrl });
+    }
 
     const filename = String(body?.filename || 'foto-anamnese.jpg').replace(/[\\/:*?"<>|]/g, '_').slice(0, 120) || 'foto-anamnese.jpg';
     const metadata = { name: filename, mimeType };

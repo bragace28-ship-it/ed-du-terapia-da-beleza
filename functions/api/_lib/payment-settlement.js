@@ -1,9 +1,43 @@
 import { neon } from '@neondatabase/serverless';
-export async function settlePayment({env,provider,eventId,eventType,payload,externalIds=[],reference='',paid,status='PENDING'}){
+
+// Conserto P0 — relatório de pagamentos 2026-12-08, §5.A (regra do Carlos:
+// o valor pago tem que ser igual ao valor cobrado; divergência nunca some
+// em silêncio). A criação já conferia (AMOUNT_MISMATCH), mas a liquidação
+// marcava como pago só pelo status do evento e somava os valores locais.
+// Agora cada webhook extrai o valor pago do payload do gateway e passa em
+// `paidAmount` (em R$). Se divergir do cobrado (payments.amount), NÃO
+// marca como pago: grava a divergência em payments.metadata, lança um
+// financial_transactions com status 'divergence' e notifica os admins;
+// a comanda fica pendente de conferência. O payload completo continua
+// guardado em webhook_events, como antes.
+export function edduAmountDiverges(expected, paid) {
+  if (!Number.isFinite(Number(expected)) || !Number.isFinite(Number(paid))) return false;
+  // Tolerância de 1 centavo (arredondamento de gateway); acima disso é divergência.
+  return Math.abs(Math.round(Number(expected) * 100) - Math.round(Number(paid) * 100)) > 1;
+}
+
+export async function settlePayment({env,provider,eventId,eventType,payload,externalIds=[],reference='',paid,status='PENDING',paidAmount=null}){
  if(!env.NEON_DATABASE_URL)throw new Error('NEON_DATABASE_URL_NOT_CONFIGURED');
  const sql=neon(env.NEON_DATABASE_URL);
  const id=String(eventId||reference||externalIds[0]||crypto.randomUUID()).slice(0,240);
  const ids=[...new Set(externalIds.map(String).filter(Boolean))];
+ // P0: compara o valor pago pelo gateway com o valor cobrado antes de baixar.
+ let divergence=null;
+ if(Number.isFinite(Number(paidAmount))){
+  const matched=await sql.query(`
+   SELECT p.id,p.command_id,p.client_id,p.amount FROM public.payments p WHERE p.gateway=$1 AND (
+    (cardinality($2::text[])>0 AND (p.external_id=ANY($2::text[]) OR p.metadata->>'reference'=$3))
+    OR ($3<>'' AND p.metadata->>'reference'=$3)
+   )`,[provider,ids,String(reference||'')]);
+  for(const row of matched){
+   if(edduAmountDiverges(row.amount,paidAmount)){
+    divergence={paymentId:String(row.id),commandId:row.command_id?String(row.command_id):null,clientId:row.client_id?String(row.client_id):null,expectedAmount:Math.round(Number(row.amount)*100)/100,paidAmount:Math.round(Number(paidAmount)*100)/100,gateway:provider,currency:'BRL'};
+    break;
+   }
+  }
+ }
+ const effectivePaid=divergence?false:!!paid;
+ const effectiveStatus=divergence?'PENDING':String(status||'PENDING').toUpperCase();
  const result=await sql.query(`
  WITH evt AS (
   INSERT INTO public.webhook_events(provider,event_id,event_type,signature_valid,processed,payload)
@@ -12,7 +46,7 @@ export async function settlePayment({env,provider,eventId,eventType,payload,exte
  ), pay AS (
   UPDATE public.payments p SET status=CASE WHEN upper(p.status) IN ('PAID','RECEIVED','CONFIRMED','PAYED','SETTLED') THEN p.status ELSE $5 END,
    paid_at=CASE WHEN $6 THEN COALESCE(p.paid_at,now()) ELSE p.paid_at END,
-   metadata=COALESCE(p.metadata,'{}'::jsonb)||jsonb_build_object('lastWebhook',$4::jsonb,'webhookEventId',$2,'webhookReceivedAt',now()),
+   metadata=COALESCE(p.metadata,'{}'::jsonb)||jsonb_build_object('lastWebhook',$4::jsonb,'webhookEventId',$2,'webhookReceivedAt',now())||CASE WHEN $9::jsonb IS NOT NULL THEN jsonb_build_object('amountDivergence',$9::jsonb) ELSE '{}'::jsonb END,
    updated_at=now()
   FROM evt e
   WHERE p.gateway=$1 AND (
@@ -55,8 +89,30 @@ export async function settlePayment({env,provider,eventId,eventType,payload,exte
  SELECT (SELECT count(*) FROM pay)::int AS matched,
         (SELECT count(*) FROM cmd)::int AS commands_paid,
         (SELECT count(*) FROM comm)::int AS commissions_created
- `,[provider,id,String(eventType||''),JSON.stringify(payload||{}),String(status||'PENDING').toUpperCase(),!!paid,ids,String(reference||'')]);
+ `,[provider,id,String(eventType||''),JSON.stringify(payload||{}),effectiveStatus,effectivePaid,ids,String(reference||''),divergence?JSON.stringify(divergence):null]);
  const summary=result[0]||{matched:0,commands_paid:0,commissions_created:0};
  if(Number(summary.matched)>0)await sql`UPDATE public.webhook_events SET processed=true,processed_at=now() WHERE provider=${provider} AND event_id=${id}`;
- return {...summary,event_recorded:Number(summary.matched)>0?1:0};
+ // P0: divergência registrada — lançamento no Financeiro + aviso aos admins.
+ let divergenceRecorded=null;
+ if(divergence&&Number(summary.matched)>0){
+  const paidBRL=divergence.paidAmount.toFixed(2).replace('.',',');
+  const expectedBRL=divergence.expectedAmount.toFixed(2).replace('.',',');
+  const detail=await sql.query(`
+   WITH ins AS (
+    INSERT INTO public.financial_transactions(type,direction,command_id,client_id,description,amount,status,category,metadata)
+    VALUES ('receivable','in',$1,$2,$3,$4,'divergence','payment_divergence',$5::jsonb)
+    RETURNING id
+   ), note AS (
+    INSERT INTO public.notifications(user_id,type,title,message,metadata)
+    SELECT auth_user_id,'payment_divergence',$6,$7,$5::jsonb
+    FROM public.app_users
+    WHERE lower(role) IN ('admin','owner','super_admin','administrator')
+      AND lower(status) IN ('active','ativo')
+      AND auth_user_id IS NOT NULL
+    RETURNING id
+   ) SELECT (SELECT count(*) FROM ins)::int AS divergence_rows,(SELECT count(*) FROM note)::int AS notified_admins
+  `,[divergence.commandId,divergence.clientId,'Divergência de pagamento — '+provider+' pagou R$ '+paidBRL+', cobrado R$ '+expectedBRL+'. Comanda pendente de conferência.',Math.round((divergence.paidAmount-divergence.expectedAmount)*100)/100,JSON.stringify(divergence),'Divergência de pagamento — '+provider,'O gateway '+provider+' pagou R$ '+paidBRL+' e a comanda cobra R$ '+expectedBRL+'. O pagamento NÃO foi baixado; a comanda ficou pendente de conferência.']);
+  divergenceRecorded={...(detail[0]||{divergence_rows:0,notified_admins:0}),...divergence};
+ }
+ return {...summary,event_recorded:Number(summary.matched)>0?1:0,amountDivergence:divergence,divergenceRecorded};
 }
