@@ -67,8 +67,22 @@ export async function onRequestPost({request,env}){
     FROM pay p WHERE f.metadata->>'payment_id'=p.id::text RETURNING f.id
    ), cmd AS (
     UPDATE public.commands c SET status='paid',closed_at=COALESCE(c.closed_at,$3),updated_at=now()
-    FROM pay p WHERE c.id=p.command_id AND p.amount=c.total RETURNING c.id
-   ) SELECT (SELECT count(*)::int FROM pay) AS payments_updated,(SELECT count(*)::int FROM fin) AS financial_rows_updated,(SELECT count(*)::int FROM cmd) AS commands_paid
+    FROM pay p WHERE c.id=p.command_id AND p.amount=c.total RETURNING c.id,c.professional_id,c.total
+   ), comm AS (
+    INSERT INTO public.commissions(professional_id,command_id,base_amount,commission_rate,commission_amount,status)
+    SELECT x.professional_id,x.command_id,x.base_amount,x.rate,round((x.base_amount*x.rate/100)::numeric,2),'Pendente'
+    FROM (
+     SELECT COALESCE(ci.professional_id,c.professional_id) AS professional_id,ci.command_id,
+      sum(COALESCE(ci.total,ci.quantity*ci.unit_price)) AS base_amount,
+      COALESCE(NULLIF(max(ci.commission_percent),0),max(pr.commission_rate),0) AS rate
+     FROM public.command_items ci JOIN cmd c ON c.id=ci.command_id
+     LEFT JOIN public.professionals pr ON pr.id=COALESCE(ci.professional_id,c.professional_id)
+     WHERE COALESCE(ci.professional_id,c.professional_id) IS NOT NULL
+     GROUP BY COALESCE(ci.professional_id,c.professional_id),ci.command_id
+    ) x
+    WHERE x.rate>0 AND NOT EXISTS(SELECT 1 FROM public.commissions old WHERE old.command_id=x.command_id AND old.professional_id=x.professional_id)
+    RETURNING id
+   ) SELECT (SELECT count(*)::int FROM pay) AS payments_updated,(SELECT count(*)::int FROM fin) AS financial_rows_updated,(SELECT count(*)::int FROM cmd) AS commands_paid,(SELECT count(*)::int FROM comm) AS commissions_created
   `,[paymentId,commandId,receivedAt.toISOString(),JSON.stringify(meta),net]);
   if(!result[0]?.payments_updated)return json({ok:false,error:'RECEIPT_CONFIRMATION_CONFLICT'},409);
   return json({ok:true,...result[0],grossAmount:gross,netAmount:net,feeAmount:fee,confirmedAt:meta.confirmedAt});
