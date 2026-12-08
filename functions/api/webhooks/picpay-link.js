@@ -4,7 +4,8 @@ const eq=(a,b)=>{if(!a||!b||a.length!==b.length)return false;let x=0;for(let i=0
 export async function onRequestPost({request,env}){
  const expected=String(env.PICPAY_LINK_WEBHOOK_TOKEN||env.PICPAY_WEBHOOK_TOKEN||'').trim();
  if(!expected)return json({ok:false,error:'PICPAY_LINK_WEBHOOK_TOKEN não configurado'},503);
- const got=String(request.headers.get('authorization')||'').replace(/^Bearer\\s+/i,'').trim();
+ const rawAuth=String(request.headers.get('authorization')||'').trim();
+ const got=rawAuth.toLowerCase().startsWith('bearer ')?rawAuth.slice(7).trim():rawAuth;
  if(!eq(got,expected))return json({ok:false,error:'Autorização do webhook PicPay Link inválida'},401);
  const event=await request.json().catch(()=>null);
  if(!event)return json({ok:false,error:'JSON inválido'},400);
