@@ -217,6 +217,7 @@ const picpayWebhookSource = await readFile('functions/api/webhooks/picpay.js','u
 const picpayLinkWebhookSource = await readFile('functions/api/webhooks/picpay-link.js','utf8');
 const picpayWalletWebhookSource = await readFile('functions/api/webhooks/picpay-wallet.js','utf8');
 const manualPaymentApiSource = await readFile('functions/api/payments/manual.js','utf8');
+const paymentDiagnosticsSource = await readFile('functions/api/payments/diagnostics.js','utf8');
 
 // Frente 1 — OCR: runtime presente no artefato, sem o toast morto, sem inventar compras.
 if (!html.includes('EDDU_INVOICE_OCR_RUNTIME_READY') || !html.includes('edduInvoiceOcrStart') || !html.includes('edduInvoiceOcrConfirm') || !html.includes('edduInvoiceOcrParse'))
@@ -247,8 +248,10 @@ if (!picpayWalletWebhookSource.includes('x-seller-token') || !picpayWalletWebhoo
   throw new Error('PicPay Wallet webhook must validate x-seller-token and query the payment status server-side.');
 if (!manualPaymentApiSource.includes('AWAITING_MANUAL_CONFIRMATION') || !manualPaymentApiSource.includes('grossAmount') || !manualPaymentApiSource.includes('netAmount') || !manualPaymentApiSource.includes('confirmedBy') || !manualPaymentApiSource.includes("'fee','out'") || !manualPaymentApiSource.includes('linkUpdatedAt'))
   throw new Error('Nubank manual link must remain pending until gross/net receipt is confirmed, its fee is booked separately, and links can be refreshed safely.');
-if (!commandCheckoutSource.includes('Nubank — link manual') || !commandCheckoutSource.includes('https://wa.me/') || !commandCheckoutSource.includes('Carteira PicPay'))
-  throw new Error('Payment screen must expose Nubank manual sharing and PicPay Wallet method.');
+if (!commandCheckoutSource.includes('Nubank — link manual') || !commandCheckoutSource.includes('https://wa.me/') || !commandCheckoutSource.includes('Carteira PicPay') || !commandCheckoutSource.includes('Compartilhar pelo WhatsApp'))
+  throw new Error('Payment screen must expose WhatsApp sharing for manual Nubank and hosted gateway links plus PicPay Wallet method.');
+if (!paymentDiagnosticsSource.includes('chargeCreationPerformed:false') || !paymentDiagnosticsSource.includes('PICPAY_LINK_CLIENT_ID') || !paymentDiagnosticsSource.includes('PICPAY_WALLET_CLIENT_ID') || !paymentDiagnosticsSource.includes('notificationTokenConfigured') || !paymentDiagnosticsSource.includes('sellerTokenConfigured'))
+  throw new Error('PicPay credential diagnostics must validate both integrations without creating charges and check callback secrets.');
 console.log('P0 gateway and manual settlement QA: PASS');
 
 // Frente 2 — anamnese por atendimento: campos, mídias no Drive, galeria real no Neon.
