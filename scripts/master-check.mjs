@@ -9,7 +9,7 @@ const matrix=JSON.parse(await readFile(resolve(root,'master','FEATURE_MATRIX_86.
 
 if(matrix.count!==86 || matrix.items?.length!==86 || matrix.items.some((x,i)=>x.id!==String(i+1).padStart(3,'0')))
   throw new Error('MASTER-86 MATRIX FAILED: expected exactly IDs 001-086.');
-if(Buffer.byteLength(html)<2500000) // Limite ajustado em dez/2026: a tela inicial em arte base64 (~920 KB) foi substituída pelo hub + lótus (~140 KB); o artefato legítimo passou de ~3,68 MB para ~2,76 MB.
+if(Buffer.byteLength(html)<1700000) // Limite ajustado em dez/2026 (redesign dourado): as duas artes base64 das telas iniciais (~2 MB) foram substituídas por DOM real; o artefato legítimo passou de ~2,76 MB para ~2,05 MB (build) / ~1,81 MB (fonte). O piso continua pegando artefato truncado.
   throw new Error('MASTER artifact unexpectedly small.');
 const stripEmbeddedDataImages=s=>s.replace(/data:image\/[^;]+;base64,[A-Za-z0-9+/=]+/gi,'');
 const legacyFree=stripEmbeddedDataImages(html);
