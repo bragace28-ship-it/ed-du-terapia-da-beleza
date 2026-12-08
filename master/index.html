@@ -4599,10 +4599,7 @@ function finish(fast){
  timers.forEach(function(t){clearTimeout(t);});
  timers=[];
  overlay.classList.add('exit');
- setTimeout(function(){
-  if(overlay.parentNode)overlay.parentNode.removeChild(overlay);
-  window.dispatchEvent(new CustomEvent('eddu:portal-finished'));
- },fast?350:750);
+ setTimeout(function(){if(overlay.parentNode)overlay.parentNode.removeChild(overlay);},fast?350:750);
 }
 overlay.addEventListener('click',function(){finish(true);});
 requestAnimationFrame(function(){overlay.classList.add('on');});
@@ -4617,54 +4614,5 @@ if(reduced){
 }
 })();
 </script>
-
-<script id="eddu-portal-quick-access-integration">
-/* ED & DU — Integração Portal -> Acesso rápido (V46).
-   O portal ocorre antes do login. Guarda a intenção até a sessão profissional
-   estar pronta; não contorna autenticação e não interfere na área do cliente. */
-(function(){
- 'use strict';
- var KEY='eddu_portal_open_quick_access_pending_v1';
- var fired=false;
- function hasSession(){
-  return !!window.__EDDU_NEON_SESSION;
- }
- function isProfessionalArea(){
-  var client=document.getElementById('client');
-  var professional=document.getElementById('professional');
-  return !!professional && professional.classList.contains('active') &&
-    !(client && client.classList.contains('active'));
- }
- function revealQuickAccess(){
-  if(!hasSession()){
-   try{sessionStorage.setItem(KEY,'1');}catch(e){}
-   return;
-  }
-  if(!isProfessionalArea())return;
-  var quick=document.querySelector('#eddu-old-home .eddu-gold-quick');
-  if(!quick)return;
-  fired=true;
-  try{sessionStorage.removeItem(KEY);}catch(e){}
-  requestAnimationFrame(function(){
-   requestAnimationFrame(function(){
-    if(!isProfessionalArea())return;
-    quick.scrollIntoView({behavior:'smooth',block:'center'});
-  });
-  });
- }
- window.addEventListener('eddu:portal-finished',revealQuickAccess);
- window.addEventListener('eddu-neon-session-changed',function(){
-  var pending=false;
-  try{pending=sessionStorage.getItem(KEY)==='1';}catch(e){}
-  if(pending&&!fired)revealQuickAccess();
- });
- window.addEventListener('eddu-neon-ready',function(){
-  var pending=false;
-  try{pending=sessionStorage.getItem(KEY)==='1';}catch(e){}
-  if(pending&&!fired)revealQuickAccess();
- });
-})();
-</script>
-
 </body>
 </html>
