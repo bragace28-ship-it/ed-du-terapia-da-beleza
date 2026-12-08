@@ -84,7 +84,7 @@ async function createPicPay({env,origin,commandId,amount,method,installments,cus
   const secret=String(env.PICPAY_LINK_CLIENT_SECRET||env.PICPAY_CLIENT_SECRET||'').trim();
   if(!id||!secret)throw new Error('PicPay Link de Pagamento não configurado no servidor.');
   if(!['pix','card'].includes(method))throw new Error('Link PicPay aceita PIX ou cartão neste fluxo.');
-  const base=String(env.PICPAY_LINK_API_BASE||'https://ecommerce-api.svc.picpay.com').trim().replace(/\\/$/,'');
+  const base=String(env.PICPAY_LINK_API_BASE||'https://ecommerce-api.svc.picpay.com').trim().replace(/\/$/,'');
   const auth=await fetch(base+'/oauth2/token',{method:'POST',headers:{Accept:'application/json','Content-Type':'application/json','User-Agent':'EDDU-Terapia-da-Beleza/1.0'},body:JSON.stringify({grant_type:'client_credentials',client_id:id,client_secret:secret})});
   const token=await auth.json().catch(()=>({}));
   if(!auth.ok||!token?.access_token)throw new Error('PicPay Link não autenticou. Confira as credenciais específicas de Link de Pagamento.');
