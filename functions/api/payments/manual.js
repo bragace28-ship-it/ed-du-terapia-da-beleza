@@ -27,7 +27,14 @@ export async function onRequestPost({request,env}){
   if(!cmd)return json({ok:false,error:'COMMAND_NOT_FOUND'},404);
   if(['paid','closed','cancelled','refunded'].includes(String(cmd.status).toLowerCase()))return json({ok:false,error:'COMMAND_NOT_PAYABLE'},409);
   const [existing]=await sql`SELECT * FROM public.payments WHERE idempotency_key=${idem} LIMIT 1`;
-  if(existing)return json({ok:true,replayed:true,payment:existing,checkoutUrl:existing.metadata?.manualLink||null});
+  if(existing){
+   if(!['AWAITING_MANUAL_CONFIRMATION','PENDING'].includes(String(existing.status).toUpperCase()))return json({ok:true,replayed:true,payment:existing,checkoutUrl:existing.metadata?.manualLink||null});
+   const metadata={...(existing.metadata||{}),manualLink:link,manualProvider:'Nubank',manualStatus:'AWAITING_CONFIRMATION',linkUpdatedAt:new Date().toISOString(),updatedBy:auth.id};
+   const [updated]=await sql`UPDATE public.payments SET metadata=${JSON.stringify(metadata)}::jsonb,updated_at=now() WHERE id=${existing.id} AND upper(status) IN ('AWAITING_MANUAL_CONFIRMATION','PENDING') RETURNING *`;
+   await sql`UPDATE public.commands SET payment_link=${link},updated_at=now() WHERE id=${commandId} AND status='payment_pending'`;
+   await sql`UPDATE public.notifications SET metadata=COALESCE(metadata,'{}'::jsonb)||jsonb_build_object('checkout_url',${link},'link_updated_at',now()) WHERE metadata->>'payment_id'=${String(existing.id)}`;
+   return json({ok:true,replayed:true,payment:updated||existing,checkoutUrl:link,status:'AWAITING_MANUAL_CONFIRMATION'});
+  }
   const metadata={manualLink:link,manualProvider:'Nubank',manualStatus:'AWAITING_CONFIRMATION',createdBy:auth.id,createdAt:new Date().toISOString()};
   const rows=await sql.query(`
    WITH ins AS (
