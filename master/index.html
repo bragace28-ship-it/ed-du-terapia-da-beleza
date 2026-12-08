@@ -712,8 +712,8 @@ body.sheet-open .client-main-actions-v9,body.sheet-open .client-main-actions-v10
 </div>
 <!-- V20: barra inferior funcional, cobrindo somente a barra impressa da arte-base. -->
 <nav class="client-bottom-nav-v20" aria-label="Navegação do cliente">
-  <button class="active" onclick="window.scrollTo(0,0);toast('Início')">
-    <span class="nav3d"><svg viewBox="0 0 40 40" aria-hidden="true"><defs><linearGradient id="lotusV20" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e9b8ff"/><stop offset=".48" stop-color="#a92ddd"/><stop offset="1" stop-color="#64179b"/></linearGradient><path d="M20 33C12 32 7 27 6 22c5 0 10 2 14 7-1-7-1-12 0-17 4 6 5 11 4 17 4-5 9-7 14-7-1 5-6 10-14 11z" fill="url(#lotusV20)"/><path d="M20 30c-2-6-6-9-11-10M20 30c2-6 6-9 11-10M20 30c-1-7-1-12 0-18" fill="none" stroke="#fff" stroke-width="1.4" stroke-linecap="round" opacity=".8"/></svg></span>Início
+  <button class="active" onclick="goHome()">
+    <span class="nav3d"><svg viewBox="0 0 40 40" aria-hidden="true"><defs><linearGradient id="lotusV20" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e9b8ff"/><stop offset=".48" stop-color="#a92ddd"/><stop offset="1" stop-color="#64179b"/></linearGradient></defs><path d="M20 33C12 32 7 27 6 22c5 0 10 2 14 7-1-7-1-12 0-17 4 6 5 11 4 17 4-5 9-7 14-7-1 5-6 10-14 11z" fill="url(#lotusV20)"/><path d="M20 30c-2-6-6-9-11-10M20 30c2-6 6-9 11-10M20 30c-1-7-1-12 0-18" fill="none" stroke="#fff" stroke-width="1.4" stroke-linecap="round" opacity=".8"/></svg></span>Início
   </button>
   <button onclick="openSheet('booking')">
     <span class="nav3d"><svg viewBox="0 0 40 40" aria-hidden="true"><rect x="8" y="9" width="24" height="24" rx="6" fill="#dff7df"/><path d="M13 16h14M16 7v7M24 7v7M13 21h4M22 21h5M13 26h4M22 26h5" stroke="#21863f" stroke-width="2" stroke-linecap="round"/></svg></span>Agendar
@@ -1023,8 +1023,6 @@ views.payables=()=>`<h2>Contas a pagar</h2><div class="option" onclick="openShee
 </script>
 
 <style id="loyalty-services-v25">
-  .loyalty-overlay{position:absolute;left:57%;top:23%;width:37%;height:11%;z-index:140;background:transparent;border:0;cursor:pointer}
-  .loyalty-overlay:focus{outline:2px solid #7b22bd;border-radius:18px}
   .catalog-note{background:#f8f2fb;border:1px solid #e4d5ed;border-radius:14px;padding:11px;margin:10px 0;color:#5e5066;font-size:12px;line-height:1.4}
   .coupon-box{border:2px dashed #9b35ce;border-radius:16px;padding:14px;background:#fbf6ff;text-align:center;margin:12px 0}
   .coupon-code{font-size:24px;font-weight:950;letter-spacing:1.2px;color:#61209a;word-break:break-word}
@@ -1090,10 +1088,10 @@ views.payables=()=>`<h2>Contas a pagar</h2><div class="option" onclick="openShee
   views.loyaltyCoupon=()=>`<h2>Seu cupom foi gerado 🎉</h2><p class="sub">A troca foi concluída. Seus pontos foram consumidos e este cupom é <b>único</b> e não será gerado novamente para outra troca.</p><div class="coupon-box"><div class="coupon-code" id="couponCode">${state.lastCoupon||''}</div><p><b>Desconto: ${money((state.coupons.find(c=>c.code===state.lastCoupon)||{}).discount)}</b></p><button class="btn primary full" onclick="copyCoupon()">📋 Copiar cupom</button></div><div class="card"><b>Como usar</b><p class="sub">Assim que você finalizar o procedimento e o profissional liberar a comanda para pagamento, cole este código no campo <b>Cupom de desconto</b>. O desconto será abatido do valor total antes do pagamento.</p><p class="sub">O desconto também será registrado no financeiro como <b>desconto de fidelidade</b>, para que o valor cobrado na comanda e o valor efetivamente recebido fiquem conciliados.</p></div><button class="btn full" onclick="closeSheet()">Fechar</button>`;
   window.copyCoupon=async function(){const c=state.lastCoupon||'';try{await navigator.clipboard.writeText(c);toast('Cupom copiado: '+c)}catch(e){toast('Cupom: '+c)}};
 
-  // Hotspot invisível sobre o botão “Troque por” da arte aprovada.
-  const client=document.getElementById('client');
-  if(client && !client.querySelector('.loyalty-overlay')){const b=document.createElement('button');b.className='loyalty-overlay';b.title='Trocar pontos';b.setAttribute('aria-label','Trocar pontos por desconto');b.onclick=()=>openSheet('loyalty');client.querySelector('.v21-stage')?.appendChild(b);}
-
+  /* Rodada 3: o hotspot invisível .loyalty-overlay foi removido — ele abria
+     views.loyalty com dados fictícios (state.points padrão 340, cupom
+     client:'Mariana', window.setTestPoints). O resgate de pontos só volta
+     quando for refeito com dados reais do Neon. */
   views.serviceCatalog=()=>`<h2>Catálogo de serviços</h2><p class="sub">Tabela oficial do salão. <b>Curto e Médio</b> usam a coluna <b>BASE</b>. <b>Longo</b> usa a coluna <b>LONGO</b>.</p><div class="service-list">${SERVICE_CATALOG.map(s=>`<div class="option"><span><b>${s.name}</b><small>Base: ${money(s.base)} · Longo: ${money(s.long)}</small></span><b>${money(s.base)} / ${money(s.long)}</b></div>`).join('')}</div><div class="catalog-note">🔒 <b>Custo é interno.</b> O custo de cada serviço fica disponível somente para o profissional na análise financeira/simulação de venda. Nunca é exibido na comanda do cliente.</div>`;
 
   views.booking=()=>`<h2>Agendar atendimento</h2><p class="sub">Escolha o serviço, tamanho do cabelo, profissional, data e horário.</p><h3>1. Serviço</h3><div class="service-list">${SERVICE_CATALOG.map(s=>`<div class="option service-option" onclick="selectBookingService('${s.name.replace(/'/g,"\\'")}')"><span><b>${s.name}</b><small>Base (Curto/Médio): ${money(s.base)} · Longo: ${money(s.long)}</small></span><b>${state.booking?.service===s.name?'✓':'›'}</b></div>`).join('')}</div><h3>2. Tamanho do cabelo</h3><div class="grid2"><button class="btn ${state.booking?.hairLength==='Curto'?'primary':''}" onclick="selectHairLength('Curto')">Curto</button><button class="btn ${state.booking?.hairLength==='Médio'?'primary':''}" onclick="selectHairLength('Médio')">Médio</button><button class="btn ${state.booking?.hairLength==='Longo'?'primary':''}" onclick="selectHairLength('Longo')">Longo</button></div><h3>3. Profissional</h3><div class="option" onclick="selectBooking('professional','Profissional ED')"><span><b>Profissional ED</b><small>Disponível</small></span><b>${state.booking?.professional?'✓':'›'}</b></div><h3>4. Data e horário</h3><div class="option" onclick="selectBooking('date','Amanhã · 10:00')"><span><b>Amanhã · 10:00</b><small>Horário disponível</small></span><b>${state.booking?.date?'✓':'›'}</b></div><div class="card"><div class="row"><span>Valor do serviço</span><b>${money(selectedBookingAmount())}</b></div></div><button class="btn primary full" onclick="confirmBooking()">✓ Confirmar agendamento</button>`;
@@ -1291,8 +1289,10 @@ views.payments=()=>`<h2>Pagamentos</h2><p class="sub">Suas cobranças aparecem a
   window.reactivateClient=function(n){const msg=`Olá, ${n}! Sentimos sua falta na ED & DU | Terapia da Beleza. Quer agendar seu próximo atendimento?`;window.open('https://wa.me/'+WA_NUMBER+'?text='+encodeURIComponent(msg),'_blank');toast('Mensagem de reativação preparada para '+n)};
   /* Força os botões de troca de perfil a usarem uma única função, sem depender da arte. */
   window.switchRole=function(r){const c=document.getElementById('client'),p=document.getElementById('professional');if(!c||!p)return;c.classList.toggle('active',r==='client');p.classList.toggle('active',r==='professional');c.hidden=r!=='client';p.hidden=r!=='professional';closeSheet();window.scrollTo(0,0);toast(r==='client'?'Área do cliente':'Área do profissional');};
-  /* Navegação do cliente também recebe uma camada de toque direta sobre a arte. */
-  if(c&&!c.querySelector('.nav-overlay')){const n=document.createElement('nav');n.className='nav-overlay';n.innerHTML=`<button aria-label="Início" onclick="closeSheet();window.scrollTo(0,0)"></button><button aria-label="Agendar" onclick="openSheet('booking')"></button><button aria-label="Documentos" onclick="openSheet('documents')"></button><button aria-label="Pagamentos" onclick="openSheet('payments')"></button>`;c.appendChild(n);}
+  /* Rodada 3: a injeção do .nav-overlay na #client foi removida — ela duplicava
+     a barra inferior V20 (mesmo lugar, z-150 por cima, botões transparentes
+     interceptando os toques; o rótulo era "Documentos" e não "Docs"). A
+     <nav class="nav-overlay"> estática da #eddu-old-home fica: é outra tela. */
 })();
 </script>
 
@@ -3424,7 +3424,9 @@ views.payments=()=>`<h2>Pagamentos</h2><p class="sub">Suas cobranças aparecem a
 #client .v44-header-profile{overflow:hidden!important;border-color:#c7add5!important;}
 #client .v44-header-profile .v44-initials{width:100%!important;height:100%!important;border-radius:50%!important;background:linear-gradient(145deg,#7b2f9e,#4a1a6b)!important;color:#f3d97a!important;display:flex!important;align-items:center!important;justify-content:center!important;font:900 16px/1 Arial,sans-serif!important;}
 #client .v44-online{position:absolute!important;right:-1px!important;top:-1px!important;width:9px!important;height:9px!important;border-radius:50%!important;background:#35c95a!important;border:2px solid #fff!important;box-sizing:content-box!important;}
-#client .v44-badge{position:absolute!important;right:-4px!important;top:-5px!important;min-width:19px!important;height:19px!important;padding:0 4px!important;border-radius:99px!important;background:#d92868!important;color:#fff!important;border:2px solid #fff!important;font:900 10px/15px Arial,sans-serif!important;display:flex!important;align-items:center!important;justify-content:center!important;box-sizing:border-box!important;}
+#client .v44-badge{position:absolute!important;right:-4px!important;top:-5px!important;min-width:19px!important;height:19px!important;padding:0 4px!important;border-radius:99px!important;background:#d92868!important;color:#fff!important;border:2px solid #fff!important;font:900 10px/15px Arial,sans-serif!important;align-items:center!important;justify-content:center!important;box-sizing:border-box!important;}
+/* Rodada 3: cobre o cabeçalho IMPRESSO da arte (sino cinza e avatar "M" da Mariana são desenho da imagem, não controles vivos). Faixa só do lado direito para preservar o logo "ED & DU" impresso à esquerda; fica abaixo das ações vivas (z-9010) e não intercepta toques. */
+#client .v44-header-cover{position:absolute!important;left:55%!important;right:0!important;top:0!important;height:7%!important;background:#fff!important;z-index:9000!important;pointer-events:none!important;}
 
 /* ED & DU — Tela inicial "O que você quer fazer hoje?" (hub dourado + lótus 3D, dez/2026) */
 .eddu-hub{min-height:100vh;min-height:100dvh;box-sizing:border-box;padding:14px 20px 18px;text-align:center;background:radial-gradient(120% 60% at 50% 0%,#3d1e63 0%,#22103d 45%,#150829 100%);color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center}
@@ -3459,9 +3461,9 @@ views.payments=()=>`<h2>Pagamentos</h2><p class="sub">Suas cobranças aparecem a
 .eddu-oldhome-back{position:absolute;right:14px;bottom:18px;z-index:160;display:flex;align-items:center;gap:6px;padding:12px 16px;border:1px solid #f7e08a;border-radius:999px;background:linear-gradient(180deg,#fdf3c4,#d4af37);color:#2a1245;font:inherit;font-size:14px;font-weight:800;cursor:pointer;box-shadow:0 4px 10px rgba(0,0,0,.35)}
 @media (prefers-reduced-motion:reduce){.eddu-hub-btn{animation:none!important;transform:none}}
 /* ED & DU — Botão flutuante "Tela inicial" (dez/2026): volta ao hub com todos os módulos. Aparece com sheet aberto ou na área do cliente. */
-#eddu-home-fab{position:fixed;right:14px;bottom:18px;z-index:1002;display:none;align-items:center;gap:6px;padding:12px 16px;border:1px solid #f7e08a;border-radius:999px;background:linear-gradient(165deg,#fbeea9 0%,#f3d97a 35%,#d4af37 65%,#b8912a 100%);color:#2a1245;font:inherit;font-size:14px;font-weight:800;cursor:pointer;box-shadow:0 10px 22px rgba(0,0,0,.55),0 4px 0 #7a5f12}
+#eddu-home-fab{position:fixed;right:max(14px, calc(50vw - 326.5px));bottom:18px;z-index:1002;display:none;align-items:center;gap:6px;padding:12px 16px;border:1px solid #f7e08a;border-radius:999px;background:linear-gradient(165deg,#fbeea9 0%,#f3d97a 35%,#d4af37 65%,#b8912a 100%);color:#2a1245;font:inherit;font-size:14px;font-weight:800;cursor:pointer;box-shadow:0 10px 22px rgba(0,0,0,.55),0 4px 0 #7a5f12}
 #eddu-home-fab:active{transform:translateY(2px);box-shadow:0 4px 10px rgba(0,0,0,.5),0 1px 0 #7a5f12}
-body.sheet-open #eddu-home-fab,body:has(#client.active) #eddu-home-fab{display:flex}
+body.sheet-open #eddu-home-fab{display:flex}
 </style>
 <style id="eddu-portal-css">
 /* ED & DU — Portal cósmico de abertura (vinheta, dez/2026): céu, espiral galáxia neon (rosa/roxo/azul, ref. StockCake "Cosmic Neon Spiral"), lótus, mensagem do universo e Abracadabra. Toca 1x por dia por pessoa, antes do login. */
@@ -3550,6 +3552,10 @@ function mount(){
  const c=document.getElementById('client');
  if(!c||!c.classList.contains('active'))return;
  cleanup(c);
+ // Rodada 3: cobre o cabeçalho impresso da arte (sino cinza + avatar "M" da
+ // Mariana são desenho da imagem). A faixa fica abaixo das ações vivas.
+ let cover=c.querySelector('.v44-header-cover');
+ if(!cover){cover=document.createElement('div');cover.className='v44-header-cover';cover.setAttribute('aria-hidden','true');c.appendChild(cover);}
  ensureViews();
  let actions=c.querySelector('.v44-header-actions');
  if(!actions){
