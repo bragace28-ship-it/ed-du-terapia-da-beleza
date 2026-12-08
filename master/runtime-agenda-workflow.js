@@ -7,8 +7,36 @@
  const api=()=>window.EDDU_NEON_API;
  const localDate=v=>{const d=new Date(v);if(!Number.isFinite(d.getTime()))return '';return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');};
  const localTime=v=>{const d=new Date(v);if(!Number.isFinite(d.getTime()))return '';return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');};
- const refresh=async()=>{try{await window.EDDU_NEON_SYNC?.();}catch(e){console.error('[EDDU] agenda refresh failed',e);}if(typeof window.render==='function')window.render('agenda');};
+ const refresh=async()=>{window.__edduAttendanceError='';try{await window.EDDU_NEON_SYNC?.();}catch(e){console.error('[EDDU] agenda refresh failed',e);}if(typeof window.render==='function')window.render('agenda');};
  const getAppointment=id=>rows('appointments').find(a=>a.id===id);
+ /* Correção dez/2026 — a lista local pode estar desatualizada logo após criar o
+    agendamento (o teste real do Carlos achou o dia vazio e o "Iniciar
+    atendimento" não achava o agendamento que existe no Neon). Antes de lançar o
+    erro, buscamos o agendamento no Neon pela API de dados. */
+ async function fetchAppointmentFromNeon(id){
+  try{
+   const apiObj=api();
+   if(!apiObj||typeof apiObj.get!=='function')return null;
+   const list=await apiObj.get('appointments',{limit:500});
+   return (Array.isArray(list)?list:[]).find(a=>String(a.id)===String(id))||getAppointment(id)||null;
+  }catch(e){console.error('[EDDU] fetchAppointmentFromNeon failed',e);return null;}
+ }
+ async function resolveAppointment(id){
+  const local=getAppointment(id);
+  if(local)return local;
+  return fetchAppointmentFromNeon(id);
+ }
+ /* Correção dez/2026 — os erros do ciclo de vida do agendamento apareciam só num
+    toast que some. Agora ficam também num elemento visível dentro da tela do
+    agendamento (e o texto fica em window.__edduAttendanceError para testes). */
+ function showLifecycleError(msg){
+  window.__edduAttendanceError=msg;
+  const box=document.querySelector('#edduAttendanceError');
+  if(box){box.textContent=msg;box.style.display='block';}
+  const agendaBox=document.querySelector('#edduAgendaError');
+  if(agendaBox){agendaBox.textContent=msg;agendaBox.style.display='block';}
+  toast(msg);
+ }
  function findCardAppointment(card,used){
   const text=String(card.innerText||card.textContent||'').replace(/\s+/g,' ').trim(),time=(text.match(/\b\d{1,2}:\d{2}\b/)||[])[0];
   const day=window.__EDDU_SELECTED_DAY||window.selectedDayM||localDate(new Date());
@@ -74,7 +102,14 @@
   window.closeSheet?.();window.selectedDayM=date;toast('Atendimento reagendado e sincronizado com o Neon.');await refresh();
  }
  async function startAppointment(id){
-  const apt=getAppointment(id);if(!apt)throw new Error('Agendamento não encontrado.');
+  let apt=await resolveAppointment(id);
+  if(!apt){
+   /* Correção dez/2026 — a lista local pode estar velha; força uma re-sincronização
+      com o Neon antes de desistir, e o erro fica visível na tela (não só no toast). */
+   try{await window.EDDU_NEON_SYNC?.();}catch(e){console.error('[EDDU] startAppointment re-sync failed',e);}
+   apt=await resolveAppointment(id);
+   if(!apt){const msg='Agendamento não encontrado. Verifique se ele foi criado no Neon e toque para atualizar a agenda.';showLifecycleError(msg);throw new Error(msg);}
+  }
   if(!apt.client_id||!apt.professional_id)throw new Error('Este agendamento está incompleto. Corrija cliente e profissional antes de iniciar.');
   if(['cancelled','completed','no_show'].includes(String(apt.status).toLowerCase()))throw new Error('Este agendamento já foi encerrado.');
   const existing=rows('commands').find(c=>c.appointment_id===id&&!['cancelled','closed','paid','refunded'].includes(String(c.status||'').toLowerCase()));
@@ -133,6 +168,7 @@
   window.views=window.views||{};
   window.views.attendanceFile=()=>{
    let h='<h2>Ficha do atendimento</h2><p class="sub">'+esc(localDate(apt.starts_at))+' · '+esc(localTime(apt.starts_at))+'–'+esc(localTime(apt.ends_at))+' · '+esc(String(apt.status||''))+'</p>'
+   +'<div id="edduAttendanceError" role="alert" style="display:'+(window.__edduAttendanceError?'block':'none')+';color:#b42318;font-weight:600;margin:8px 0">'+esc(window.__edduAttendanceError||'')+'</div>'
    +'<div class="card"><div class="row"><span>Cliente</span><b>'+esc(clientName||'—')+'</b></div><div class="row"><span>Profissional</span><b>'+esc(professional?.name||apt.professional||'—')+'</b></div><div class="row"><span>Serviço</span><b>'+esc(serviceNames.join(' + ')||apt.service||'—')+'</b></div></div>'
    +'<label>O que aconteceu no atendimento</label><textarea id="edduAttendanceNotes" style="width:100%;min-height:110px;margin-top:5px;border:1px solid #dcd0e3;border-radius:11px;padding:12px;font:inherit" placeholder="Ex.: coloração aplicada, como o cabelo chegou, reação, resultado, próximos passos">'+esc(apt.notes||'')+'</textarea>'
    +'<div class="action-row"><button type="button" class="btn primary" data-eddu-agenda-save-notes="'+esc(apt.id)+'">✓ Salvar registro do atendimento</button></div>'
@@ -190,13 +226,13 @@
    if(action.hasAttribute('data-eddu-agenda-send-term')){await sendAttendanceTerm(action.dataset.edduAgendaSendTerm);return;}
    if(action.hasAttribute('data-eddu-agenda-close')){window.closeSheet?.();return;}
    if(action.hasAttribute('data-eddu-agenda-save-reschedule'))await reschedule(action.dataset.edduAgendaSaveReschedule);
-   else{const id=action.dataset.appointmentId,apt=getAppointment(id);if(!apt)throw new Error('Agendamento não encontrado.');
+   else{const id=action.dataset.appointmentId,apt=await resolveAppointment(id);if(!apt){const msg='Agendamento não encontrado. Verifique se ele foi criado no Neon e toque para atualizar a agenda.';showLifecycleError(msg);throw new Error(msg);}
     if(action.dataset.edduAgendaAction==='start')await startAppointment(id);
     if(action.dataset.edduAgendaAction==='file')openAttendanceFile(id);
     if(action.dataset.edduAgendaAction==='cancel')await cancelAppointment(id);
     if(action.dataset.edduAgendaAction==='reschedule')openReschedule(apt);
    }
-  }catch(error){console.error('[EDDU] appointment lifecycle failed',error);const n=$('edduRescheduleError');if(n)n.textContent=error.message;toast(error.message);}
+  }catch(error){console.error('[EDDU] appointment lifecycle failed',error);const n=$('edduRescheduleError');if(n)n.textContent=error.message;showLifecycleError(error.message);}
   finally{action.dataset.busy='0';}
  },true);
  if(typeof window.masterAgendaSelectDay==='function'&&!window.__EDDU_AGENDA_DAY_WRAPPED){const originalSelectDay=window.masterAgendaSelectDay;window.masterAgendaSelectDay=function(day){window.__EDDU_SELECTED_DAY=day;return originalSelectDay.call(this,day);};window.__EDDU_AGENDA_DAY_WRAPPED=true;}
