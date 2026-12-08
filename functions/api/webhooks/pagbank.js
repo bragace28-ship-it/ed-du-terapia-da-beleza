@@ -22,7 +22,8 @@ function pemFromBase64(base64){
 async function verifyEcdsa(raw,signatureHeader,publicKeyBase64){
   if(!signatureHeader||!publicKeyBase64)return false;
   const signatures=String(signatureHeader).split(',').map(x=>x.trim()).filter(Boolean);
-  const key=await crypto.subtle.importKey('spki',unb64(String(publicKeyBase64).replace(/\s/g,'')),{name:'ECDSA',namedCurve:'P-256'},false,['verify']);
+  const cleanKey=String(publicKeyBase64).replace(/-----(BEGIN|END) PUBLIC KEY-----/g,'').replace(/\s/g,'');
+  const key=await crypto.subtle.importKey('spki',unb64(cleanKey),{name:'ECDSA',namedCurve:'P-256'},false,['verify']);
   const data=enc.encode(raw);
   for(const signature of signatures){
     try{
@@ -38,9 +39,10 @@ async function resolvePublicKey(env){
   if(!env.PAGBANK_TOKEN)return '';
   const base=String(env.PAGBANK_API_BASE||'https://sandbox.api.pagseguro.com').replace(/\/$/,'');
   try{
-    const r=await fetch(base+'/public-keys?type=webhook',{headers:{Authorization:'Bearer '+env.PAGBANK_TOKEN,Accept:'application/json'}});
+    const r=await fetch(base+'/public-keys?type=webhook',{headers:{Authorization:'Bearer '+env.PAGBANK_TOKEN,Accept:'application/json','User-Agent':'EDDU-Terapia-da-Beleza/1.0'}});
     const data=await r.json().catch(()=>({}));
-    return String(data?.public_key||'');
+    const list=Array.isArray(data?.public_keys)?data.public_keys:Array.isArray(data)?data:[];
+    return String(data?.public_key||list[0]?.public_key||'');
   }catch{return '';}
 }
 
