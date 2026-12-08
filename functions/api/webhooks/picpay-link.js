@@ -21,8 +21,8 @@ export async function onRequestPost({request,env}){
   eventType:String(event.type||eventType),payload:event,
   externalIds:[charge.paymentLinkId,tx.id].filter(Boolean),
   reference:String(charge.paymentLinkId||''),
-  paid,paidAmount:amount,
-  status:paid?'PAID':refunded?status:status||'PENDING'
+  paid,paidAmount:paid?amount:null,refundAmount:refunded?amount:null,
+  status:paid?'PAID':refunded?(status==='REFUNDED'?'REFUNDED':'PARTIALLY_REFUNDED'):status||'PENDING'
  });
  return json({ok:true,paid,status,...result});
 }
