@@ -32,11 +32,13 @@ export async function onRequestPost({request,env}){
   const rows=await sql`SELECT id,amount,COALESCE((metadata->>'refundedAmount')::numeric,0) AS recorded_refund FROM public.payments WHERE gateway='PicPay' AND external_id=${referenceId} LIMIT 1`;
   if(!rows.length)return json({ok:true,matched:0,referenceId});
   const previousRefund=Number(rows[0].recorded_refund||0);
-  const refundDelta=Math.max(0,Math.round((totalRefunded-previousRefund)*100)/100);
-  const isFullRefund=status==='refunded';
+  let refundDelta=Math.max(0,Math.round((totalRefunded-previousRefund)*100)/100);
+  const isFullRefund=status==='refunded'||totalRefunded>=Number(rows[0].amount)-0.01;
+  if(isFullRefund&&refundDelta<=0)refundDelta=Math.max(0,Math.round((Number(rows[0].amount)-previousRefund)*100)/100);
+  const hasRefund=totalRefunded>0||refundDelta>0||isFullRefund;
   const isChargeback=status==='chargeback';
-  const isPaid=status==='paid'&&refundDelta<=0;
-  const normalizedStatus=isFullRefund?'REFUNDED':refundDelta>0?'PARTIALLY_REFUNDED':isChargeback?'CHARGEBACK':status.toUpperCase()||'PENDING';
+  const isPaid=status==='paid'&&!hasRefund;
+  const normalizedStatus=isFullRefund?'REFUNDED':hasRefund?'PARTIALLY_REFUNDED':isChargeback?'CHARGEBACK':status.toUpperCase()||'PENDING';
   const result=await settlePayment({
    env,provider:'PicPay',eventId:[referenceId,statusData?.status,totalRefunded,paidAmount].join(':').slice(0,240),
    eventType:'WALLET_STATUS_CONFIRMED',payload:{callback,status:statusData},
