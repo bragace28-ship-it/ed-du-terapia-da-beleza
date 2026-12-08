@@ -3405,6 +3405,45 @@ views.payables=()=>`<h2>Contas a pagar</h2><div class="option" onclick="openShee
 #eddu-home-fab{position:fixed;right:14px;bottom:18px;z-index:1002;display:none;align-items:center;gap:6px;padding:12px 16px;border:1px solid #f7e08a;border-radius:999px;background:linear-gradient(165deg,#fbeea9 0%,#f3d97a 35%,#d4af37 65%,#b8912a 100%);color:#2a1245;font:inherit;font-size:14px;font-weight:800;cursor:pointer;box-shadow:0 10px 22px rgba(0,0,0,.55),0 4px 0 #7a5f12}
 #eddu-home-fab:active{transform:translateY(2px);box-shadow:0 4px 10px rgba(0,0,0,.5),0 1px 0 #7a5f12}
 body.sheet-open #eddu-home-fab,body:has(#client.active) #eddu-home-fab{display:flex}
+/* ED & DU — Botões 3D dourados (dez/2026, frente "Botões 3D"): todos os botões do app do cliente e do profissional no mesmo estilo do botão flutuante "Tela inicial" (PR #42) — gradiente dourado, borda clara, sombra 3D com base e brilho interno, afundando ao toque. Só estilo: nenhum fluxo, texto, rota ou lógica muda. */
+/* "Tela inicial": sem folha aberta flutua ACIMA da barra inferior do cliente (a barra começa a 86,9% da altura da tela 681x1392, ou seja, a 1,7763x a largura da tela do topo); com folha aberta vai para o topo, acima da folha — nunca cobre a barra nem o conteúdo da folha. */
+#eddu-home-fab{bottom:max(18px,calc(100dvh - min(100vw,681px)*1.7763 + 12px))}
+body.sheet-open #eddu-home-fab{top:14px;bottom:auto}
+/* Botões de ação das folhas e das telas (.btn): dourado 3D no lugar do branco/roxo. Inclui .primary e .green (ex.: "Salvar e enviar para pagamento", "Compartilhar") — o verde do WhatsApp fica só nos botões redondos de ícone. */
+.btn{border:1px solid #f7e08a;background:linear-gradient(165deg,#fbeea9 0%,#f3d97a 30%,#d4af37 58%,#b8912a 82%,#8f6f16 100%);color:#2a1245;box-shadow:0 8px 18px rgba(0,0,0,.28),0 4px 0 #7a5f12,inset 0 2px 0 rgba(255,255,255,.8),inset 0 -3px 6px rgba(120,85,0,.45);transition:transform .08s ease,box-shadow .08s ease}
+.btn:active{transform:translateY(2px);box-shadow:0 3px 8px rgba(0,0,0,.3),0 1px 0 #7a5f12,inset 0 2px 0 rgba(255,255,255,.6)}
+.btn.primary{border:1px solid #f7e08a;background:linear-gradient(165deg,#fbeea9 0%,#f3d97a 30%,#d4af37 58%,#b8912a 82%,#8f6f16 100%);color:#2a1245}
+.btn.green{border:1px solid #f7e08a;background:linear-gradient(165deg,#fbeea9 0%,#f3d97a 30%,#d4af37 58%,#b8912a 82%,#8f6f16 100%);color:#2a1245}
+/* CTAs da home do cliente (Indique e ganhe / Agendar / Agendamentos, V11): dourado 3D no lugar do roxo/branco. */
+.client-action-v11{border:1px solid #f7e08a !important;background:linear-gradient(165deg,#fbeea9 0%,#f3d97a 30%,#d4af37 58%,#b8912a 82%,#8f6f16 100%) !important;color:#2a1245 !important;box-shadow:0 8px 18px rgba(0,0,0,.3),0 4px 0 #7a5f12,inset 0 2px 0 rgba(255,255,255,.8),inset 0 -3px 6px rgba(120,85,0,.45) !important}
+.client-action-v11:active{transform:translateY(2px);box-shadow:0 3px 8px rgba(0,0,0,.3),0 1px 0 #7a5f12,inset 0 2px 0 rgba(255,255,255,.6) !important}
+.referral-v11{background:linear-gradient(165deg,#fbeea9 0%,#f3d97a 30%,#d4af37 58%,#b8912a 82%,#8f6f16 100%) !important;color:#2a1245 !important;border:1px solid #f7e08a !important}
+.referral-v11 .ref-copy small{color:#4a2f10 !important}
+.book-v11{background:linear-gradient(165deg,#fbeea9 0%,#f3d97a 30%,#d4af37 58%,#b8912a 82%,#8f6f16 100%) !important;color:#2a1245 !important;border:1px solid #f7e08a !important}
+.appt-v11{background:linear-gradient(165deg,#fbeea9 0%,#f3d97a 30%,#d4af37 58%,#b8912a 82%,#8f6f16 100%) !important;color:#2a1245 !important;border:1px solid #f7e08a !important}
+/* Atalhos da home do cliente (Agendar, Agendamentos, Meus documentos, Pagamentos): dourado 3D com flutuação suave como os botões do hub; altura enxugada para a 2ª fileira terminar 9px acima da barra inferior. */
+.shortcuts-v11{padding-bottom:12px !important}
+.shortcut-v11{min-height:106px;border:1px solid #f7e08a;background:linear-gradient(165deg,#fbeea9 0%,#f3d97a 30%,#d4af37 58%,#b8912a 82%,#8f6f16 100%);color:#2a1245;box-shadow:0 10px 20px rgba(0,0,0,.35),0 4px 0 #7a5f12,inset 0 2px 0 rgba(255,255,255,.8),inset 0 -3px 6px rgba(120,85,0,.45);animation:edduHubFloat 5.5s ease-in-out infinite}
+.shortcut-v11:nth-child(2){animation-delay:.5s}
+.shortcut-v11:nth-child(3){animation-delay:1s}
+.shortcut-v11:nth-child(4){animation-delay:1.5s}
+.shortcut-v11:active{transform:translateY(2px);box-shadow:0 4px 10px rgba(0,0,0,.4),0 1px 0 #7a5f12,inset 0 2px 0 rgba(255,255,255,.6);animation:none}
+.shortcut-v11 .sicon{background:#2a1245;color:#f3d97a}
+.shortcut-v11 .sicon.green{background:#2a1245;color:#f3d97a}
+.shortcut-v11 small{color:#4a2f10}
+.shortcut-v11 i{color:#2a1245}
+@media (prefers-reduced-motion:reduce){.shortcut-v11{animation:none!important;transform:none}}
+/* Setas do calendário (mês anterior/próximo): dourado 3D. */
+.cal-head button{border:1px solid #f7e08a;background:linear-gradient(165deg,#fbeea9 0%,#f3d97a 35%,#d4af37 65%,#b8912a 100%);color:#2a1245;box-shadow:0 5px 12px rgba(0,0,0,.28),0 3px 0 #7a5f12,inset 0 2px 0 rgba(255,255,255,.8)}
+.cal-head button:active{transform:translateY(2px);box-shadow:0 2px 6px rgba(0,0,0,.3),0 1px 0 #7a5f12}
+/* Fechar (×) da folha: dourado 3D. */
+.close{border:1px solid #f7e08a;background:linear-gradient(165deg,#fbeea9 0%,#f3d97a 35%,#d4af37 65%,#b8912a 100%);color:#2a1245;box-shadow:0 6px 14px rgba(0,0,0,.3),0 3px 0 #7a5f12,inset 0 2px 0 rgba(255,255,255,.8)}
+.close:active{transform:translateY(2px);box-shadow:0 2px 6px rgba(0,0,0,.3),0 1px 0 #7a5f12}
+/* Barra inferior do cliente: a aba ativa fica dourada 3D; as demais seguem neutras para não pesar a navegação. */
+.client-bottom-nav-v20 button.active{background:linear-gradient(165deg,#fbeea9 0%,#f3d97a 35%,#d4af37 65%,#b8912a 100%) !important;color:#2a1245 !important;border:1px solid #f7e08a !important;box-shadow:0 4px 10px rgba(0,0,0,.22),inset 0 2px 0 rgba(255,255,255,.7) !important}
+/* Ações do cabeçalho do cliente (sino, WhatsApp, perfil — V44): aro e brilho dourados, mantendo os ícones e o círculo de iniciais. */
+#client .v44-header-action{border:1px solid #d4af37 !important;background:linear-gradient(180deg,#fffdf4,#fbf0c0) !important;color:#2a1245 !important;box-shadow:0 4px 12px rgba(122,95,18,.28),inset 0 2px 0 rgba(255,255,255,.9) !important}
+#client .v44-header-action:active{transform:translateY(1px)}
 </style>
 <style id="eddu-portal-css">
 /* ED & DU — Portal cósmico de abertura (vinheta, dez/2026): céu, espiral galáxia neon (rosa/roxo/azul, ref. StockCake "Cosmic Neon Spiral"), lótus, mensagem do universo e Abracadabra. Toca 1x por dia por pessoa, antes do login. */
