@@ -235,14 +235,18 @@ if (!settlementSource.includes('edduAmountDiverges') || !settlementSource.includ
 for (const [name, src] of [['Asaas', asaasWebhookSource], ['PagBank', pagbankWebhookSource], ['Stripe', stripeWebhookSource], ['PicPay Link', picpayLinkWebhookSource], ['PicPay Wallet', picpayWalletWebhookSource]])
   if (!src.includes('paidAmount'))
     throw new Error(name + ' webhook must pass the gateway-paid amount to settlePayment.');
-if (!paymentApiSource.includes('/v1/paymentlink/create') || !paymentApiSource.includes('PICPAY_LINK_CLIENT_ID') || !paymentApiSource.includes('PICPAY_WALLET_CLIENT_ID') || !paymentApiSource.includes('/payments'))
+if (!paymentApiSource.includes('/v1/paymentlink/create') || !paymentApiSource.includes('PICPAY_LINK_CLIENT_ID') || !paymentApiSource.includes('PICPAY_WALLET_CLIENT_ID') || !paymentApiSource.includes('/payments') || !paymentApiSource.includes('JSON.stringify({charge,options})'))
   throw new Error('PicPay Link and Wallet E-commerce must use their distinct API contracts and credentials.');
+if (!paymentApiSource.includes("base.replace(/\\/ecommerce\\/v2$/,'')") || !picpayWalletWebhookSource.includes("base.replace(/\\/ecommerce\\/v2$/,'')"))
+  throw new Error('PicPay Wallet OAuth must use https://api.picpay.com/oauth2/token, separate from the /ecommerce/v2 resource base.');
+if (!paymentApiSource.includes('autoCapture:true') || !paymentApiSource.includes("method==='wallet'?'WALLET'"))
+  throw new Error('PicPay Wallet requests must capture automatically and store the wallet method distinctly.');
 if (!picpayLinkWebhookSource.includes('TransactionPaymentMessage') || !picpayLinkWebhookSource.includes('PICPAY_LINK_WEBHOOK_TOKEN') || !picpayLinkWebhookSource.includes('refundAmount'))
   throw new Error('PicPay Link webhook must validate its API key and reconcile refunds.');
 if (!picpayWalletWebhookSource.includes('x-seller-token') || !picpayWalletWebhookSource.includes('/status') || !picpayWalletWebhookSource.includes('PICPAY_WALLET_WEBHOOK_TOKEN'))
   throw new Error('PicPay Wallet webhook must validate x-seller-token and query the payment status server-side.');
-if (!manualPaymentApiSource.includes('AWAITING_MANUAL_CONFIRMATION') || !manualPaymentApiSource.includes('grossAmount') || !manualPaymentApiSource.includes('netAmount') || !manualPaymentApiSource.includes('confirmedBy'))
-  throw new Error('Nubank manual link must remain pending until gross/net receipt is confirmed and audited.');
+if (!manualPaymentApiSource.includes('AWAITING_MANUAL_CONFIRMATION') || !manualPaymentApiSource.includes('grossAmount') || !manualPaymentApiSource.includes('netAmount') || !manualPaymentApiSource.includes('confirmedBy') || !manualPaymentApiSource.includes("'fee','out'") || !manualPaymentApiSource.includes('linkUpdatedAt'))
+  throw new Error('Nubank manual link must remain pending until gross/net receipt is confirmed, its fee is booked separately, and links can be refreshed safely.');
 if (!commandCheckoutSource.includes('Nubank — link manual') || !commandCheckoutSource.includes('https://wa.me/') || !commandCheckoutSource.includes('Carteira PicPay'))
   throw new Error('Payment screen must expose Nubank manual sharing and PicPay Wallet method.');
 console.log('P0 gateway and manual settlement QA: PASS');
