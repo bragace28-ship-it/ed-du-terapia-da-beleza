@@ -76,13 +76,14 @@
    await window.EDDU_CLIENT_REFRESH();loadNotices();
   }catch(error){window.toast?.('Aviso: '+String(error.message||error));}
  });
-/* ED & DU — identidade real do cliente (defeitos do teste 22:05, item c).
-   A home do cliente é uma arte estática com "Olá, Mariana." e "340 pontos"
-   gravados na imagem. Estes overlays cobrem os dados fictícios com o nome e
-   os pontos reais do cliente escolhido (prévia do salão ou conta vinculada).
-   Sem identidade conhecida, mostram "Olá!" e "—": nunca um nome ou saldo
-   inventado. Os documentos também passam a vir do Neon (termos e anamneses
-   do cliente), com estado vazio quando não há registros. */
+/* ED & DU — identidade real do cliente (defeitos do teste 22:05, item c;
+   redesign dourado dez/2026: as telas viraram DOM real — não há mais arte
+   estática com nome e pontos fictícios para cobrir). Estes blocos
+   mostram o nome e os pontos reais do cliente escolhido (prévia do salão
+   ou conta vinculada). Sem identidade conhecida, mostram "Olá!" e "—":
+   nunca um nome ou saldo inventado. Os documentos também passam a vir do
+   Neon (termos e anamneses do cliente), com estado vazio quando não há
+   registros. O selo VIP só aparece quando o dado do cliente tem o campo. */
 (function clientIdentityOverlays(){
  'use strict';
  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -91,39 +92,52 @@
   if(document.getElementById('eddu-client-identity-css'))return;
   const style=document.createElement('style');style.id='eddu-client-identity-css';
   style.textContent=
-   '#client{container-type:inline-size}#eddu-old-home{container-type:inline-size}'+
-   '.eddu-identity-greeting{position:absolute;left:5%;top:13.5%;width:90%;height:10.0%;z-index:120;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;background:linear-gradient(180deg,#fff,#fdfaff);border-radius:12px;padding:0 2%;box-sizing:border-box;font-weight:800;color:#2b1245;font-size:6.4cqw;line-height:1.1;overflow:hidden}'+
+   /* Lote dez/2026: container-type removido — nenhum cqw é usado e ele prendia o fixed da etapa do cliente. */
+   '.eddu-identity-greeting{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:2px;font-family:Georgia,\'Times New Roman\',serif;font-weight:700;color:#7a5c14;font-size:clamp(26px,6.5vw,34px);line-height:1.2;min-height:56px}'+
    '.eddu-identity-greeting .eddu-identity-line{display:block;width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}'+
-   '.eddu-identity-greeting .eddu-identity-name{color:#7b2fbe;overflow:hidden;text-overflow:ellipsis}'+
-   '.eddu-identity-greeting .eddu-identity-sub{display:block;width:100%;font-size:2.9cqw;line-height:1.25;font-weight:600;color:#6d6573;white-space:normal}'+
-   '.eddu-identity-greeting.eddu-identity-greeting--old{top:15.0%;height:4.8%;width:64%}'+
-   '.eddu-identity-points{position:absolute;left:5%;top:24.8%;width:90%;height:15.8%;z-index:120;background:#fff;border-radius:18px;box-shadow:0 6px 18px rgba(89,33,117,.10);border:1px solid rgba(111,50,151,.10);padding:2% 3.5%;box-sizing:border-box;color:#2b1245}'+
-   '.eddu-identity-points .eddu-ip-head{display:flex;align-items:center;gap:2%}'+
-   '.eddu-identity-points .eddu-ip-star{flex:0 0 auto;width:9cqw;height:9cqw;max-width:44px;max-height:44px;border-radius:50%;background:linear-gradient(145deg,#b53be8,#6e21b2);color:#fff;display:flex;align-items:center;justify-content:center;font-size:5cqw}'+
-   '.eddu-identity-points .eddu-ip-label{font-size:2.7cqw;font-weight:800;letter-spacing:.4px;color:#5b3a68}'+
-   '.eddu-identity-points .eddu-ip-value{font-size:7cqw;font-weight:900;color:#5b1b86;line-height:1.05}'+
-   '.eddu-identity-points .eddu-ip-total{font-size:3.4cqw;color:#6d6573;font-weight:700}'+
-   '.eddu-identity-points .eddu-ip-redeem{margin-left:auto;flex:0 0 auto;display:flex;align-items:center;gap:4px;border:1px solid #e3d3ee;border-radius:999px;background:#fbf6fe;color:#5b1b86;font-size:2.9cqw;font-weight:800;padding:1.6cqw 2.4cqw;white-space:nowrap}'+
-   '.eddu-identity-points .eddu-ip-bar{height:8px;border-radius:99px;background:#efe9f2;margin-top:1.4%;overflow:hidden}'+
-   '.eddu-identity-points .eddu-ip-fill{height:100%;border-radius:99px;background:linear-gradient(90deg,#a92ddd,#22c55e)}'+
-   '.eddu-identity-points .eddu-ip-caption{font-size:2.9cqw;color:#5b3a68;margin-top:1.2%;text-align:center}'+
-   '.eddu-next-appt{position:absolute;left:4%;top:80.0%;width:92%;height:6.0%;z-index:40;display:flex;align-items:center;gap:3%;background:#fff;border-radius:16px;box-shadow:0 6px 18px rgba(89,33,117,.10);border:1px solid rgba(111,50,151,.10);padding:0 3.5%;box-sizing:border-box;color:#2b1245;overflow:hidden}'+
-   '.eddu-next-appt .eddu-na-icon{flex:0 0 auto;width:9cqw;height:9cqw;max-width:44px;max-height:44px;border-radius:50%;background:linear-gradient(145deg,#b53be8,#6e21b2);color:#fff;display:flex;align-items:center;justify-content:center;font-size:5cqw}'+
-   '.eddu-next-appt .eddu-na-text{flex:1 1 auto;min-width:0;display:flex;flex-direction:column}'+
-   '.eddu-next-appt .eddu-na-label{font-size:2.4cqw;font-weight:800;letter-spacing:.4px;color:#5b3a68}'+
-   '.eddu-next-appt .eddu-na-line{display:block;font-size:3.4cqw;font-weight:700;color:#2b1245;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}'+
-   '.eddu-next-appt .eddu-na-cta{flex:0 0 auto;border:0;border-radius:999px;background:linear-gradient(165deg,#fbeea9,#d4af37);color:#2a1245;font-size:2.9cqw;font-weight:800;padding:1.6cqw 2.4cqw;cursor:pointer;white-space:nowrap}';
+   '.eddu-identity-greeting .eddu-identity-name{color:#6e21b2}'+
+   '.eddu-identity-greeting .eddu-identity-line{background:linear-gradient(180deg,#8a6d1b 0%,#d4af37 45%,#f3d97a 62%,#b8912a 100%);-webkit-background-clip:text;background-clip:text;color:transparent}'+
+   '.eddu-identity-greeting .eddu-identity-line .eddu-identity-name{color:transparent}'+
+	'.eddu-identity-greeting--old{font-size:clamp(25px,6vw,43px);line-height:1.2;min-height:36px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center;color:#96712e}' +
+	'.eddu-identity-greeting--old .eddu-identity-name{color:#96712e}' +
+   '.eddu-identity-greeting .eddu-identity-vip{display:inline-block;vertical-align:middle;margin-left:6px;padding:3px 9px;border-radius:999px;background:linear-gradient(180deg,#fdf3c4,#d4af37);color:#2a1245;font:800 11px/1.3 Arial,sans-serif;letter-spacing:1px}'+
+   '.eddu-identity-greeting .eddu-identity-sub{display:block;width:100%;font-family:Arial,sans-serif;font-size:13px;line-height:1.3;font-weight:600;color:#6d5a2e;white-space:normal}'+
+   '.eddu-identity-points{background:radial-gradient(130% 100% at 88% -10%,rgba(74,30,110,.9) 0%,rgba(74,30,110,.55) 28%,rgba(74,30,110,0) 55%),linear-gradient(135deg,#fdf3c4 0%,#f3d97a 30%,#d4af37 58%,#e9cf8a 82%,#f7e08a 100%);border:2px solid #d4af37;border-radius:24px;box-shadow:0 8px 18px rgba(120,90,20,.35);padding:16px 16px 14px;box-sizing:border-box;color:#2a1245}'+
+   '.eddu-identity-points .eddu-ip-viphead{display:flex;align-items:center;justify-content:space-between;gap:8px}'+
+   '.eddu-identity-points .eddu-ip-brand{font-family:Georgia,\'Times New Roman\',serif;font-size:20px;font-weight:700;letter-spacing:1px;color:#2a1245}'+
+   '.eddu-identity-points .eddu-ip-brand small{display:block;font-size:9px;letter-spacing:3px;color:#5b3a68;margin-top:1px}'+
+   '.eddu-identity-points .eddu-ip-vip{font:800 12px/1 Arial,sans-serif;letter-spacing:2px;color:#2a1245;background:linear-gradient(180deg,#fdf3c4,#d4af37);border-radius:999px;padding:6px 10px}'+
+   '.eddu-identity-points .eddu-ip-lotus{display:block;width:96px;height:auto;margin:6px auto 0;filter:drop-shadow(0 0 12px rgba(212,175,55,.6))}'+
+   '.eddu-identity-points .eddu-ip-head{display:flex;align-items:center;gap:8px;margin-top:8px}'+
+   '.eddu-identity-points .eddu-ip-star{flex:0 0 auto;width:40px;height:40px;border-radius:50%;background:linear-gradient(145deg,#8f22d7,#6e21b2);color:#f3d97a;display:flex;align-items:center;justify-content:center;font-size:20px}'+
+   '.eddu-identity-points .eddu-ip-label{font-size:11px;font-weight:800;letter-spacing:.4px;color:#5b3a68}'+
+   '.eddu-identity-points .eddu-ip-value{font-size:32px;font-weight:900;color:#2a1245;line-height:1.05}'+
+   '.eddu-identity-points .eddu-ip-total{font-size:13px;color:#5b3a68;font-weight:700}'+
+   '.eddu-identity-points .eddu-ip-redeem{margin-left:auto;flex:0 0 auto;display:flex;align-items:center;gap:4px;border:1px solid #d4af37;border-radius:999px;background:rgba(255,255,255,.7);color:#2a1245;font-size:11px;font-weight:800;padding:6px 10px;white-space:nowrap}'+
+   '.eddu-identity-points .eddu-ip-bar{height:12px;border:2px solid #d4af37;border-radius:99px;background:rgba(42,18,69,.20);margin-top:8px;overflow:hidden}'+
+   '.eddu-identity-points .eddu-ip-fill{height:100%;border-radius:99px;background:linear-gradient(90deg,#8f22d7,#6e21b2,#f472b6)}'+
+   '.eddu-identity-points .eddu-ip-rule{font-size:13px;font-weight:700;color:#2a1245;text-align:center;margin:8px 0 0}'+
+   '.eddu-identity-points .eddu-ip-caption{font-size:11px;color:#5b3a68;margin:6px 0 0;text-align:center;line-height:1.35}'+
+   '.eddu-next-appt{display:flex;align-items:center;gap:10px;background:linear-gradient(180deg,#fffdf5,#f7e8c9);border:2px solid #c9a75e;border-radius:20px;box-shadow:0 5px 12px rgba(90,65,30,.2),inset 0 2px 4px rgba(255,255,255,.9);padding:14px;box-sizing:border-box;color:#2b1245}'+
+   '.eddu-next-appt.eddu-next-appt--empty{flex-direction:column;align-items:stretch;text-align:center}.eddu-next-appt.eddu-next-appt--empty .eddu-na-row{justify-content:center}'+
+   '.eddu-next-appt .eddu-na-row{display:flex;align-items:center;gap:10px}'+
+   '.eddu-next-appt .eddu-na-icon{flex:0 0 auto;width:40px;height:40px;border-radius:50%;background:linear-gradient(145deg,#b53be8,#6e21b2);color:#fff;display:flex;align-items:center;justify-content:center;font-size:20px}'+
+   '.eddu-next-appt .eddu-na-text{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:2px}'+
+   '.eddu-next-appt .eddu-na-label{font-size:11px;font-weight:800;letter-spacing:.4px;color:#8a6d1b}'+
+   '.eddu-next-appt .eddu-na-line{display:block;font-size:15px;font-weight:700;color:#2b1245;line-height:1.3;white-space:normal}'+
+   '.eddu-next-appt .eddu-na-cta{border:2px solid #b8912a;border-radius:999px;background:linear-gradient(165deg,#fbeea9,#d4af37);color:#2a1245;font-size:16px;font-weight:800;padding:12px 14px;cursor:pointer;width:100%;min-height:52px;box-shadow:0 4px 10px rgba(120,90,20,.3),inset 0 2px 3px rgba(255,255,255,.7)}';
   document.head.appendChild(style);
  }
+ function isVipClient(row){return !!row&&(row.vip===true||row.is_vip===true||String(row.tier||row.plano||'').toLowerCase()==='vip');}
  function currentClientIdentity(){
   const previewId=window.__EDDU_CLIENT_PREVIEW_ID||null;
   if(previewId){
    const row=Array.isArray(window.data?.clients)?window.data.clients.find(x=>x.id===previewId):null;
-   return {id:previewId,name:row?.name||window.__EDDU_CLIENT_PREVIEW_NAME||null,source:'preview'};
+   return {id:previewId,name:row?.name||window.__EDDU_CLIENT_PREVIEW_NAME||null,vip:isVipClient(row),source:'preview'};
   }
   if(window.__EDDU_USER_ROLE==='client'){
    const c=window.__EDDU_CLIENT_DATA?.client||window.__EDDU_CLIENT_PROFILE||null;
-   return {id:c?.id||null,name:c?.name||null,source:'client'};
+   return {id:c?.id||null,name:c?.name||null,vip:isVipClient(c),source:'client'};
   }
   return null;
  }
@@ -143,15 +157,19 @@
   const name=s?.user?.name||s?.session?.user?.name||s?.data?.session?.user?.name||'';
   return String(name||'').trim()||null;
  }
+ function lotusSrc(){var l=document.getElementById('eddu-lotus-asset');return l?l.getAttribute('src')||'':'';}
  function renderGreeting(host,identity){
   ensureStyles();
   if(!host)return;
-  let el=host.querySelector(':scope > .eddu-identity-greeting');
-  if(!el){el=document.createElement('div');el.className='eddu-identity-greeting';host.appendChild(el);}
+  const slot=host.id==='eddu-old-home'?document.getElementById('edduGoldProGreetingSlot'):document.getElementById('edduGoldGreetingSlot');
+  const parent=slot||host;
+  let el=parent.querySelector(':scope > .eddu-identity-greeting');
+  if(!el){el=document.createElement('div');el.className='eddu-identity-greeting';parent.appendChild(el);}
   const isOld=host.id==='eddu-old-home';
   el.classList.toggle('eddu-identity-greeting--old',isOld);
   const name=identity?.name||null;
-  const line=name?('Olá, <span class="eddu-identity-name">'+esc(name)+'.</span>'):'Olá!';
+  const vip=identity&&identity.vip?' <span class="eddu-identity-vip">VIP</span>':'';
+  const line=name?('Olá, <span class="eddu-identity-name">'+esc(name)+'</span>'+vip):'Olá!';
   // Rodada 3: na área do cliente a saudação vira 2 linhas (saudação + subtítulo
   // vivo, mesma frase da arte) para cobrir também o subtítulo impresso e
   // afastar o texto da lótus. Na tela antiga (--old) continua 1 linha.
@@ -159,18 +177,19 @@
  }
  function renderPoints(identity){
   ensureStyles();
-  const host=document.getElementById('client');
+  const host=document.getElementById('edduGoldPointsSlot')||document.getElementById('client');
   if(!host)return;
   let el=host.querySelector(':scope > .eddu-identity-points');
   if(!el){el=document.createElement('div');el.className='eddu-identity-points';host.appendChild(el);}
+  const ls=lotusSrc();
   const points=currentLoyaltyPoints(identity);
   if(points===null){
-   el.innerHTML='<div class="eddu-ip-head"><span class="eddu-ip-star">★</span><span><span class="eddu-ip-label">PONTOS FIDELIDADE</span><br><span class="eddu-ip-value">—</span> <span class="eddu-ip-total">/ 1.000</span></span></div><div class="eddu-ip-bar"><div class="eddu-ip-fill" style="width:0%"></div></div><p class="eddu-ip-caption">Seus pontos aparecem aqui após o primeiro atendimento.<br>A cada atendimento você soma pontos. 1.000 pontos = R$ 100,00 de desconto.</p>';
+   el.innerHTML='<div class="eddu-ip-viphead"><span class="eddu-ip-brand">ED &amp; DU<small>TERAPIA DA BELEZA</small></span>'+(identity&&identity.vip?'<span class="eddu-ip-vip">VIP</span>':'')+'</div>'+(ls?'<img class="eddu-ip-lotus" src="'+ls+'" alt="">':'')+'<div class="eddu-ip-head"><span class="eddu-ip-star">★</span><span><span class="eddu-ip-label">PONTOS FIDELIDADE</span><br><span class="eddu-ip-value">—</span> <span class="eddu-ip-total">/ 1.000</span></span></div><div class="eddu-ip-bar"><div class="eddu-ip-fill" style="width:0%"></div></div><p class="eddu-ip-rule">1.000 pontos = R$ 100,00 de desconto</p><p class="eddu-ip-caption">Seus pontos aparecem aqui após o primeiro atendimento.<br>A cada atendimento você soma pontos.</p>';
    return;
   }
   const pct=Math.max(0,Math.min(100,points/10));
   const caption=points>=1000?'Você já pode trocar seus pontos! 🎉':'Faltam '+fmtInt(1000-points)+' pontos para resgatar seu prêmio! ✨';
-  el.innerHTML='<div class="eddu-ip-head"><span class="eddu-ip-star">★</span><span><span class="eddu-ip-label">PONTOS FIDELIDADE</span><br><span class="eddu-ip-value">'+fmtInt(points)+'</span> <span class="eddu-ip-total">/ 1.000</span></span><span class="eddu-ip-redeem">🎁 Troque por R$ 100,00 ›</span></div><div class="eddu-ip-bar"><div class="eddu-ip-fill" style="width:'+pct+'%"></div></div><p class="eddu-ip-caption">'+esc(caption)+'</p>';
+  el.innerHTML='<div class="eddu-ip-viphead"><span class="eddu-ip-brand">ED &amp; DU<small>TERAPIA DA BELEZA</small></span>'+(identity&&identity.vip?'<span class="eddu-ip-vip">VIP</span>':'')+'</div>'+(ls?'<img class="eddu-ip-lotus" src="'+ls+'" alt="">':'')+'<div class="eddu-ip-head"><span class="eddu-ip-star">★</span><span><span class="eddu-ip-label">PONTOS FIDELIDADE</span><br><span class="eddu-ip-value">'+fmtInt(points)+'</span> <span class="eddu-ip-total">/ 1.000</span></span><span class="eddu-ip-redeem">🎁 Troque por R$ 100,00 ›</span></div><div class="eddu-ip-bar"><div class="eddu-ip-fill" style="width:'+pct+'%"></div></div><p class="eddu-ip-rule">1.000 pontos = R$ 100,00 de desconto</p><p class="eddu-ip-caption">'+esc(caption)+'</p>';
  }
  /* Rodada 3: cartão vivo "Próximo atendimento" na faixa branca entre a grade
     de atalhos e a barra inferior. Só dados reais do Neon (sync da prévia ou
@@ -211,15 +230,17 @@
  }
  function renderNextAppt(identity){
   ensureStyles();
-  const host=document.getElementById('client');
+  const host=document.getElementById('edduGoldNextApptSlot')||document.getElementById('client');
   if(!host)return;
   let el=host.querySelector(':scope > .eddu-next-appt');
   if(!el){el=document.createElement('div');el.className='eddu-next-appt';host.appendChild(el);}
   const appt=nextAppointmentFor(identity);
   if(!appt){
-   el.innerHTML='<span class="eddu-na-icon">📅</span><span class="eddu-na-text"><span class="eddu-na-label">PRÓXIMO ATENDIMENTO</span><span class="eddu-na-line">Você não tem agendamentos futuros.</span></span><button class="eddu-na-cta" type="button" onclick="openSheet(\'booking\')">Agendar atendimento</button>';
+   el.classList.add('eddu-next-appt--empty');
+   el.innerHTML='<div class="eddu-na-row"><span class="eddu-na-icon">📅</span><span class="eddu-na-text"><span class="eddu-na-label">PRÓXIMO ATENDIMENTO</span><span class="eddu-na-line">Você não tem agendamentos futuros.</span></span></div><button class="eddu-na-cta" type="button" onclick="openSheet(\'booking\')">Agendar atendimento</button>';
    return;
   }
+  el.classList.remove('eddu-next-appt--empty');
   const d=new Date(appt.starts_at);
   const when=d.toLocaleDateString('pt-BR',{weekday:'short',day:'2-digit',month:'short'})+' · '+d.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
   el.innerHTML='<span class="eddu-na-icon">📅</span><span class="eddu-na-text"><span class="eddu-na-label">PRÓXIMO ATENDIMENTO</span><span class="eddu-na-line">'+esc(when)+' — '+esc(apptServiceName(appt))+' · '+esc(apptProfessional(appt))+'</span></span>';
