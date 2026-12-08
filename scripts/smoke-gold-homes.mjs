@@ -83,7 +83,23 @@ check('portal JS: saudação sem ponto final após o nome', !portal.includes("es
 check('portal JS: CSS de identidade sem position:absolute', !/\.eddu-identity-greeting\{[^}]*position:absolute/.test(portal) && !/\.eddu-identity-points\{[^}]*position:absolute/.test(portal) && !/\.eddu-next-appt\{[^}]*position:absolute/.test(portal));
 
 // ---------- correção dez/2026: os 3 defeitos da verificação da prévia 40021354 ----------
-check('defeito (a): barra profissional fixa no rodapé (sticky)', /\.eddu-gold-pro-nav\{position:sticky;bottom:0/.test(built));
+// ---------- correção rodada 2 (dez/2026): os defeitos da verificação da prévia 790977f4 ----------
+// A rodada 1 só conferia a presença da regra sticky — e a regra não funcionou na tela.
+// Agora a prova é estrutural: home fixa de 100dvh, conteúdo rolando DENTRO de
+// .eddu-gold-scroll e barra como último filho flex fora do fluxo de rolagem.
+check('rodada 2: home profissional é coluna fixa 100dvh (não sticky)', /#eddu-old-home:not\(\[hidden\]\)\{position:fixed;[^}]*height:100dvh/.test(built) && !/\.eddu-gold-pro-nav\{position:sticky/.test(built));
+check('rodada 2: conteúdo rola internamente (.eddu-gold-scroll overflow-y:auto)', built.includes('<div class="eddu-gold-scroll">') && /\.eddu-gold-scroll\{[^}]*overflow-y:auto/.test(built));
+check('rodada 2: barra é o último filho da home, fora do fluxo de rolagem', /<\/div>\s*<nav class="eddu-gold-pro-nav"/.test(pro));
+check('rodada 2: botão agenda com texto dourado sobre roxo', /\.eddu-gold-agenda\{[^}]*color:#f3d97a/.test(built));
+check('rodada 2: meta inicial honesta (—), sem R$ 7.000 impresso', pro.includes('id="edduGoldPerfMeta">—</b>'));
+check('rodada 2: sem números da referência no markup da home profissional', !/R\$ 7\.000|R\$ 1\.280|4,9|18%/.test(pro));
+check('rodada 2: ícones 3D em SVG na home profissional (16+ SVGs, sem emoji chapado)', (pro.match(/<svg/g) || []).length >= 16 && !/[📅👥💲⭐🧾📊⚙️🔔]/.test(pro));
+check('rodada 2: pílulas em uma linha (nowrap)', /\.eddu-gold-pill\{[^}]*white-space:nowrap/.test(built));
+check('rodada 2: título "Acesso rápido" serifado', /\.eddu-gold-quick\{[^}]*font-family:Georgia/.test(built));
+check('rodada 2: saudação dourada serifada (gradiente) no portal JS', portal.includes('.eddu-identity-greeting--old{font-size:27px') && portal.includes('.eddu-identity-greeting--old .eddu-identity-name{color:transparent}'));
+check('rodada 2: sino 3D dourado (medalhão radial ouro)', /\.eddu-gold-bell\{[^}]*radial-gradient\(circle at 32% 28%,#fffbe8/.test(built));
+check('rodada 2: barra de progresso com borda dourada e altura 16px', /\.eddu-gold-perf-bar\{[^}]*border:2px solid #d4af37/.test(built) && /\.eddu-gold-perf-bar\{height:16px/.test(built));
+check('rodada 2: Início ativo em dourado na barra', /\.eddu-gold-pro-nav button\.active\{[^}]*color:#8a6d1b/.test(built));
 check('defeito (c): etapa V21 neutralizada na home dourada do cliente', built.includes('#client.eddu-gold-home > .v21-stage{position:static'));
 check('defeito (c): faixa branca :after da arte antiga some na home dourada', built.includes('#client.eddu-gold-home > .v21-stage:after{display:none'));
 check('defeito (b): cartão VIP dourado (gradiente ouro, não roxo-escuro)', portal.includes("linear-gradient(135deg,#fdf3c4 0%,#f3d97a 30%,#d4af37 58%") && !/\.eddu-identity-points\{background:linear-gradient\(160deg,#4a1e6e/.test(portal));

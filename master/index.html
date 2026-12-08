@@ -746,6 +746,14 @@ body.sheet-open .client-main-actions-v9,body.sheet-open .client-main-actions-v10
 </div>
 
 <div id="eddu-old-home" hidden>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<linearGradient id="eddu3d-gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fdf3c4"/><stop offset=".45" stop-color="#f3d97a"/><stop offset=".7" stop-color="#d4af37"/><stop offset="1" stop-color="#9a7b1e"/></linearGradient>
+<linearGradient id="eddu3d-purple" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d8b4fe"/><stop offset=".5" stop-color="#a855f7"/><stop offset="1" stop-color="#7e22ce"/></linearGradient>
+<linearGradient id="eddu3d-green" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6ee7b7"/><stop offset=".55" stop-color="#10b981"/><stop offset="1" stop-color="#047857"/></linearGradient>
+<radialGradient id="eddu3d-pink" cx=".35" cy=".3" r=".95"><stop offset="0" stop-color="#fdf2f8"/><stop offset=".35" stop-color="#f9a8d4"/><stop offset=".75" stop-color="#ec4899"/><stop offset="1" stop-color="#be185d"/></radialGradient>
+<linearGradient id="eddu3d-bell" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fdf3c4"/><stop offset=".45" stop-color="#d4af37"/><stop offset="1" stop-color="#8a6d1b"/></linearGradient>
+</defs></svg>
+<div class="eddu-gold-scroll">
 <div class="eddu-gold-top">
 <div class="eddu-gold-roles" role="group" aria-label="Troca de área"><button type="button" class="eddu-gold-role is-active" aria-pressed="true">Profissional</button><button type="button" class="eddu-gold-role" onclick="switchRole('client')">Cliente</button></div>
 <button type="button" class="eddu-gold-hubback" onclick="edduShowProHome('hub')">⌂ Hub novo</button>
@@ -757,36 +765,37 @@ body.sheet-open .client-main-actions-v9,body.sheet-open .client-main-actions-v10
 </div>
 <div class="eddu-gold-greet-row">
 <div class="eddu-gold-greeting-slot" id="edduGoldProGreetingSlot"></div>
-<button type="button" class="eddu-gold-bell" id="edduGoldProBell" aria-label="Notificações" onclick="openSheet('v44Notifications')">🔔<span class="eddu-gold-bell-badge" id="edduGoldProBellBadge" style="display:none">0</span></button>
+<button type="button" class="eddu-gold-bell" id="edduGoldProBell" aria-label="Notificações" onclick="openSheet('v44Notifications')"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 5c-8 0-12 6-12 13 0 6-1.5 9-3.5 11h31c-2-2-3.5-5-3.5-11 0-7-4-13-12-13z" fill="url(#eddu3d-bell)"/><ellipse cx="19" cy="12" rx="5" ry="3.2" fill="#fff" opacity=".55" transform="rotate(-18 19 12)"/><rect x="6" y="29" width="36" height="4" rx="2" fill="#8a6d1b"/><circle cx="24" cy="38" r="4" fill="#d4af37" stroke="#8a6d1b" stroke-width="1"/></svg><span class="eddu-gold-bell-badge" id="edduGoldProBellBadge" style="display:none">0</span></button>
 </div>
 <button type="button" class="eddu-gold-perf" onclick="openSheet('performance')">
 <span class="eddu-gold-perf-title">Desempenho Comercial • ED + DU</span>
-<span class="eddu-gold-perf-meta">Meta do Salão: <b id="edduGoldPerfMeta">R$ 7.000</b></span>
+<span class="eddu-gold-perf-meta">Meta do Salão: <b id="edduGoldPerfMeta">—</b></span>
 <span class="eddu-gold-perf-bar"><i id="edduGoldPerfBar"></i></span>
 <span class="eddu-gold-perf-foot" id="edduGoldPerfFoot">—</span>
 </button>
 <div class="eddu-gold-stats">
-<div class="eddu-gold-stat"><span class="eddu-gold-stat-ico">📅</span><b id="edduGoldStatAppt">—</b><small>Atendimentos Hoje</small></div>
-<div class="eddu-gold-stat"><span class="eddu-gold-stat-ico">👥</span><b id="edduGoldStatClients">—</b><small>Clientes Esta semana</small></div>
-<div class="eddu-gold-stat"><span class="eddu-gold-stat-ico">💲</span><b id="edduGoldStatRevenue">—</b><small>Faturamento Esta semana</small></div>
-<div class="eddu-gold-stat"><span class="eddu-gold-stat-ico">⭐</span><b id="edduGoldStatRating">—</b><small>Avaliação Média</small></div>
+<div class="eddu-gold-stat"><span class="eddu-gold-stat-ico"><svg viewBox="0 0 48 48" aria-hidden="true"><rect x="7" y="9" width="34" height="32" rx="6" fill="url(#eddu3d-purple)"/><rect x="7" y="9" width="34" height="9" rx="4" fill="#fff" opacity=".28"/><rect x="14" y="5" width="4" height="9" rx="2" fill="#d4af37"/><rect x="30" y="5" width="4" height="9" rx="2" fill="#d4af37"/><g fill="#f3d97a"><rect x="13" y="23" width="5" height="5" rx="1"/><rect x="21.5" y="23" width="5" height="5" rx="1"/><rect x="30" y="23" width="5" height="5" rx="1"/><rect x="13" y="31" width="5" height="5" rx="1"/><rect x="21.5" y="31" width="5" height="5" rx="1"/><rect x="30" y="31" width="5" height="5" rx="1"/></g><ellipse cx="17" cy="14" rx="8" ry="3" fill="#fff" opacity=".35"/></svg></span><b id="edduGoldStatAppt">—</b><small>Atendimentos Hoje</small></div>
+<div class="eddu-gold-stat"><span class="eddu-gold-stat-ico"><svg viewBox="0 0 48 48" aria-hidden="true"><g fill="url(#eddu3d-green)" opacity=".85"><circle cx="11" cy="20" r="5"/><path d="M3 41v-3a8 8 0 0 1 16 0v3z"/></g><g fill="url(#eddu3d-green)" opacity=".85"><circle cx="37" cy="20" r="5"/><path d="M29 41v-3a8 8 0 0 1 16 0v3z"/></g><g fill="url(#eddu3d-green)"><circle cx="24" cy="14" r="6.5"/><path d="M12 41v-4a12 12 0 0 1 24 0v4z"/></g><ellipse cx="21" cy="11" rx="3" ry="1.8" fill="#fff" opacity=".5" transform="rotate(-18 21 11)"/></svg></span><b id="edduGoldStatClients">—</b><small>Clientes Esta semana</small></div>
+<div class="eddu-gold-stat"><span class="eddu-gold-stat-ico"><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="20" fill="url(#eddu3d-pink)"/><circle cx="24" cy="24" r="16.5" fill="none" stroke="#fbbf24" stroke-width="2" opacity=".8"/><text x="24" y="32" text-anchor="middle" font-family="Georgia,serif" font-size="24" font-weight="700" fill="#d4af37" stroke="#8a6d1b" stroke-width=".6">$</text><ellipse cx="17" cy="13" rx="7" ry="4" fill="#fff" opacity=".5" transform="rotate(-20 17 13)"/></svg></span><b id="edduGoldStatRevenue">—</b><small>Faturamento Esta semana</small></div>
+<div class="eddu-gold-stat"><span class="eddu-gold-stat-ico"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 4l5 13.1 14 0.7-10.9 8.8 3.7 13.6L24 32.5 12.2 40.2 15.9 26.6 5 17.8 19 17.1z" fill="url(#eddu3d-gold)" stroke="#8a6d1b" stroke-width="1"/><path d="M24 8l3.2 7.6 1.6 3.4-5.2 1.4z" fill="#fff" opacity=".45"/></svg></span><b id="edduGoldStatRating">—</b><small>Avaliação Média</small></div>
 </div>
 <button type="button" class="eddu-gold-agenda" onclick="openSheet('agenda')">Ver minha agenda de hoje <span>→</span></button>
 <h3 class="eddu-gold-quick">Acesso rápido</h3>
 <div class="eddu-gold-pills">
-<button type="button" class="eddu-gold-pill" onclick="openSheet('command')"><span class="eddu-gold-pill-ico">🧾</span>Nova Comanda</button>
-<button type="button" class="eddu-gold-pill" onclick="openSheet('agenda')"><span class="eddu-gold-pill-ico green">📅</span>Minha Agenda</button>
-<button type="button" class="eddu-gold-pill" onclick="openSheet('clients')"><span class="eddu-gold-pill-ico">👥</span>Meus Clientes</button>
-<button type="button" class="eddu-gold-pill" onclick="openSheet('reports')"><span class="eddu-gold-pill-ico green">📊</span>Relatórios</button>
-<button type="button" class="eddu-gold-pill" onclick="openSheet('payables')"><span class="eddu-gold-pill-ico">💲</span>Contas a Pagar</button>
-<button type="button" class="eddu-gold-pill" onclick="openSheet('settings')"><span class="eddu-gold-pill-ico green">⚙️</span>Configurações</button>
+<button type="button" class="eddu-gold-pill" onclick="openSheet('command')"><span class="eddu-gold-pill-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-2-1.5-2 1.5-2-1.5-2 1.5-2-1.5L6 21z" fill="#fff"/><rect x="9" y="7" width="6" height="1.7" fill="#6e21b2"/><rect x="9" y="11" width="6" height="1.7" fill="#6e21b2"/><rect x="9" y="15" width="4" height="1.7" fill="#6e21b2"/></svg></span>Nova Comanda</button>
+<button type="button" class="eddu-gold-pill" onclick="openSheet('agenda')"><span class="eddu-gold-pill-ico green"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2.5" fill="#fff"/><rect x="4" y="5" width="16" height="4" rx="2" fill="#bbf7d0"/><path d="M8.5 13.5l2.5 2.5 4.5-5" fill="none" stroke="#15803d" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>Minha Agenda</button>
+<button type="button" class="eddu-gold-pill" onclick="openSheet('clients')"><span class="eddu-gold-pill-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><g fill="#fff"><circle cx="9" cy="8.5" r="3.4"/><path d="M3.2 19.5c0-3.4 2.6-5.4 5.8-5.4s5.8 2 5.8 5.4z"/></g><g fill="#e9d5ff"><circle cx="16.8" cy="9.5" r="2.8"/><path d="M13.8 19.5v-1a4.8 4.8 0 0 1 9.6 0v1z"/></g></svg></span>Meus Clientes</button>
+<button type="button" class="eddu-gold-pill" onclick="openSheet('reports')"><span class="eddu-gold-pill-ico green"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="12" width="3.4" height="8" rx="1" fill="#fff"/><rect x="10.3" y="8" width="3.4" height="12" rx="1" fill="#fff"/><rect x="16.6" y="4" width="3.4" height="16" rx="1" fill="#fff"/></svg></span>Relatórios</button>
+<button type="button" class="eddu-gold-pill" onclick="openSheet('payables')"><span class="eddu-gold-pill-ico gold"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="#fff"/><text x="12" y="16.5" text-anchor="middle" font-family="Georgia,serif" font-size="13" font-weight="700" fill="#8a6d1b">$</text></svg></span>Contas a Pagar</button>
+<button type="button" class="eddu-gold-pill" onclick="openSheet('settings')"><span class="eddu-gold-pill-ico green"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z" fill="none" stroke="#fff" stroke-width="2"/><g stroke="#fff" stroke-width="2" stroke-linecap="round"><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1"/></g></svg></span>Configurações</button>
+</div>
 </div>
 <nav class="eddu-gold-pro-nav" aria-label="Navegação profissional">
-<button type="button" class="active" onclick="closeSheet();window.scrollTo(0,0)"><span class="eddu-gold-nav-ico">⌂</span>Início</button>
-<button type="button" onclick="openSheet('agenda')"><span class="eddu-gold-nav-ico">📅</span>Agenda</button>
-<button type="button" onclick="openSheet('clients')"><span class="eddu-gold-nav-ico">👥</span>Clientes</button>
-<button type="button" onclick="openSheet('finance')"><span class="eddu-gold-nav-ico">💲</span>Financeiro</button>
-<button type="button" onclick="openSheet('more')"><span class="eddu-gold-nav-ico">•••</span>Mais</button>
+<button type="button" class="active" onclick="closeSheet();window.scrollTo(0,0)"><span class="eddu-gold-nav-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5L21 11h-2v8.5h-4.5v-6h-5v6H5V11H3z" fill="url(#eddu3d-gold)" stroke="#8a6d1b" stroke-width=".8"/></svg></span>Início</button>
+<button type="button" onclick="openSheet('agenda')"><span class="eddu-gold-nav-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2.5" fill="url(#eddu3d-purple)"/><rect x="8" y="2.8" width="2.2" height="4.4" rx="1.1" fill="#d4af37"/><rect x="13.8" y="2.8" width="2.2" height="4.4" rx="1.1" fill="#d4af37"/><g fill="#f3d97a"><rect x="7.5" y="12" width="2.6" height="2.6" rx=".6"/><rect x="11" y="12" width="2.6" height="2.6" rx=".6"/><rect x="14.5" y="12" width="2.6" height="2.6" rx=".6"/><rect x="7.5" y="15.5" width="2.6" height="2.6" rx=".6"/><rect x="11" y="15.5" width="2.6" height="2.6" rx=".6"/></g></svg></span>Agenda</button>
+<button type="button" onclick="openSheet('clients')"><span class="eddu-gold-nav-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><g fill="url(#eddu3d-purple)"><circle cx="9" cy="8.5" r="3.4"/><path d="M3.2 19.5c0-3.4 2.6-5.4 5.8-5.4s5.8 2 5.8 5.4z"/></g><g fill="url(#eddu3d-green)"><circle cx="16.8" cy="9.5" r="2.8"/><path d="M13.8 19.5v-1a4.8 4.8 0 0 1 9.6 0v1z"/></g></svg></span>Clientes</button>
+<button type="button" onclick="openSheet('finance')"><span class="eddu-gold-nav-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5" fill="url(#eddu3d-pink)"/><circle cx="12" cy="12" r="7" fill="none" stroke="#fbbf24" stroke-width="1.2" opacity=".8"/><text x="12" y="16" text-anchor="middle" font-family="Georgia,serif" font-size="11" font-weight="700" fill="#f3d97a">$</text></svg></span>Financeiro</button>
+<button type="button" onclick="openSheet('more')"><span class="eddu-gold-nav-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><g fill="url(#eddu3d-gold)"><circle cx="5" cy="12" r="3"/><circle cx="12" cy="12" r="3"/><circle cx="19" cy="12" r="3"/></g></svg></span>Mais</button>
 </nav>
 </div>
 </section>
@@ -3578,7 +3587,16 @@ body.sheet-open #eddu-home-fab{display:flex}
 #client{container-type:inline-size}
 #eddu-old-home{container-type:inline-size}
 #client.eddu-gold-home.active{display:flex;flex-direction:column;gap:10px;padding:12px 14px 0;box-sizing:border-box;background:linear-gradient(180deg,#f8f0dc 0%,#f3e9d2 55%,#eee1c2 100%);color:#2a1245}
-#eddu-old-home:not([hidden]){display:flex;flex-direction:column;gap:10px;height:100%;padding:10px 14px 0;box-sizing:border-box;background:linear-gradient(180deg,#f8f0dc 0%,#f3e9d2 55%,#eee1c2 100%);color:#2a1245}
+/* Rodada 2 (dez/2026): a home do profissional é uma coluna fixa de 100dvh,
+   fora do fluxo da página e fora da geometria da .v21-stage (110% da tela).
+   O conteúdo rola DENTRO de .eddu-gold-scroll; a barra é o último filho
+   flex e fica sempre visível no rodapé. position:fixed ignora o
+   container-type/stage dos ancestrais (nenhum ancestral tem transform/filter)
+   e, como #professional some com display:none ao trocar de área, a home
+   some junto. z-index 30 fica abaixo dos sheets (1000) e do FAB (1002). */
+#eddu-old-home:not([hidden]){position:fixed;left:50%;top:0;transform:translateX(-50%);width:min(100vw,681px);height:100vh;height:100dvh;z-index:30;display:flex;flex-direction:column;gap:0;padding:10px 14px 0;box-sizing:border-box;background:linear-gradient(180deg,#f8f0dc 0%,#f3e9d2 55%,#eee1c2 100%);color:#2a1245}
+.eddu-gold-scroll{flex:1 1 auto;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:7px;padding-bottom:6px;scrollbar-width:none}
+.eddu-gold-scroll::-webkit-scrollbar{display:none}
 .eddu-gold-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .eddu-gold-top .eddu-gold-greeting-slot{flex:1 1 auto;min-width:0}
 .eddu-gold-roles{display:flex;gap:6px;padding:3px;border:1px solid rgba(212,175,55,.65);border-radius:999px;background:rgba(255,255,255,.55)}
@@ -3591,34 +3609,40 @@ body.sheet-open #eddu-home-fab{display:flex}
 .eddu-gold-brand-sub{font-size:10px;letter-spacing:4px;color:#8a6d1b;font-weight:700;margin-top:2px}
 .eddu-gold-greet-row{display:flex;align-items:center;gap:8px}
 .eddu-gold-greet-row .eddu-gold-greeting-slot{flex:1 1 auto;min-width:0}
-.eddu-gold-bell{position:relative;flex:0 0 auto;width:44px;height:44px;border-radius:50%;border:1px solid #e3d8e8;background:#fff;color:#5a2180;display:flex;align-items:center;justify-content:center;cursor:pointer;font-size:20px;box-shadow:0 3px 8px rgba(0,0,0,.12)}
+.eddu-gold-bell{position:relative;flex:0 0 auto;width:44px;height:44px;border-radius:50%;border:1px solid #b8912a;background:radial-gradient(circle at 32% 28%,#fffbe8 0%,#fbeea9 18%,#f3d97a 45%,#d4af37 70%,#9a7b1e 100%);display:flex;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 6px 14px rgba(120,90,20,.4),inset 0 2px 3px rgba(255,255,255,.8),inset 0 -3px 6px rgba(120,85,0,.45)}
+.eddu-gold-bell svg{width:26px;height:26px;display:block;filter:drop-shadow(0 1px 1px rgba(0,0,0,.35))}
 .eddu-gold-bell .eddu-gold-bell-badge{position:absolute;right:-4px;top:-5px;min-width:19px;height:19px;padding:0 4px;border-radius:99px;background:#d92868;color:#fff;border:2px solid #fff;font:900 10px/15px Arial,sans-serif;display:flex;align-items:center;justify-content:center;box-sizing:border-box}
-.eddu-gold-perf{display:block;width:100%;text-align:left;border:2px solid #d4af37;border-radius:20px;background:linear-gradient(160deg,#7b2fbe 0%,#5b1b86 60%,#4a1568 100%);color:#fff;padding:12px 14px;cursor:pointer;font:inherit;box-sizing:border-box;box-shadow:0 8px 18px rgba(91,27,134,.35)}
+.eddu-gold-perf{display:block;width:100%;text-align:left;border:2px solid #d4af37;border-radius:20px;background:linear-gradient(160deg,#7b2fbe 0%,#5b1b86 60%,#4a1568 100%);color:#fff;padding:9px 14px;cursor:pointer;font:inherit;box-sizing:border-box;box-shadow:0 8px 18px rgba(91,27,134,.35)}
 .eddu-gold-perf>span{display:block}
 .eddu-gold-perf-title{font-weight:900;font-size:15px;letter-spacing:.2px}
-.eddu-gold-perf-meta{margin-top:6px;font-size:13px;font-weight:700;color:#f3d97a}
-.eddu-gold-perf-bar{height:10px;border-radius:99px;background:rgba(255,255,255,.25);overflow:hidden;margin:8px 0 6px}
-.eddu-gold-perf-bar i{display:block;height:100%;width:0%;border-radius:99px;background:linear-gradient(90deg,#f3d97a,#d4af37,#f472b6)}
-.eddu-gold-perf-foot{font-size:12px;font-weight:700;color:#efe6f7;text-align:center}
+.eddu-gold-perf-meta{margin-top:6px;font-size:13px;font-weight:700;color:#fff}
+.eddu-gold-perf-meta b{color:#f3d97a}
+.eddu-gold-perf-bar{height:16px;border:2px solid #d4af37;border-radius:99px;background:rgba(0,0,0,.28);overflow:hidden;margin:8px 0 6px;box-shadow:inset 0 2px 4px rgba(0,0,0,.45)}
+.eddu-gold-perf-bar i{display:block;height:100%;width:0%;border-radius:99px;background:linear-gradient(90deg,#f3d97a,#e8b84b 40%,#f472b6);box-shadow:inset 0 2px 2px rgba(255,255,255,.65)}
+.eddu-gold-perf-foot{font-size:12px;font-weight:700;color:#f3d97a;text-align:center}
 .eddu-gold-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
-.eddu-gold-stat{border:2px solid #c9a227;border-radius:18px;background:linear-gradient(165deg,#fff8dc 0%,#fbeea9 25%,#f3d97a 55%,#d4af37 85%,#b8912a 100%);padding:10px 4px 8px;text-align:center;box-shadow:0 6px 14px rgba(0,0,0,.18),inset 0 2px 0 rgba(255,255,255,.8),inset 0 -3px 6px rgba(154,123,30,.45);color:#2a1245}
-.eddu-gold-stat-ico{font-size:24px;line-height:1;display:block}
-.eddu-gold-stat b{display:block;font-size:18px;line-height:1.15;margin-top:4px;color:#2a1245}
+.eddu-gold-stat{border:2px solid #c9a227;border-radius:18px;background:linear-gradient(165deg,#fff8dc 0%,#fbeea9 25%,#f3d97a 55%,#d4af37 85%,#b8912a 100%);padding:7px 4px 6px;text-align:center;box-shadow:0 6px 14px rgba(0,0,0,.18),inset 0 2px 0 rgba(255,255,255,.8),inset 0 -3px 6px rgba(154,123,30,.45);color:#2a1245}
+.eddu-gold-stat-ico{display:block;line-height:0}
+.eddu-gold-stat-ico svg{width:38px;height:38px;filter:drop-shadow(0 3px 3px rgba(0,0,0,.3))}
+.eddu-gold-stat b{display:block;font-size:21px;line-height:1.15;margin-top:3px;color:#2a1245}
 .eddu-gold-stat small{display:block;font-size:10px;line-height:1.15;color:#6d5a2e;font-weight:700;margin-top:2px}
-.eddu-gold-agenda{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;padding:13px 16px;border:2px solid #d4af37;border-radius:18px;background:linear-gradient(180deg,#8f22d7,#6e21b2);color:#fff;font:inherit;font-size:17px;font-weight:800;cursor:pointer;box-shadow:0 6px 14px rgba(110,33,178,.35)}
-.eddu-gold-quick{font-size:18px;font-weight:800;color:#2a1245;margin:2px 0 0}
+.eddu-gold-agenda{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;padding:10px 16px;border:2px solid #d4af37;border-radius:18px;background:linear-gradient(180deg,#8f22d7,#6e21b2);color:#f3d97a;font:inherit;font-size:17px;font-weight:800;cursor:pointer;box-shadow:0 6px 14px rgba(110,33,178,.35)}
+.eddu-gold-quick{font-family:Georgia,'Times New Roman',serif;font-size:20px;font-weight:700;color:#2a1245;margin:2px 0 0}
 .eddu-gold-pills{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.eddu-gold-pill{display:flex;align-items:center;gap:10px;padding:12px 12px;border:2px solid #c9a227;border-radius:16px;background:linear-gradient(165deg,#fff8dc 0%,#fbeea9 30%,#f3d97a 62%,#d4af37 100%);color:#2a1245;font:inherit;font-size:15px;font-weight:700;cursor:pointer;box-shadow:0 6px 14px rgba(0,0,0,.16),inset 0 2px 0 rgba(255,255,255,.75),inset 0 -3px 6px rgba(154,123,30,.4);text-align:left}
-.eddu-gold-pill-ico{flex:0 0 auto;width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:18px;color:#fff;background:linear-gradient(145deg,#8f22d7,#6e21b2)}
-.eddu-gold-pill-ico.green{background:linear-gradient(145deg,#22a552,#157a37)}
-.eddu-gold-pro-nav{position:sticky;bottom:0;z-index:5;margin-top:auto;margin-left:-14px;margin-right:-14px;display:grid;grid-template-columns:repeat(5,1fr);background:linear-gradient(180deg,#fdf6dd,#f3e3b0);border-top:2px solid #d4af37;padding:8px 4px 10px}
-/* Correção dez/2026: a .v21-stage da arte antiga (top:-4,4%, altura 110%) faz
-   a #eddu-old-home (height:100%) ficar mais alta que a janela — a barra com
-   margin-top:auto ia para o fim do contêiner, fora da tela. Com sticky ela
-   gruda no rodapé da janela ao abrir e acompanha a rolagem no fim. */
-.eddu-gold-pro-nav button{border:0;background:transparent;color:#5a4a1e;font:inherit;font-size:11px;font-weight:700;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:3px;padding:2px 0}
-.eddu-gold-pro-nav button.active{color:#6e21b2}
-.eddu-gold-nav-ico{font-size:22px;line-height:1}
+.eddu-gold-pill{display:flex;align-items:center;gap:10px;padding:9px 12px;border:2px solid #c9a227;border-radius:16px;background:linear-gradient(165deg,#fff8dc 0%,#fbeea9 30%,#f3d97a 62%,#d4af37 100%);color:#2a1245;font:inherit;font-size:14px;font-weight:700;cursor:pointer;box-shadow:0 6px 14px rgba(0,0,0,.16),inset 0 2px 0 rgba(255,255,255,.75),inset 0 -3px 6px rgba(154,123,30,.4);text-align:left;white-space:nowrap;overflow:hidden}
+.eddu-gold-pill-ico{flex:0 0 auto;width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:#fff;background:radial-gradient(circle at 32% 28%,#e9d5ff 0%,#a855f7 40%,#6e21b2 78%,#4a1568 100%);box-shadow:inset 0 2px 3px rgba(255,255,255,.55),inset 0 -3px 5px rgba(0,0,0,.35),0 3px 6px rgba(0,0,0,.25)}
+.eddu-gold-pill-ico svg{width:21px;height:21px;display:block}
+.eddu-gold-pill-ico.green{background:radial-gradient(circle at 32% 28%,#d1fae5 0%,#34d399 40%,#15803d 78%,#14532d 100%)}
+.eddu-gold-pill-ico.gold{background:radial-gradient(circle at 32% 28%,#fffbe8 0%,#fbeea9 35%,#d4af37 75%,#9a7b1e 100%)}
+.eddu-gold-pro-nav{flex:0 0 auto;margin-left:-14px;margin-right:-14px;display:grid;grid-template-columns:repeat(5,1fr);background:linear-gradient(180deg,#fdf6dd,#f3e3b0);border-top:2px solid #d4af37;padding:8px 4px 10px}
+/* Rodada 2 (dez/2026): o sticky da rodada 1 não funcionou — sticky não puxa
+   para a tela um elemento cuja posição natural já está abaixo da dobra.
+   Agora a home inteira é position:fixed de 100dvh e a barra é o último
+   filho flex (fora de .eddu-gold-scroll): fica sempre no rodapé. */
+.eddu-gold-pro-nav button{border:0;background:transparent;color:#5a4a1e;font:inherit;font-size:11px;font-weight:700;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:3px;padding:4px 0 2px;border-radius:12px}
+.eddu-gold-pro-nav button.active{color:#8a6d1b;background:linear-gradient(180deg,#fdf3c4,#f3d97a)}
+.eddu-gold-nav-ico{display:block;line-height:0}
+.eddu-gold-nav-ico svg{width:24px;height:24px;filter:drop-shadow(0 2px 2px rgba(0,0,0,.3))}
 /* Cliente: as caixas vivas viram fluxo normal dentro da tela dourada. */
 #client.eddu-gold-home .client-actions-v11{position:static !important;top:auto !important;left:auto !important;width:auto !important;height:auto !important;background:transparent !important;padding:0 !important;gap:10px !important;z-index:auto !important}
 #client.eddu-gold-home .client-action-v11{height:auto !important;min-height:56px !important}

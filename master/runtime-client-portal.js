@@ -96,6 +96,8 @@
    '.eddu-identity-greeting{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:2px;font-family:Georgia,\'Times New Roman\',serif;font-weight:700;color:#7a5c14;font-size:23px;line-height:1.15;min-height:44px}'+
    '.eddu-identity-greeting .eddu-identity-line{display:block;width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}'+
    '.eddu-identity-greeting .eddu-identity-name{color:#6e21b2}'+
+   '.eddu-identity-greeting--old{font-size:27px;line-height:1.1;min-height:36px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:linear-gradient(180deg,#8a6d1b 0%,#d4af37 45%,#f3d97a 62%,#b8912a 100%);-webkit-background-clip:text;background-clip:text;color:transparent}'+
+   '.eddu-identity-greeting--old .eddu-identity-name{color:transparent}'+
    '.eddu-identity-greeting .eddu-identity-vip{display:inline-block;vertical-align:middle;margin-left:6px;padding:3px 9px;border-radius:999px;background:linear-gradient(180deg,#fdf3c4,#d4af37);color:#2a1245;font:800 11px/1.3 Arial,sans-serif;letter-spacing:1px}'+
    '.eddu-identity-greeting .eddu-identity-sub{display:block;width:100%;font-family:Arial,sans-serif;font-size:13px;line-height:1.3;font-weight:600;color:#6d5a2e;white-space:normal}'+
    '.eddu-identity-points{background:radial-gradient(130% 100% at 88% -10%,rgba(74,30,110,.9) 0%,rgba(74,30,110,.55) 28%,rgba(74,30,110,0) 55%),linear-gradient(135deg,#fdf3c4 0%,#f3d97a 30%,#d4af37 58%,#e9cf8a 82%,#f7e08a 100%);border:2px solid #d4af37;border-radius:20px;box-shadow:0 8px 18px rgba(120,90,20,.35);padding:12px 14px;box-sizing:border-box;color:#2a1245}'+
