@@ -1,5 +1,5 @@
 import { neon } from '@neondatabase/serverless';
-import { getNeonAuthUser } from './_lib/neon-jwt.js';
+import { getNeonAuthUser } from '../_lib/neon-jwt.js';
 const json=(x,s=200)=>Response.json(x,{status:s,headers:{'Cache-Control':'no-store, private','Vary':'Cookie, Authorization'}});
 const money=v=>Math.round(Number(v||0)*100)/100;
 async function authorized(request,env){
