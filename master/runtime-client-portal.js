@@ -56,7 +56,7 @@
   try{
    const ok=await loadClientData();if(!ok)throw new Error('Entre com a conta de cliente vinculada.');
    const items=window.__EDDU_CLIENT_DATA?.notifications||[];
-   node.innerHTML='<h3>Avisos do salão</h3>'+(items.length?items.map(n=>'<article class="card" style="margin:8px 0"><div class="row"><b>'+esc(n.title)+'</b><small>'+new Date(n.created_at).toLocaleString('pt-BR')+'</small></div><p>'+esc(n.message)+'</p>'+(n.read_at?'<small class="sub">Lida</small>':'<button class="btn" type="button" data-eddu-client-notice-read="'+esc(n.id)+'">Marcar como lida</button>')+'</article>').join(''):'<p class="sub">Você não possui avisos.</p>');
+   node.innerHTML='<h3>Avisos do salão</h3>'+(items.length?items.map(n=>{const payUrl=typeof n.metadata?.checkout_url==='string'&&/^https:\/\//i.test(n.metadata.checkout_url)?n.metadata.checkout_url:'';return '<article class="card" style="margin:8px 0"><div class="row"><b>'+esc(n.title)+'</b><small>'+new Date(n.created_at).toLocaleString('pt-BR')+'</small></div><p>'+esc(n.message)+'</p>'+(payUrl?'<button type="button" class="btn primary full" data-eddu-client-pay="'+esc(payUrl)+'">Pagar agora</button>':'')+(n.read_at?'<small class="sub">Lida</small>':'<button class="btn" type="button" data-eddu-client-notice-read="'+esc(n.id)+'">Marcar como lida</button>')+'</article>'}).join(''):'<p class="sub">Você não possui avisos.</p>');
   }catch(error){node.innerHTML='<p class="sub">'+esc(error.message)+'</p>';}
  }
  if(window.views){
