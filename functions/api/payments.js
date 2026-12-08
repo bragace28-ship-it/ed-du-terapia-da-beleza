@@ -149,7 +149,7 @@ export async function onRequestGet({request,env}){
  const sql=neon(env.NEON_DATABASE_URL),user=await applicationUser(sql,auth);if(!user||!canCharge(user))return json({ok:false,error:'FORBIDDEN'},403);
  const amount=money(u.searchParams.get('amount')),method=clean(u.searchParams.get('method')||'pix').toLowerCase(),installments=Math.max(1,Math.min(12,Number(u.searchParams.get('installments'))||1));
  if(!(amount>0)||!['pix','debit_card','card','wallet'].includes(method))return json({ok:false,error:'amount/method inválido'},400);
- const candidates=method==='debit_card'?[]:method==='wallet'?['PicPay']:method==='pix'?['PagBank','PicPay']:installments>1?['PagBank','Asaas']:['PagBank','Asaas','Stripe'];
+ const candidates=method==='debit_card'?[]:method==='wallet'?['PicPay']:method==='pix'?['PagBank','PicPay']:installments>1?['PagBank','Asaas','PicPay']:['PagBank','Asaas','Stripe','PicPay'];
  const ranking=candidates.map(g=>({gateway:g,available:enabled(env,g,method),...estimate(amount,g,method,installments,env)})).filter(x=>x.available).sort((a,b)=>a.fee_known!==b.fee_known?(a.fee_known?-1:1):(b.net_amount??0)-(a.net_amount??0)).map((x,i)=>({...x,position:i+1}));
  return json({ok:true,method,installments,currency:'BRL',ranking,generated_at:new Date().toISOString()});
 }
@@ -210,7 +210,7 @@ export async function onRequestPost({request,env}){
   WHERE cl.user_id IS NOT NULL
     AND NOT EXISTS(SELECT 1 FROM public.notifications n WHERE n.user_id=cl.user_id AND n.metadata->>'payment_id'=i.id::text)
   RETURNING id
- ) SELECT * FROM ins`,[commandId,command.client_id,amount,method==='pix'?'PIX':method==='debit_card'?'DEBIT_CARD':'CREDIT_CARD',provider,installments,result.externalId||null,idem,JSON.stringify(metadata),est.fee_amount,est.net_amount,result.checkoutUrl||null,auth.id]);
+ ) SELECT * FROM ins`,[commandId,command.client_id,amount,method==='pix'?'PIX':method==='debit_card'?'DEBIT_CARD':method==='wallet'?'WALLET':'CREDIT_CARD',provider,installments,result.externalId||null,idem,JSON.stringify(metadata),est.fee_amount,est.net_amount,result.checkoutUrl||null,auth.id]);
  if(!rows.length){const [replay]=await sql`SELECT * FROM public.payments WHERE idempotency_key=${idem} LIMIT 1`;if(replay)return json({ok:true,replayed:true,payment:replay,checkoutUrl:replay.metadata?.checkoutUrl||null,qrCode:replay.metadata?.qrCode||null});return json({ok:false,error:'IDEMPOTENCY_CONFLICT'},409);}
  return json({ok:true,payment:rows[0],checkoutUrl:result.checkoutUrl||null,qrCode:result.qrCode||null,qrCodeBase64:result.qrCodeBase64||null,provider},201);
 }
