@@ -1,27 +1,3 @@
 import { settlePayment } from '../_lib/payment-settlement.js';
-const json=(x,s=200)=>Response.json(x,{status:s});
-const eq=(a,b)=>{if(!a||!b||a.length!==b.length)return false;let x=0;for(let i=0;i<a.length;i++)x|=a.charCodeAt(i)^b.charCodeAt(i);return x===0};
-export async function onRequestPost({request,env}){
- const expected=String(env.PICPAY_LINK_WEBHOOK_TOKEN||env.PICPAY_WEBHOOK_TOKEN||'').trim();
- if(!expected)return json({ok:false,error:'PICPAY_LINK_WEBHOOK_TOKEN não configurado'},503);
- const got=String(request.headers.get('authorization')||'').replace(/^Bearer\\s+/i,'').trim();
- if(!eq(got,expected))return json({ok:false,error:'Autorização do webhook PicPay Link inválida'},401);
- const event=await request.json().catch(()=>null);
- if(!event)return json({ok:false,error:'JSON inválido'},400);
- const eventType=String(request.headers.get('event_type')||request.headers.get('event-type')||'').trim();
- if(eventType!=='TransactionPaymentMessage')return json({ok:false,error:'Evento PicPay Link não reconhecido'},400);
- const tx=event?.data?.transaction||{},charge=event?.data?.charge||{};
- const status=String(tx.status||'').toUpperCase();
- const paid=status==='PAYED';
- const refunded=['REFUNDED','PARTREFUNDED'].includes(status);
- const amount=Number.isFinite(Number(tx.amount))?Number(tx.amount)/100:null;
- const result=await settlePayment({
-  env,provider:'PicPay',eventId:String(tx.id||charge.paymentLinkId||event.eventDate||crypto.randomUUID()),
-  eventType:String(event.type||eventType),payload:event,
-  externalIds:[charge.paymentLinkId,tx.id].filter(Boolean),
-  reference:String(charge.paymentLinkId||''),
-  paid,paidAmount:amount,
-  status:paid?'PAID':refunded?status:status||'PENDING'
- });
- return json({ok:true,paid,status,...result});
-}
+const json=(x,s=200)=>Response.json(x,{status:s});const eq=(a,b)=>{if(!a||!b||a.length!==b.length)return false;let x=0;for(let i=0;i<a.length;i++)x|=a.charCodeAt(i)^b.charCodeAt(i);return x===0};
+export async function onRequestPost({request,env}){const expected=String(env.PICPAY_WEBHOOK_TOKEN||env.PICPAY_NOTIFICATION_TOKEN||'').trim();if(!expected)return json({ok:false,error:'PICPAY_WEBHOOK_TOKEN não configurado'},503);const got=(request.headers.get('x-seller-token')||'').trim()||String(request.headers.get('authorization')||'').replace(/^Bearer\s+/i,'').trim();if(!eq(got,expected))return json({ok:false,error:'Assinatura PicPay inválida'},401);const e=await request.json().catch(()=>null);if(!e)return json({ok:false,error:'JSON inválido'},400);const d=e?.data||e,tx=Array.isArray(d?.transactions)?(d.transactions[0]||{}):d?.transaction||{};const merchant=String(d?.merchantChargeId||d?.referenceId||d?.charge?.merchantChargeId||d?.charge?.referenceId||'');const status=String(d?.status||tx?.status||tx?.transactionStatus||'').toUpperCase();const paid=status==='PAID'||status==='PAYED';const paidAmount=Number.isFinite(Number(tx?.amount))?Number(tx.amount)/100:undefined;const result=await settlePayment({env,provider:'PicPay',eventId:e?.id||merchant+'-'+status,eventType:status,payload:e,externalIds:[merchant,d?.id,tx?.transactionId].filter(Boolean),reference:merchant,paid,paidAmount,status:paid?'PAID':status||'PENDING'});return json({ok:true,paid,...result})}
