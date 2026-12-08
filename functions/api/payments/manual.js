@@ -63,8 +63,13 @@ export async function onRequestPost({request,env}){
     UPDATE public.payments SET status='PAID_MANUAL',paid_at=$3,metadata=COALESCE(metadata,'{}'::jsonb)||$4::jsonb,updated_at=now()
     WHERE id=$1 AND command_id=$2 AND upper(status) IN ('AWAITING_MANUAL_CONFIRMATION','PENDING') RETURNING *
    ), fin AS (
-    UPDATE public.financial_transactions f SET amount=$5,status='paid',paid_at=$3,metadata=COALESCE(f.metadata,'{}'::jsonb)||$4::jsonb,updated_at=now()
+    UPDATE public.financial_transactions f SET amount=$6,status='paid',paid_at=$3,metadata=COALESCE(f.metadata,'{}'::jsonb)||$4::jsonb,updated_at=now()
     FROM pay p WHERE f.metadata->>'payment_id'=p.id::text RETURNING f.id
+   ), fee AS (
+    INSERT INTO public.financial_transactions(type,direction,command_id,client_id,description,amount,status,category,paid_at,metadata,created_by)
+    SELECT 'fee','out',p.command_id,p.client_id,'Taxa de recebimento Nubank — comanda '||p.command_id,$7,'paid','gateway_fee',$3,$4::jsonb||jsonb_build_object('payment_id',p.id,'gateway','Nubank'),$8
+    FROM pay p WHERE $7>0 AND NOT EXISTS(SELECT 1 FROM public.financial_transactions old WHERE old.metadata->>'payment_id'=p.id::text AND old.category='gateway_fee')
+    RETURNING id
    ), cmd AS (
     UPDATE public.commands c SET status='paid',closed_at=COALESCE(c.closed_at,$3),updated_at=now()
     FROM pay p WHERE c.id=p.command_id AND p.amount=c.total RETURNING c.id,c.professional_id,c.total
@@ -82,8 +87,8 @@ export async function onRequestPost({request,env}){
     ) x
     WHERE x.rate>0 AND NOT EXISTS(SELECT 1 FROM public.commissions old WHERE old.command_id=x.command_id AND old.professional_id=x.professional_id)
     RETURNING id
-   ) SELECT (SELECT count(*)::int FROM pay) AS payments_updated,(SELECT count(*)::int FROM fin) AS financial_rows_updated,(SELECT count(*)::int FROM cmd) AS commands_paid,(SELECT count(*)::int FROM comm) AS commissions_created
-  `,[paymentId,commandId,receivedAt.toISOString(),JSON.stringify(meta),net]);
+   ) SELECT (SELECT count(*)::int FROM pay) AS payments_updated,(SELECT count(*)::int FROM fin) AS financial_rows_updated,(SELECT count(*)::int FROM fee) AS fee_rows_created,(SELECT count(*)::int FROM cmd) AS commands_paid,(SELECT count(*)::int FROM comm) AS commissions_created
+  `,[paymentId,commandId,receivedAt.toISOString(),JSON.stringify(meta),net,gross,fee,auth.id]);
   if(!result[0]?.payments_updated)return json({ok:false,error:'RECEIPT_CONFIRMATION_CONFLICT'},409);
   return json({ok:true,...result[0],grossAmount:gross,netAmount:net,feeAmount:fee,confirmedAt:meta.confirmedAt});
  }
