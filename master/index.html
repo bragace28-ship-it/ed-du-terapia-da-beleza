@@ -690,6 +690,7 @@ body.sheet-open .client-main-actions-v9,body.sheet-open .client-main-actions-v10
 <div id="app">
 <section id="client" class="screen eddu-gold-home">
 <div class="eddu-gold-scroll">
+<button class="eddu-gold-back" type="button" onclick="switchRole('professional')">‹ Área do profissional</button>
 <div class="eddu-gold-top">
 <div class="eddu-gold-greeting-slot" id="edduGoldGreetingSlot"></div>
 <div class="eddu-gold-head-actions" id="edduGoldHeadActions"></div>
@@ -699,7 +700,7 @@ body.sheet-open .client-main-actions-v9,body.sheet-open .client-main-actions-v10
 <div class="client-actions-v11">
 <button class="client-action-v11 book-v11" type="button" onclick="openSheet('booking')">Agendar atendimento <span class="arr">→</span></button>
 <button class="client-action-v11 referral-v11" type="button" onclick="openSheet('clientReferral')">
-<span class="ref-icon">🎁</span>
+<span class="ref-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="cliRefGift" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fdf3c4"/><stop offset=".5" stop-color="#d4af37"/><stop offset="1" stop-color="#9a7b1e"/></linearGradient></defs><rect x="3" y="9" width="18" height="12" rx="2" fill="url(#cliRefGift)"/><path d="M3 13h18M12 9v12" stroke="#7a5c14" stroke-width="1.6"/><path d="M12 9c-4 0-5-2.5-3.5-4C9.8 3.8 12 5 12 9zm0 0c4 0 5-2.5 3.5-4C14.2 3.8 12 5 12 9z" fill="#f3d97a" stroke="#9a7b1e" stroke-width="1.2"/></svg></span>
 <span class="ref-copy"><b>Programa de Indicação</b><small>Indique e ganhe <strong>+100 pontos</strong> por cliente validado</small></span>
 <span class="arr">→</span>
 </button>
@@ -3884,6 +3885,358 @@ body.sheet-open #eddu-home-fab{display:flex}
 #professional > .v21-stage{position:static !important;top:auto !important;left:auto !important;width:100% !important;height:auto !important;overflow:visible !important}
 #professional > .v21-stage:before,#professional > .v21-stage:after{display:none !important}
 #client.eddu-gold-home > .v21-stage:after{display:none !important}
+/* Rodada 3 (dez/2026): home do cliente no LAYOUT da referência escura
+   (469309_13_fldb.jpg) com as CORES DOURADAS do profissional — nada de
+   azul-escuro. O Carlos disse que o cliente "tá bem feio": a ordem já era a
+   da referência (saudação → próximo atendimento → VIP → CTA → indicação →
+   4 tiles → nav), mas a execução era plana e sem presença. Esta seção dá
+   respiro ao cabeçalho, presença ao VIP/CTA/tiles e o caminho de volta. */
+#client.eddu-gold-home > .v21-stage{padding:18px 14px 0 !important;background:radial-gradient(ellipse at 50% 22%,#fff9ec 0%,#f8eedc 58%,#eddfc5 100%) !important}
+#client.eddu-gold-home .eddu-gold-scroll{gap:14px !important;padding:0 2px 12px !important}
+#client.eddu-gold-home .eddu-gold-back{flex:0 0 auto;align-self:flex-start;border:1px solid #c6a052;border-radius:999px;background:linear-gradient(180deg,#fffdf5,#f2e3c5);color:#8a6d1b;font-family:Arial,sans-serif;font-size:13px;font-weight:800;padding:8px 14px;cursor:pointer;box-shadow:0 3px 8px rgba(90,65,30,.18)}
+#client.eddu-gold-home .eddu-gold-top{margin:4px 0 2px !important}
+#client.eddu-gold-home .v44-header-action:not(.v44-header-wa):not(.v44-header-profile){background:radial-gradient(circle at 32% 28%,#fffbe8 0%,#fbeea9 45%,#d4af37 78%,#9a7b1e 100%) !important;border-color:#b8912a !important;color:#5b3a00 !important}
+#client.eddu-gold-home .eddu-gold-nextappt-slot{margin:2px 0}
+#client.eddu-gold-home .client-actions-v11{gap:14px !important}
+#client.eddu-gold-home .book-v11{min-height:76px !important;border:2px solid #b8912a !important;border-radius:22px !important;font-size:19px !important;font-weight:900 !important;box-shadow:0 6px 14px rgba(120,90,20,.35),inset 0 2px 4px rgba(255,255,255,.7),inset 0 -3px 6px rgba(120,85,0,.35) !important}
+#client.eddu-gold-home .referral-v11{background:linear-gradient(180deg,#fffdf5,#f2e3c5) !important;border:2px solid #c6a052 !important;color:#2a1245 !important;border-radius:20px !important;box-shadow:0 4px 10px rgba(90,65,30,.2),inset 0 2px 4px rgba(255,255,255,.9) !important}
+#client.eddu-gold-home .referral-v11 .ref-copy b{color:#2a1245 !important}
+#client.eddu-gold-home .referral-v11 .ref-copy small{color:#6d5a2e !important}
+#client.eddu-gold-home .referral-v11 .ref-copy strong{background:linear-gradient(180deg,#fdf3c4,#d4af37) !important;color:#2a1245 !important;border-radius:999px !important;padding:4px 10px !important}
+#client.eddu-gold-home .referral-v11 .ref-icon svg{width:30px !important;height:30px !important;display:block}
+#client.eddu-gold-home .referral-v11 .arr{color:#8a6d1b !important}
+#client.eddu-gold-home .shortcuts-v11{gap:12px !important}
+#client.eddu-gold-home .shortcut-v11{flex-direction:column !important;align-items:flex-start !important;justify-content:center !important;gap:6px !important;min-height:132px !important;padding:14px 14px 12px !important}
+#client.eddu-gold-home .shortcut-v11 .sicon{width:48px !important;height:48px !important}
+#client.eddu-gold-home .shortcut-v11 .sicon svg{width:44px !important;height:44px !important}
+#client.eddu-gold-home .shortcut-v11 b{font-size:16px !important;font-weight:900 !important}
+#client.eddu-gold-home .shortcut-v11 small{font-size:12px !important;line-height:1.3 !important}
+#client.eddu-gold-home .shortcut-v11 i{display:none !important}
+#client.eddu-gold-home .client-bottom-nav-v20{background:linear-gradient(180deg,#fffaf0,#e8d7b8) !important;border-top:2px solid #c7a452 !important;border-radius:25px 25px 0 0 !important;box-shadow:0 -5px 18px rgba(94,69,42,.16) !important;padding:10px 4px max(10px,env(safe-area-inset-bottom)) !important}
+#client.eddu-gold-home .client-bottom-nav-v20 button{color:#241526 !important;font-weight:700 !important}
+#client.eddu-gold-home .client-bottom-nav-v20 button.active{color:#8a6d1b !important;background:linear-gradient(180deg,#fff9ed,#e6d2b0) !important;border-radius:15px !important}
+#client.eddu-gold-home .client-bottom-nav-v20 .nav3d svg{width:30px !important;height:30px !important}
+</style>
+<style id="eddu-professional-home-master-v1">
+
+/* ============================================================
+   ED & DU — HOME PROFISSIONAL / MASTER VISUAL v1
+   Patch de apresentação baseado em:
+   1-referencia-aprovada.jpg (681 x 1536 CSS px)
+   Aplica somente à home profissional existente.
+   Não altera DOM, rotas, eventos, autenticação ou dados.
+   ============================================================ */
+
+#eddu-old-home:not([hidden]) {
+  padding: 68px 0 0 !important;
+  background:
+    radial-gradient(ellipse at 50% 22%, #fff9ec 0%, #f8eedc 58%, #eddfc5 100%) !important;
+  color: #2b172b !important;
+}
+
+/* DESVIO Muse (rodada 3): a regra original do patch escondia .eddu-gold-top
+   (troca Profissional/Cliente + botão Entrar). NÃO aplicada: sem ela não há
+   caminho visível para a área do cliente nem para entrar; a navegação é
+   funcional e o lote preservou o botão Entrar no topo dourado. */
+
+#eddu-old-home .eddu-gold-scroll {
+  gap: 0 !important;
+  padding: 0 36px 24px !important;
+  overflow-x: hidden !important;
+  scrollbar-width: none;
+}
+#eddu-old-home .eddu-gold-scroll::-webkit-scrollbar { display: none; }
+
+#eddu-old-home .eddu-gold-brand {
+  flex: 0 0 auto !important;
+  margin: 0 auto 18px !important;
+  padding: 0 !important;
+  gap: 0 !important;
+}
+#eddu-old-home .eddu-gold-lotus {
+  width: min(320px, 47vw) !important;
+  max-width: 320px !important;
+  height: auto !important;
+  filter: drop-shadow(0 5px 7px rgba(100, 65, 25, .28)) !important;
+}
+#eddu-old-home .eddu-gold-brand-name {
+  margin-top: -12px !important;
+  font-size: clamp(60px, 12vw, 82px) !important;
+  line-height: 1.02 !important;
+  letter-spacing: 1px !important;
+  font-weight: 700 !important;
+  background: linear-gradient(180deg, #fff1b9 0%, #d9b45a 42%, #9b7229 78%, #e5c878 100%) !important;
+  -webkit-background-clip: text !important;
+  background-clip: text !important;
+  color: transparent !important;
+  filter: drop-shadow(0 2px 2px rgba(90, 60, 20, .28));
+}
+#eddu-old-home .eddu-gold-brand-sub {
+  margin-top: 0 !important;
+  font-family: Arial, Helvetica, sans-serif !important;
+  font-size: clamp(14px, 2.8vw, 19px) !important;
+  line-height: 1.2 !important;
+  letter-spacing: clamp(3px, .8vw, 5px) !important;
+  color: #4a3a2c !important;
+}
+
+/* Saudação e sino */
+#eddu-old-home .eddu-gold-greet-row {
+  min-height: 72px !important;
+  margin: 0 0 22px !important;
+  gap: 12px !important;
+  align-items: center !important;
+}
+#eddu-old-home .eddu-gold-greeting-slot {
+  min-width: 0 !important;
+  text-align: center !important;
+  color: #96712e !important;
+  font-family: Georgia, "Times New Roman", serif !important;
+  font-size: clamp(29px, 6.4vw, 44px) !important;
+  line-height: 1.15 !important;
+  font-weight: 400 !important;
+}
+#eddu-old-home .eddu-gold-greeting-slot strong,
+#eddu-old-home .eddu-gold-greeting-slot b {
+  font-weight: 700 !important;
+}
+#eddu-old-home .eddu-gold-bell {
+  width: 58px !important;
+  height: 58px !important;
+  border: 2px solid #e2d6c7 !important;
+  background: radial-gradient(circle at 32% 25%, #fff 0%, #fffaf0 58%, #eadcc7 100%) !important;
+  box-shadow: 0 5px 13px rgba(90, 60, 30, .18), inset 0 2px 4px #fff !important;
+}
+#eddu-old-home .eddu-gold-bell svg {
+  width: 36px !important;
+  height: 36px !important;
+}
+
+/* Desempenho comercial */
+#eddu-old-home .eddu-gold-perf {
+  width: 100% !important;
+  min-height: 230px !important;
+  padding: 23px 28px 19px !important;
+  border: 3px solid #c5a04c !important;
+  border-radius: 27px !important;
+  background: linear-gradient(145deg, #68136e 0%, #4d0d58 58%, #35083f 100%) !important;
+  color: #fff !important;
+  box-shadow:
+    0 8px 16px rgba(65, 25, 55, .28),
+    inset 0 2px 5px rgba(255,255,255,.28),
+    inset 0 -5px 12px rgba(20,0,28,.42) !important;
+  text-align: left !important;
+}
+#eddu-old-home .eddu-gold-perf-title {
+  font-family: Arial, Helvetica, sans-serif !important;
+  font-size: clamp(18px, 3.9vw, 28px) !important;
+  line-height: 1.2 !important;
+  font-weight: 800 !important;
+  text-align: center !important;
+  margin-bottom: 18px !important;
+}
+#eddu-old-home .eddu-gold-perf-meta {
+  margin-top: 0 !important;
+  font-family: Arial, Helvetica, sans-serif !important;
+  font-size: clamp(17px, 3.5vw, 25px) !important;
+  line-height: 1.25 !important;
+  color: #fff !important;
+}
+#eddu-old-home .eddu-gold-perf-meta b { color: #f5d98c !important; }
+#eddu-old-home .eddu-gold-perf-bar {
+  height: 42px !important;
+  padding: 4px !important;
+  margin: 10px 0 8px !important;
+  border: 3px solid #d7b45f !important;
+  border-radius: 30px !important;
+  background: linear-gradient(90deg, #d5a7b8, #b98ca4) !important;
+  box-shadow: inset 0 3px 6px rgba(55, 20, 50, .48), 0 2px 5px rgba(0,0,0,.22) !important;
+}
+#eddu-old-home .eddu-gold-perf-bar i {
+  border-radius: 24px !important;
+  background: linear-gradient(180deg, #fff0a8 0%, #edbb4b 48%, #ad318e 100%) !important;
+  box-shadow: inset 0 2px 3px rgba(255,255,255,.7), 0 0 8px rgba(245,205,100,.45) !important;
+}
+#eddu-old-home .eddu-gold-perf-foot {
+  font-family: Arial, Helvetica, sans-serif !important;
+  font-size: clamp(14px, 2.8vw, 20px) !important;
+  line-height: 1.25 !important;
+  color: #f9e8b5 !important;
+  text-align: center !important;
+}
+
+/* Quatro indicadores: cartão creme, não amarelo saturado */
+#eddu-old-home .eddu-gold-stats {
+  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  gap: 13px !important;
+  margin: 24px 0 30px !important;
+}
+#eddu-old-home .eddu-gold-stat {
+  min-width: 0 !important;
+  min-height: 218px !important;
+  padding: 14px 5px 12px !important;
+  border: 2px solid #c9a75e !important;
+  border-radius: 23px !important;
+  background: linear-gradient(145deg, #fffdf6 0%, #f8efdf 100%) !important;
+  color: #251725 !important;
+  box-shadow:
+    0 5px 11px rgba(90, 65, 30, .20),
+    inset 0 2px 5px rgba(255,255,255,.95) !important;
+}
+#eddu-old-home .eddu-gold-stat-ico svg {
+  width: clamp(38px, 7vw, 58px) !important;
+  height: clamp(38px, 7vw, 58px) !important;
+  filter: drop-shadow(0 3px 3px rgba(80,55,25,.28)) !important;
+}
+#eddu-old-home .eddu-gold-stat b {
+  margin-top: 9px !important;
+  color: #211321 !important;
+  font-family: Arial, Helvetica, sans-serif !important;
+  font-size: clamp(19px, 3.9vw, 28px) !important;
+  line-height: 1.12 !important;
+  font-weight: 900 !important;
+  overflow-wrap: anywhere !important;
+}
+#eddu-old-home .eddu-gold-stat small {
+  margin-top: 5px !important;
+  color: #30252a !important;
+  font-family: Arial, Helvetica, sans-serif !important;
+  font-size: clamp(11px, 2.45vw, 17px) !important;
+  line-height: 1.22 !important;
+  font-weight: 500 !important;
+}
+
+/* CTA da agenda */
+#eddu-old-home .eddu-gold-agenda {
+  width: 100% !important;
+  min-height: 105px !important;
+  margin: 0 0 22px !important;
+  padding: 15px 20px !important;
+  border: 4px solid #c5a04c !important;
+  border-radius: 25px !important;
+  background: linear-gradient(180deg, #74147c 0%, #4b0b59 100%) !important;
+  color: #f5d47a !important;
+  font-family: Arial, Helvetica, sans-serif !important;
+  font-size: clamp(20px, 4.4vw, 32px) !important;
+  line-height: 1.15 !important;
+  font-weight: 900 !important;
+  text-shadow: 0 2px 3px rgba(30,0,35,.55) !important;
+  box-shadow:
+    0 7px 13px rgba(65, 20, 65, .32),
+    inset 0 2px 5px rgba(255,255,255,.35),
+    inset 0 -4px 7px rgba(25,0,35,.45) !important;
+}
+
+/* Acesso rápido */
+#eddu-old-home .eddu-gold-quick {
+  margin: 0 0 25px !important;
+  color: #35102f !important;
+  font-family: Arial, Helvetica, sans-serif !important;
+  font-size: clamp(23px, 4.2vw, 30px) !important;
+  line-height: 1.15 !important;
+  font-weight: 900 !important;
+}
+#eddu-old-home .eddu-gold-pills {
+  flex: 0 0 auto !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 15px !important;
+}
+#eddu-old-home .eddu-gold-pill {
+  min-width: 0 !important;
+  min-height: 78px !important;
+  padding: 10px 14px !important;
+  gap: 12px !important;
+  border: 2px solid #c6a052 !important;
+  border-radius: 20px !important;
+  background: linear-gradient(180deg, #fffdf6 0%, #f1e5d1 100%) !important;
+  color: #251426 !important;
+  font-family: Arial, Helvetica, sans-serif !important;
+  font-size: clamp(14px, 3.15vw, 22px) !important;
+  line-height: 1.15 !important;
+  font-weight: 800 !important;
+  white-space: normal !important;
+  overflow: visible !important;
+  box-shadow:
+    0 4px 9px rgba(90,65,30,.20),
+    inset 0 2px 4px rgba(255,255,255,.95) !important;
+}
+#eddu-old-home .eddu-gold-pill-ico {
+  width: clamp(36px, 6.8vw, 48px) !important;
+  height: clamp(36px, 6.8vw, 48px) !important;
+}
+#eddu-old-home .eddu-gold-pill-ico svg {
+  width: 27px !important;
+  height: 27px !important;
+}
+
+/* Navegação inferior fixa */
+#eddu-old-home .eddu-gold-pro-nav {
+  flex: 0 0 142px !important;
+  min-height: 142px !important;
+  margin: 0 !important;
+  padding: 10px 5px max(10px, env(safe-area-inset-bottom)) !important;
+  border-top: 2px solid #c7a452 !important;
+  border-radius: 25px 25px 0 0 !important;
+  background: linear-gradient(180deg, #fffaf0 0%, #e8d7b8 100%) !important;
+  box-shadow: 0 -5px 18px rgba(94,69,42,.16) !important;
+}
+#eddu-old-home .eddu-gold-pro-nav button {
+  gap: 5px !important;
+  padding: 5px 2px !important;
+  color: #241526 !important;
+  font-family: Arial, Helvetica, sans-serif !important;
+  font-size: clamp(12px, 2.55vw, 18px) !important;
+  line-height: 1.15 !important;
+  font-weight: 700 !important;
+}
+#eddu-old-home .eddu-gold-nav-ico svg {
+  width: clamp(30px, 5.9vw, 42px) !important;
+  height: clamp(30px, 5.9vw, 42px) !important;
+}
+#eddu-old-home .eddu-gold-pro-nav button.active {
+  color: #241526 !important;
+  background: linear-gradient(180deg, #fff9ed, #e6d2b0) !important;
+  border-radius: 15px !important;
+}
+
+/* Responsividade: preservar 4 indicadores e 2 colunas de atalhos */
+@media (max-width: 480px) {
+  #eddu-old-home:not([hidden]) { padding-top: 42px !important; }
+  #eddu-old-home .eddu-gold-scroll { padding-left: 20px !important; padding-right: 20px !important; }
+  #eddu-old-home .eddu-gold-brand { margin-bottom: 10px !important; }
+  #eddu-old-home .eddu-gold-lotus { width: min(265px, 55vw) !important; }
+  #eddu-old-home .eddu-gold-greet-row { min-height: 58px !important; margin-bottom: 23px !important; }
+  #eddu-old-home .eddu-gold-bell { width: 48px !important; height: 48px !important; }
+  #eddu-old-home .eddu-gold-bell svg { width: 30px !important; height: 30px !important; }
+  #eddu-old-home .eddu-gold-perf { min-height: 190px !important; padding: 17px 18px 15px !important; }
+  #eddu-old-home .eddu-gold-perf-bar { height: 30px !important; }
+  #eddu-old-home .eddu-gold-stats { gap: 7px !important; margin: 18px 0 22px !important; }
+  #eddu-old-home .eddu-gold-stat { min-height: 160px !important; padding: 9px 3px 8px !important; border-radius: 17px !important; }
+  #eddu-old-home .eddu-gold-stat small { font-size: 10px !important; }
+  #eddu-old-home .eddu-gold-agenda { min-height: 78px !important; margin-bottom: 23px !important; border-radius: 20px !important; }
+  #eddu-old-home .eddu-gold-pills { gap: 10px !important; }
+  #eddu-old-home .eddu-gold-pill { min-height: 72px !important; padding: 8px !important; gap: 8px !important; border-radius: 16px !important; }
+  #eddu-old-home .eddu-gold-pro-nav { flex-basis: 92px !important; min-height: 92px !important; padding-top: 7px !important; }
+}
+
+@media (max-width: 480px) {
+  #eddu-old-home .eddu-gold-brand-name { font-size: clamp(48px, 13vw, 62px) !important; }
+  #eddu-old-home .eddu-gold-brand-sub { font-size: 12px !important; letter-spacing: 2.5px !important; }
+  #eddu-old-home .eddu-gold-greeting-slot { font-size: clamp(27px, 7.2vw, 36px) !important; }
+}
+
+@media (max-width: 480px) {
+  #eddu-old-home .eddu-gold-brand-name { margin-top: -8px !important; }
+  #eddu-old-home .eddu-gold-brand-sub { margin-top: 2px !important; }
+}
+
+/* Adição Muse (rodada 3): título do cartão em 1 linha a 390px — no print do
+   celular do Carlos ele quebrava em 2 linhas; 16px + nowrap cabe (~264px em
+   ~314px de largura útil). */
+@media (max-width: 480px) {
+  #eddu-old-home .eddu-gold-perf-title { font-size: 16px !important; white-space: nowrap !important; }
+}
+
 </style>
 <style id="eddu-portal-css">
 /* ED & DU — Portal cósmico de abertura (vinheta, dez/2026): céu, espiral galáxia neon (rosa/roxo/azul, ref. StockCake "Cosmic Neon Spiral"), lótus, mensagem do universo e Abracadabra. Toca 1x por dia por pessoa, antes do login. */

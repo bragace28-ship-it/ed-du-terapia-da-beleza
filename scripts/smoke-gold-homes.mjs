@@ -142,5 +142,29 @@ check('JS dourado presente', built.includes('id="eddu-gold-homes-js"'));
 check('fundo bege/dourado do profissional', built.includes('#f8f0dc'));
 check('cartão roxo com borda dourada (3px #c5a04c, espec ChatGPT)', built.includes('border:3px solid #c5a04c'));
 
+// ---------- rodada 3 (dez/2026): patch visual ChatGPT + cliente no layout da referência escura em dourado ----------
+// Correção do Carlos (12:49): o cliente NÃO é escuro — é a "irmã gêmea dourada"
+// do profissional; a referência escura (469309_13_fldb.jpg) serve SÓ para a
+// arrumação dos elementos. Nada de fundo/cartão escuro no cliente.
+check('rodada 3: bloco do patch ChatGPT presente (eddu-professional-home-master-v1)', built.includes('id="eddu-professional-home-master-v1"'));
+check('rodada 3: patch NÃO esconde a troca de área/Entrar (navegação preservada)', !/\.eddu-gold-top\s*\{\s*display:\s*none/.test(built) && pro.includes('eddu-gold-roles') && pro.includes('id="eddu-gold-signin"'));
+check('rodada 3: título do cartão em 1 linha a 390px (16px + nowrap ≤480px)', /#eddu-old-home \.eddu-gold-perf-title \{ font-size: 16px !important; white-space: nowrap !important; \}/.test(built));
+check('rodada 3: patch compacta a 390px (lótus 265px, cartão 190px, nav 92px)', built.includes('#eddu-old-home .eddu-gold-lotus { width: min(265px, 55vw) !important; }') && built.includes('#eddu-old-home .eddu-gold-perf { min-height: 190px !important;') && built.includes('#eddu-old-home .eddu-gold-pro-nav { flex-basis: 92px !important;'));
+check('rodada 3: patch traz o relevo 3D do ChatGPT (perf com sombras internas)', built.includes('0 8px 16px rgba(65, 25, 55, .28)') && built.includes('#eddu-old-home .eddu-gold-stat {') && built.includes('min-height: 218px !important;'));
+check('rodada 3: cliente tem caminho de volta visível (‹ Área do profissional)', cli.includes('eddu-gold-back') && cli.includes("switchRole('professional')") && cli.includes('Área do profissional'));
+check('rodada 3: cliente com fundo marfim radial (nada de azul-escuro)', /#client\.eddu-gold-home > \.v21-stage\{[^}]*background:radial-gradient\(ellipse at 50% 22%,#fff9ec/.test(built));
+check('rodada 3: cabeçalho do cliente com respiro (stage 18px)', built.includes('#client.eddu-gold-home > .v21-stage{padding:18px 14px 0 !important;'));
+check('rodada 3: saudação do cliente maior (clamp 26–34px)', portal.includes('font-size:clamp(26px,6.5vw,34px)'));
+check('rodada 3: cartão VIP com presença (lótus 96px, valor 32px, barra 12px)', portal.includes('.eddu-ip-lotus{display:block;width:96px;') && portal.includes('.eddu-ip-value{font-size:32px;') && portal.includes('.eddu-ip-bar{height:12px;border:2px solid #d4af37;'));
+check('rodada 3: próximo atendimento centrado, texto completo, CTA dourado 52px', portal.includes('Você não tem agendamentos futuros.') && portal.includes('.eddu-next-appt.eddu-next-appt--empty{flex-direction:column;align-items:stretch;text-align:center}') && portal.includes('min-height:52px;'));
+check('rodada 3: CTA "Agendar atendimento" 3D dourado (76px, borda #b8912a)', built.includes('#client.eddu-gold-home .book-v11{min-height:76px !important;border:2px solid #b8912a !important;'));
+check('rodada 3: faixa de indicação em creme/dourado (não roxa)', built.includes('#client.eddu-gold-home .referral-v11{background:linear-gradient(180deg,#fffdf5,#f2e3c5) !important;'));
+check('rodada 3: tiles verticais com ícones grandes (48px) e rótulo 16px', built.includes('#client.eddu-gold-home .shortcut-v11{flex-direction:column !important;') && built.includes('#client.eddu-gold-home .shortcut-v11 .sicon{width:48px !important;') && built.includes('#client.eddu-gold-home .shortcut-v11 b{font-size:16px !important;'));
+check('rodada 3: sino do cliente dourado (WhatsApp continua verde)', built.includes('.v44-header-action:not(.v44-header-wa):not(.v44-header-profile){background:radial-gradient(circle at 32% 28%,#fffbe8') && built.includes('v44-header-wa')); // o botão WA é gerado pelo mount() em JS, por isso vive em built e não no HTML estático da seção
+check('rodada 3: sem emoji de presente na indicação (SVG dourado)', cli.includes('cliRefGift') && !cli.includes('🎁'));
+check('rodada 3: barra do cliente em creme com borda dourada e raio 25px', built.includes('#client.eddu-gold-home .client-bottom-nav-v20{background:linear-gradient(180deg,#fffaf0,#e8d7b8) !important;border-top:2px solid #c7a452 !important;border-radius:25px 25px 0 0 !important;'));
+check('rodada 3: sem "Carlos Eduardo" fixo no build', !built.includes('Carlos Eduardo'));
+check('rodada 3: sem números da referência no cliente', !/R\$ 7\.000|R\$ 1\.280/.test(cli));
+
 console.log(`\nSmoke gold homes: ${pass} ok, ${fail} falhou`);
 if (fail) process.exit(1);
