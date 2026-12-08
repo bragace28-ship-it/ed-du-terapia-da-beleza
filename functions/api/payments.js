@@ -91,7 +91,7 @@ async function createPicPayLink({env,origin,commandId,amount,method,installments
  if(!['pix','card'].includes(method))throw new Error('Link PicPay aceita PIX ou cartão neste fluxo.');
  const base=String(env.PICPAY_LINK_API_BASE||'https://ecommerce-api.svc.picpay.com').trim().replace(/\/$/,'');
  const accessToken=await picpayAccessToken(base,id,secret,'PicPay Link');
- const order=String(commandId).replace(/[^a-zA-Z0-9]/g,'').slice(-15);
+ const order=String(reference).replace(/[^a-zA-Z0-9]/g,'').slice(-15);
  const methods=method==='pix'?['BRCODE']:['CREDIT_CARD'];
  const charge={
   name:'ED & DU | Terapia da Beleza',
