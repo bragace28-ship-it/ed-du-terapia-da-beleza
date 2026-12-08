@@ -45,8 +45,10 @@ const validationFiles=[
   'functions/api/_lib/neon-webhook.js',
   'functions/api/payables.js',
   'functions/api/_lib/payment-settlement.js',
+  'functions/api/_lib/gateway-reference.js',
   'functions/api/drive/photo-upload.js',
   'functions/api/drive/photo-download.js',
+  'master/runtime-invoice-ocr.js',
   'master/runtime-visitor-reference.js',
   'functions/api/webhooks/asaas.js',
   'functions/api/webhooks/pagbank.js',
@@ -106,6 +108,7 @@ const runtimeFiles=[
   'master/runtime-agenda-workflow.js',
   'master/runtime-client-portal.js',
   'master/runtime-payables-dashboard.js',
+  'master/runtime-invoice-ocr.js',
   'master/runtime-visitor-reference.js'
 ];
 const runtimeBlocks=[];
@@ -144,7 +147,7 @@ for(const match of inlineScripts){
 console.log('Built inline script syntax: PASS ('+checkedScripts+')');
 const builtBytes=Buffer.from(built,'utf8');
 const builtSha=createHash('sha256').update(builtBytes).digest('hex');
-if(builtBytes.length<2500000) throw new Error('MASTER build output is unexpectedly small.'); // Limite ajustado em dez/2026: a tela inicial em arte base64 (~920 KB) foi substituída pelo hub + lótus (~140 KB); o artefato legítimo passou de ~3,68 MB para ~2,76 MB.
+if(builtBytes.length<1900000) throw new Error('MASTER build output is unexpectedly small.'); // Limite ajustado em dez/2026 (redesign dourado): as duas artes base64 das telas iniciais (~2 MB) foram substituídas por DOM real; o artefato legítimo passou de ~2,76 MB para ~2,05 MB (build) / ~1,81 MB (fonte). O piso continua pegando artefato truncado.
 await writeFile(resolve(dist,'_redirects'),'/* /index.html 200\n');
 await writeFile(resolve(dist,'_headers'),[
   '/',

@@ -1,4 +1,5 @@
 import {readFile} from 'node:fs/promises';
+import {gatewayReference} from '../functions/api/_lib/gateway-reference.js';
 
 const html = await readFile('dist/index.html','utf8');
 const release = JSON.parse(await readFile('dist/version.json','utf8'));
@@ -93,7 +94,7 @@ if (/sk_(?:live|test)_[A-Za-z0-9_-]{12,}/i.test(html))
   throw new Error('Stripe secret-like credential found in executable frontend code.');
 if (/\$aact_(?:prod|hmlg)_[A-Za-z0-9_-]{12,}/i.test(html))
   throw new Error('Asaas secret-like credential found in executable frontend code.');
-if (Buffer.byteLength(html) < 2500000) // Limite ajustado em dez/2026: a tela inicial em arte base64 (~920 KB) foi substituída pelo hub + lótus (~140 KB); o artefato legítimo passou de ~3,68 MB para ~2,76 MB.
+if (Buffer.byteLength(html) < 1900000) // Limite ajustado em dez/2026 (redesign dourado): as duas artes base64 das telas iniciais (~2 MB) foram substituídas por DOM real; o artefato legítimo passou de ~2,76 MB para ~2,05 MB (build) / ~1,81 MB (fonte). O piso continua pegando artefato truncado.
   throw new Error('Canonical Master build is unexpectedly small.');
 
 console.log('ED&DU Master static QA: PASS');
@@ -203,10 +204,96 @@ if (authRuntimeSource.includes('QA_VISUAL_ONLY') || authRuntimeSource.includes('
 console.log('Agenda and Command atomic save, checkout handoff and responsive QA: PASS');
 
 
-// Frente 7 (dez/2026): foto de referência no agendamento do visitante.
-const visitorRefSource = await readFile('master/runtime-visitor-reference.js','utf8');
+
+// Adequações dez/2026 (frentes 1–6): OCR da fatura, anamnese por atendimento,
+// cores do ranking, P0 (valor pago × cobrado), ver-como-cliente e VIP colorido.
+const invoiceOcrSource = await readFile('master/runtime-invoice-ocr.js','utf8');
+const settlementSource = await readFile('functions/api/_lib/payment-settlement.js','utf8');
 const photoUploadSource = await readFile('functions/api/drive/photo-upload.js','utf8');
 const photoDownloadSource = await readFile('functions/api/drive/photo-download.js','utf8');
+const asaasWebhookSource = await readFile('functions/api/webhooks/asaas.js','utf8');
+const pagbankWebhookSource = await readFile('functions/api/webhooks/pagbank.js','utf8');
+const stripeWebhookSource = await readFile('functions/api/webhooks/stripe.js','utf8');
+const picpayWebhookSource = await readFile('functions/api/webhooks/picpay.js','utf8');
+
+// Frente 1 — OCR: runtime presente no artefato, sem o toast morto, sem inventar compras.
+if (!html.includes('EDDU_INVOICE_OCR_RUNTIME_READY') || !html.includes('edduInvoiceOcrStart') || !html.includes('edduInvoiceOcrConfirm') || !html.includes('edduInvoiceOcrParse'))
+  throw new Error('Invoice OCR runtime is missing from the built MASTER artifact.');
+if (html.includes('Fatura recebida para análise no modo de teste'))
+  throw new Error('Dead invoice-upload toast is still present in the production artifact.');
+if (!invoiceOcrSource.includes("'/api/payables'") || !invoiceOcrSource.includes('card_invoices') || !invoiceOcrSource.includes('ocr_documents') || !invoiceOcrSource.includes('A conferir'))
+  throw new Error('Invoice OCR must create real payables in Neon and never invent a merchant.');
+if (!invoiceOcrSource.includes('tesseract.js') || !invoiceOcrSource.includes('pdfjs-dist'))
+  throw new Error('Invoice OCR must use the free local engines (Tesseract.js / pdf.js).');
+console.log('Invoice OCR runtime and Neon payables QA: PASS');
+
+// Frente 4 — P0: comparação pago × cobrado em todos os webhooks.
+if (!settlementSource.includes('edduAmountDiverges') || !settlementSource.includes('amountDivergence') || !settlementSource.includes("'divergence','payment_divergence'") || !settlementSource.includes('payment_divergence'))
+  throw new Error('Payment settlement must compare paid vs charged amounts and record divergence.');
+for (const [name, src] of [['Asaas', asaasWebhookSource], ['PagBank', pagbankWebhookSource], ['Stripe', stripeWebhookSource], ['PicPay', picpayWebhookSource]])
+  if (!src.includes('paidAmount'))
+    throw new Error(name + ' webhook must pass the gateway-paid amount to settlePayment.');
+console.log('P0 settlement amount check QA: PASS');
+
+// Frente 2 — anamnese por atendimento: campos, mídias no Drive, galeria real no Neon.
+for (const token of ['anamAppointment','anamHairCondition','anamBeforePhoto','anamAfterPhoto','anamVideo','drive-before:','drive-after:','drive-video:','appointment:','data-eddu-photo','edduFillPhotoImgs'])
+  if (!html.includes(token)) throw new Error('Anamnesis per-appointment field or media reference is missing: '+token);
+if (html.includes("localStorage.setItem('eddu_before_after_gallery'"))
+  throw new Error('Before/after gallery must not write new collages to localStorage.');
+const clientAnamStart = html.indexOf('views.clientAnamnesis');
+const clientAnamEnd = html.indexOf('views.photoViewer', clientAnamStart);
+const clientAnamView = clientAnamStart >= 0 ? html.slice(clientAnamStart, clientAnamEnd) : '';
+if (!clientAnamView || clientAnamView.includes('private_formula') || clientAnamView.includes('private_notes'))
+  throw new Error('Client anamnesis view must never render professional-only fields.');
+if (!photoUploadSource.includes('resumable') || !photoUploadSource.includes('VIDEO_TOO_LARGE'))
+  throw new Error('Drive upload must support the resumable video path (32 MB).');
+if (!photoDownloadSource.includes('INVALID_SIGNATURE') || !photoDownloadSource.includes('LINK_EXPIRED') || !photoDownloadSource.includes('files @>'))
+  throw new Error('Drive photo download must use signed URLs and only serve Neon-referenced files.');
+console.log('Anamnesis per-appointment, Drive media and client privacy QA: PASS');
+
+// Frente 3 — cores do ranking: verde → laranja → amarelo → vermelho, sem mudar taxas.
+if (!commandCheckoutSource.includes('eddu-rank-1') || !commandCheckoutSource.includes('eddu-rank-4') || !commandCheckoutSource.includes('Maior líquido'))
+  throw new Error('Gateway ranking must carry the net-value color scale (green to red).');
+// Correção dez/2026 — a Simulação usa a mesma escala (antes as linhas eram brancas).
+if (!html.includes('eddu-rank-${pos}') || !html.includes('Maior líquido') || !commandCheckoutSource.includes('__edduEnsureGatewayRankStyles'))
+  throw new Error('Simulation ranking must use the same net-value color scale as checkout.');
+console.log('Gateway ranking colors QA: PASS');
+
+// Frente 5 — ver-como-cliente: seletor, botão de volta só na prévia da equipe.
+if (!html.includes('eddu-view-as-client') || !html.includes('edduSyncViewAsClient') || !html.includes('clientPreviewPicker') || !html.includes('previewClientApp'))
+  throw new Error('View-as-client picker and staff-only back-button gate are missing.');
+if (!html.includes("body.eddu-view-as-client #client.eddu-gold-home .eddu-gold-back{display:block}"))
+  throw new Error('Back-to-professional button must only appear in staff view-as-client mode.');
+if (!html.includes('Nenhum cliente cadastrado ainda'))
+  throw new Error('Client picker must show an honest empty state when Neon has no clients.');
+console.log('View-as-client picker and staff-only back button QA: PASS');
+
+// Frente 6 — VIP colorido: cores da lótus, claro, sem o canto roxo-escuro antigo.
+if (!clientPortalRuntimeSource.includes('eddu-ip-rule-value') || !clientPortalRuntimeSource.includes('#f9a8d4') || !clientPortalRuntimeSource.includes('#818cf8') || !clientPortalRuntimeSource.includes('#ec4899'))
+  throw new Error('VIP card must use the colorful lotus palette (pink, purple, blue, gold).');
+if (clientPortalRuntimeSource.includes('rgba(74,30,110,.9)'))
+  throw new Error('VIP card must not keep the dark purple corner gradient.');
+console.log('Colorful VIP card QA: PASS');
+
+// Correção dez/2026 — rodada de correção (Asaas ≤48, PagBank trim, agenda re-sync, erro visível).
+const fixRefCases=[['c29e9757-8082-4dc5-836c-15445914ba9a','Asaas','pix',1],['c29e9757-8082-4dc5-836c-15445914ba9a','Asaas','card',12],['c29e9757-8082-4dc5-836c-15445914ba9a','PagBank','card',1],['c29e9757-8082-4dc5-836c-15445914ba9a','Stripe','card',1]].map(([c,g,m,i])=>gatewayReference(c,g,m,i));
+if (fixRefCases.some(r=>r.length>48)) throw new Error('Gateway reference must fit the 48-character Asaas Idempotency-Key limit.');
+if (new Set(fixRefCases).size!==fixRefCases.length) throw new Error('Gateway references must be distinct per (command, gateway, method, installments).');
+if (!paymentApiSource.includes('gatewayReference(commandId,gatewayName,method,installments)') || paymentApiSource.includes(').slice(0,64)'))
+  throw new Error('Payments API must use the hashed gateway reference instead of the 64-char slice.');
+if (!paymentApiSource.includes("String(env.PAGBANK_TOKEN||'').trim()") || !paymentApiSource.includes("String(env.ASAAS_API_KEY||'').trim()") || !paymentApiSource.includes("String(env.STRIPE_SECRET_KEY||'').trim()"))
+  throw new Error('Gateway credentials must be trimmed before use.');
+if (!agendaWorkflowSource.includes('resolveAppointment') || !agendaWorkflowSource.includes('fetchAppointmentFromNeon') || !agendaWorkflowSource.includes('showLifecycleError') || !agendaWorkflowSource.includes('edduAttendanceError'))
+  throw new Error('Agenda lifecycle must resolve appointments from Neon and show errors visibly.');
+if (!agendaSyncSource.includes('post-appointment verify failed'))
+  throw new Error('Appointment creation must verify the saved appointment in Neon after re-sync.');
+if (!html.includes('edduAgendaError'))
+  throw new Error('Agenda screen must carry the visible lifecycle error element.');
+console.log('Fix round (Asaas reference, PagBank trim, agenda re-sync, visible errors) QA: PASS');
+
+// Frente 7 (dez/2026): foto de referência no agendamento do visitante.
+const visitorRefSource = await readFile('master/runtime-visitor-reference.js','utf8');
+// (photoUploadSource / photoDownloadSource já declarados no bloco das frentes 1–6 acima.)
 if (!html.includes('EDDU_VISITOR_REFERENCE_RUNTIME_READY') || !html.includes('edduCompressVisitorPhoto') || !html.includes('edduUploadVisitorPhoto') || !html.includes('edduParseAppointmentReference'))
   throw new Error('Visitor reference-photo runtime is missing from the built MASTER artifact.');
 if (!html.includes('bookingRefPhoto') || !html.includes('bookingRefDesc') || !html.includes('bookingDate') || !html.includes('bookingTime'))

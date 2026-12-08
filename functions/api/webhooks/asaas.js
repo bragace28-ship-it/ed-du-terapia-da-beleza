@@ -10,6 +10,10 @@ export async function onRequestPost({request,env}) {
   const providerStatus=String(p.status||checkout.status||event.event).toUpperCase();
   const paid=['RECEIVED','CONFIRMED','CHECKOUT_PAID','PAID'].includes(providerStatus)||event.event==='PAYMENT_RECEIVED'||event.event==='PAYMENT_CONFIRMED';
   const external=[p.id,checkout.id].filter(Boolean).map(String);
-  const result=await settlePayment({env,provider:'Asaas',eventId:event.id||event.event+'-'+(p.id||checkout.id||''),eventType:event.event,payload:event,externalIds:external,reference:p.externalReference||checkout.externalReference||'',paid,status:paid?'PAID':providerStatus});
+  // P0 (§5): valor pago pelo gateway, em R$ — checkout.value ou soma dos itens.
+  const asaasItemSum=Array.isArray(checkout?.items)?checkout.items.reduce((s,i)=>s+(Number(i?.value)||0),0):0;
+  const paidAmountRaw=[checkout?.value,p?.value,asaasItemSum||undefined].find(v=>Number.isFinite(Number(v))&&Number(v)>0);
+  const paidAmount=paidAmountRaw===undefined?undefined:Number(paidAmountRaw);
+  const result=await settlePayment({env,provider:'Asaas',eventId:event.id||event.event+'-'+(p.id||checkout.id||''),eventType:event.event,payload:event,externalIds:external,reference:p.externalReference||checkout.externalReference||'',paid,paidAmount,status:paid?'PAID':providerStatus});
   return Response.json({ok:true,...result});
 }

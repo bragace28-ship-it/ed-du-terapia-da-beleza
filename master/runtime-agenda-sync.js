@@ -296,6 +296,12 @@
       window.data.appointments = [hydrated, ...rows('appointments').filter(x => x.id !== saved.id)];
       try { if (typeof window.syncAgendaCalendarM === 'function') window.syncAgendaCalendarM(); } catch (_) {}
       try { if (typeof window.EDDU_NEON_SYNC === 'function') await window.EDDU_NEON_SYNC(); } catch (syncError) { console.error('[EDDU] post-appointment refresh failed', syncError); }
+      /* Correção dez/2026 — se o agendamento salvo não estiver na lista local
+         após a re-sincronização, busca direto no Neon antes de mostrar a agenda
+         (o teste real do Carlos achou o dia vazio logo após criar). */
+      if (!rows('appointments').some(x => String(x.id) === String(saved.id))) {
+        try { await api().get('appointments', { limit: 500 }); } catch (verifyError) { console.error('[EDDU] post-appointment verify failed', verifyError); }
+      }
       refreshLocalAppointments();
       window.selectedDayM = date;
       toast('Agendamento salvo no Neon e sincronizado com a agenda do cliente.');
