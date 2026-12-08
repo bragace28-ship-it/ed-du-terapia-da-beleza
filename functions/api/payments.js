@@ -22,7 +22,18 @@ function canCharge(u){
 }
 /* Rates recovered from the approved V46 hardening commit (2026-09-30).
    Only explicitly verified installment points are used; missing points remain unknown.
-   No fixed fee was recorded in that approved table. */
+   No fixed fee was recorded in that approved table.
+   Verified points: PagBank/Asaas 1x, 12x, 24x; Stripe 1x, 12x.
+   2x-11x and 13x-23x are INTENTIONALLY absent: the two full frontend
+   simulation tables (master/runtime-functional-hotfix.js `rates` and
+   master/runtime-homologation.js `gatewayRates`) disagree at every
+   intermediate point (ex.: PagBank 6x 5,49% vs 6,99%; Asaas 10x 6,09% vs
+   6,29%), and the homologation screen itself (master/runtime-hardening.js)
+   marks them "—" (not registered/verified). Do not fill them from either
+   simulation: the real 2x-11x / 13x-23x rates must be confirmed by Carlos
+   in each gateway's panel first. Neon payment_gateway_configs is empty
+   (0 rows) and no *_FEE_* env var exists in Cloudflare, so this table is
+   the only live fee source. */
 const VERIFIED_GATEWAY_RATES={
  PagBank:{pix:0.99,credit:{1:2.99,12:8.49,24:14.49}},
  Asaas:{pix:0.89,credit:{1:2.99,12:6.29,24:9.89}},
@@ -53,7 +64,7 @@ async function createPagBank({env,origin,commandId,amount,method,installments,cu
   const token=env.PAGBANK_TOKEN,base=String(env.PAGBANK_API_BASE||'https://api.pagseguro.com').replace(/\/$/,'');
   if(!token||!base)throw new Error('PagBank não configurado no servidor.');
   const notificationUrl=origin+'/api/webhooks/pagbank';
-  const payload={reference_id:reference,expiration_date:new Date(Date.now()+60*60*1000).toISOString(),customer_modifiable:true,items:[{reference_id:commandId||reference,name:'ED & DU | Terapia da Beleza',quantity:1,unit_amount:Math.round(amount*100)}],payment_methods:[{type:method==='pix'?'PIX':method==='debit_card'?'DEBIT_CARD':'CREDIT_CARD'}],payment_methods_configs:method==='card'?[{type:'CREDIT_CARD',config_options:[{option:'INSTALLMENTS_LIMIT',value:String(Math.max(1,Math.min(12,installments||1)))}]}]:[],soft_descriptor:'EDDU BELEZA',redirect_url:origin+'/?payment=return&command='+encodeURIComponent(commandId),return_url:origin+'/?payment=return&command='+encodeURIComponent(commandId),notification_urls:[notificationUrl],payment_notification_urls:[notificationUrl]};
+  const payload={reference_id:reference,expiration_date:new Date(Date.now()+60*60*1000).toISOString(),customer_modifiable:true,items:[{reference_id:commandId||reference,name:'ED & DU | Terapia da Beleza',quantity:1,unit_amount:Math.round(amount*100)}],payment_methods:[{type:method==='pix'?'PIX':method==='debit_card'?'DEBIT_CARD':'CREDIT_CARD'}],payment_methods_configs:method==='card'?[{type:'CREDIT_CARD',config_options:[{option:'INSTALLMENTS_LIMIT',value:String(Math.max(1,Math.min(24,installments||1)))}]}]:[],soft_descriptor:'EDDU BELEZA',redirect_url:origin+'/?payment=return&command='+encodeURIComponent(commandId),return_url:origin+'/?payment=return&command='+encodeURIComponent(commandId),notification_urls:[notificationUrl],payment_notification_urls:[notificationUrl]};
   const r=await fetch(base+'/checkouts',{method:'POST',headers:{Authorization:'Bearer '+token,Accept:'application/json','Content-Type':'application/json','User-Agent':'EDDU-Terapia-da-Beleza/1.0','x-idempotency-key':reference},body:JSON.stringify(payload)});
   const data=await r.json().catch(()=>({}));if(!r.ok){const detail=Array.isArray(data?.error_messages)&&data.error_messages.length?data.error_messages.map(e=>e?.description).filter(Boolean).join(' '):null;throw new Error(detail||data?.error_message||data?.message||'PagBank recusou o Checkout.');}
   const url=data?.links?.find(x=>x.rel==='PAY')?.href||'';if(!url)throw new Error('PagBank não retornou o link de pagamento.');
@@ -97,9 +108,12 @@ export async function onRequestGet({request,env}){
  if(!env.NEON_DATABASE_URL)return json({ok:false,error:'NEON_DATABASE_URL não configurada'},503);
  const auth=await validateSession(request,env);if(!auth)return json({ok:false,error:'UNAUTHORIZED'},401);
  const sql=neon(env.NEON_DATABASE_URL),user=await applicationUser(sql,auth);if(!user||!canCharge(user))return json({ok:false,error:'FORBIDDEN'},403);
- const amount=money(u.searchParams.get('amount')),method=clean(u.searchParams.get('method')||'pix').toLowerCase(),installments=Math.max(1,Math.min(12,Number(u.searchParams.get('installments'))||1));
+ const amount=money(u.searchParams.get('amount')),method=clean(u.searchParams.get('method')||'pix').toLowerCase(),installments=Math.max(1,Math.min(24,Number(u.searchParams.get('installments'))||1));
  if(!(amount>0)||!['pix','debit_card','card'].includes(method))return json({ok:false,error:'amount/method inválido'},400);
- const candidates=method==='debit_card'?[]:method==='pix'?['PagBank','Asaas']:installments>1?['PagBank','Asaas']:['PagBank','Asaas','Stripe'];
+ /* Stripe only has registered rates at 1x and 12x, so it only ranks there;
+    at other installment counts it would have no fee to rank by. The ranking
+    still sorts by highest net amount; fee_known:false entries sort last. */
+ const candidates=method==='debit_card'?[]:method==='pix'?['PagBank','Asaas']:(installments===1||installments===12)?['PagBank','Asaas','Stripe']:['PagBank','Asaas'];
  const ranking=candidates.map(g=>({gateway:g,available:enabled(env,g),...estimate(amount,g,method,installments,env)})).filter(x=>x.available).sort((a,b)=>a.fee_known!==b.fee_known?(a.fee_known?-1:1):(b.net_amount??0)-(a.net_amount??0)).map((x,i)=>({...x,position:i+1}));
  return json({ok:true,method,installments,currency:'BRL',ranking,generated_at:new Date().toISOString()});
 }
@@ -110,12 +124,12 @@ export async function onRequestPost({request,env}){
  if(!body||typeof body!=='object'||Array.isArray(body))return json({ok:false,error:'INVALID_BODY'},400);
  const sql=neon(env.NEON_DATABASE_URL),user=await applicationUser(sql,auth);if(!user||!canCharge(user))return json({ok:false,error:'FORBIDDEN'},403);
  const amount=money(body.amount),gatewayName=clean(body.gateway).toLowerCase(),provider=({pagbank:'PagBank',asaas:'Asaas',stripe:'Stripe',picpay:'PicPay'})[gatewayName];
- const method=clean(body.method||'pix').toLowerCase(),installments=Math.max(1,Math.min(12,Number(body.installments)||1));
+ const method=clean(body.method||'pix').toLowerCase(),installments=Math.max(1,Math.min(24,Number(body.installments)||1));
  const commandId=clean(body.commandId||body.command_id),idem=clean(request.headers.get('Idempotency-Key')||'EDDU-'+commandId+'-'+gatewayName+'-'+method+'-'+installments);
  if(!(amount>0)||!provider||!['pix','debit_card','card','wallet'].includes(method)||!commandId||idem.length>200)return json({ok:false,error:'Dados de cobrança inválidos'},400);
  if(method==='debit_card')return json({ok:false,error:'Débito online não possui tarifa homologada nem rota de checkout validada.'},400);
  if(provider==='PicPay')return json({ok:false,error:'PicPay permanece desabilitado até a conclusão da tokenização e homologação do checkout.'},409);
- if(method==='card'&&![1,12].includes(installments))return json({ok:false,error:'O Smart Gateway só libera parcelamentos com taxa homologada: 1x ou 12x.'},400);
+ if(method==='card'&&![1,12,24].includes(installments))return json({ok:false,error:'O Smart Gateway só libera parcelamentos com taxa homologada: 1x, 12x ou 24x.'},400);
  if(method==='wallet')return json({ok:false,error:'Carteira digital ainda não está habilitada neste fluxo.'},400);
  if(method==='pix'&&!['PagBank','Asaas'].includes(provider))return json({ok:false,error:'Gateway sem PIX habilitado.'},400);
  const [existing]=await sql`SELECT * FROM public.payments WHERE idempotency_key=${idem} LIMIT 1`;
@@ -130,6 +144,12 @@ export async function onRequestPost({request,env}){
  let result;
  try{
   if(provider==='PagBank')result=await createPagBank({env,origin,commandId,amount,method,installments,customer,reference});
+  /* Stripe stays 1x-only at checkout even though the ranking shows its
+     registered 12x rate (6,99%): createStripe builds a plain Checkout
+     Session and never configures installments, so a 12x Stripe charge
+     would actually bill the customer in full (1x) while the app recorded
+     12x. Enabling Stripe parcelado needs the Stripe session to configure
+     installments first — a separate integration decision, not a rate fix. */
   else if(provider==='Stripe'){if(method!=='card'||installments!==1)return json({ok:false,error:'Stripe aceita cartão de crédito em 1x neste fluxo.'},400);result=await createStripe({env,origin,commandId,amount,installments,description:clean(body.description||'Comanda ED & DU'),reference});}
   else if(provider==='Asaas'){if(method==='wallet'||method==='debit_card')return json({ok:false,error:'Forma de pagamento não suportada pelo Asaas neste fluxo.'},400);result=await createAsaas({env,origin,commandId,amount,method,installments,customer,reference});}
   else result=await createPicPay({env,commandId,amount,method,installments,customer,reference});
