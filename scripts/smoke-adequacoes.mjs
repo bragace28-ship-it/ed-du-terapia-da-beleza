@@ -61,13 +61,16 @@ check('OCR: compra sem estabelecimento vira "A conferir", nunca inventada',
   parse('03/12 R$ 42,00', 'x.pdf').purchases[0].merchant === 'A conferir');
 
 // ---------- Frente 4: P0 — tolerância de 1 centavo ----------
+const amountGuard = settlementSrc.match(/function hasGatewayAmount\([\s\S]*?\n\}/);
 const m = settlementSrc.match(/export function edduAmountDiverges\([\s\S]*?\n\}/);
+check('P0: guard de valor ausente/vazio presente', !!amountGuard);
 check('P0: função edduAmountDiverges presente', !!m);
+check('P0: descrição financeira usa concatenação PostgreSQL ||', settlementSrc.includes("'Pagamento ' || $1 || ' — ' || p.id::text"));
 let diverges = null;
-if (m) {
+if (m && amountGuard) {
   const ctx = {};
   vm.createContext(ctx);
-  vm.runInContext(m[0].replace(/^export /, ''), ctx);
+  vm.runInContext(amountGuard[0] + '\n' + m[0].replace(/^export /, ''), ctx);
   diverges = ctx.edduAmountDiverges;
 }
 if (diverges) {
@@ -75,7 +78,9 @@ if (diverges) {
   check('P0: 1 centavo de diferença não diverge', diverges(100, 99.99) === false);
   check('P0: 2 centavos divergem', diverges(100, 99.98) === true);
   check('P0: valor menor pago diverge', diverges(229, 200) === true);
-  check('P0: sem valor pago não diverge (webhook sem montante)', diverges(100, undefined) === false);
+  check('P0: valor ausente não diverge', diverges(100, undefined) === false);
+  check('P0: valor null não vira R$ 0,00', diverges(100, null) === false);
+  check('P0: string vazia não vira R$ 0,00', diverges(100, '') === false);
 }
 
 // ---------- Marcadores das 6 frentes no artefato construído ----------
