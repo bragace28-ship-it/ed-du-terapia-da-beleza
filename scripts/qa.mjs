@@ -21,6 +21,8 @@ const payablesApiSource = await readFile('functions/api/payables.js','utf8');
 const clientSessionApiSource = await readFile('functions/api/client/session.js','utf8');
 const clientLinkApiSource = await readFile('functions/api/client/link.js','utf8');
 const clientDashboardApiSource = await readFile('functions/api/client/dashboard.js','utf8');
+const assistantApiSource = await readFile('functions/api/assistant.js','utf8');
+const assistantRuntimeSource = await readFile('master/runtime-assistant.js','utf8');
 
 const commandApiSourceForQA = await readFile('functions/api/commands.js','utf8');
 
@@ -201,4 +203,16 @@ if (!commandRuntimeSource.includes('eddu-command-card') || !commandRuntimeSource
 if (authRuntimeSource.includes('QA_VISUAL_ONLY') || authRuntimeSource.includes('eddu-neon-qa-visual-only') || !authRuntimeSource.includes('window.EDDU_PUBLIC_DEV_MODE = false;') || !authRuntimeSource.includes('showLogin();'))
   throw new Error('Production access must use authenticated login; unauthenticated preview-only access is disabled.');
 console.log('Agenda and Command atomic save, checkout handoff and responsive QA: PASS');
+
+if (!assistantApiSource.includes("import { getNeonAuthUser } from './_lib/neon-jwt.js';") || !assistantApiSource.includes('AI_NOT_CONFIGURED') || !assistantApiSource.includes('LIMIT_DAILY') || !assistantApiSource.includes('llama-3.1-8b-instruct-fp8-fast'))
+  throw new Error('Assistant API must require staff auth, use the Workers AI free model and report quota exhaustion.');
+if (assistantApiSource.includes('private_formula') || assistantApiSource.includes('private_notes'))
+  throw new Error('Assistant context must never select intimate anamnesis fields.');
+if (!assistantApiSource.includes("status NOT IN ('Paga', 'Cancelada')") || !assistantApiSource.includes('juridico') || !assistantApiSource.includes('terms'))
+  throw new Error('Assistant context must include payables, the legal department and liability terms.');
+if (!assistantRuntimeSource.includes('EDDU_ASSISTANT_RUNTIME_READY') || !assistantRuntimeSource.includes("'/api/assistant'") || !assistantRuntimeSource.includes('eddu-assistant-fab'))
+  throw new Error('Assistant chat must render the floating gold button and call the authenticated assistant API.');
+if (!html.includes('EDDU_ASSISTANT_RUNTIME_READY') || !html.includes('eddu-assistant-fab'))
+  throw new Error('Assistant runtime is missing from the built MASTER artifact.');
+console.log('Assistant chat, Workers AI and privacy QA: PASS');
 

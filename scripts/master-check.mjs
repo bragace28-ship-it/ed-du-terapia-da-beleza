@@ -36,7 +36,8 @@ const runtimeFiles=[
   'master/neon-auth-client.js',
   'master/neon-auth-sdk-entry.js',
   'master/runtime-client-portal.js',
-  'master/runtime-payables-dashboard.js'
+  'master/runtime-payables-dashboard.js',
+  'master/runtime-assistant.js'
 ];
 
 const apiFiles=[
@@ -49,6 +50,7 @@ const apiFiles=[
   'functions/api/client/link.js',
   'functions/api/client/dashboard.js',
   'functions/api/payables.js',
+  'functions/api/assistant.js',
   'functions/api/webhooks/asaas.js'
 ];
 
