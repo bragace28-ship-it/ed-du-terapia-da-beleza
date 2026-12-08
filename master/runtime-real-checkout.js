@@ -111,7 +111,7 @@ window.__edduOpenGatewayRanking=async function(command){
   ensureRankStyles();
   const methodEl=document.getElementById('v52Method'),installmentsEl=document.getElementById('v52RankInstallments'),box=document.getElementById('v52RankBox');
   const render=async()=>{const method=methodEl?.value||'pix',installments=method==='card'?Number(installmentsEl?.value||1):1;if(installmentsEl)installmentsEl.style.display=method==='card'?'block':'none';if(method==='pdv'){box.innerHTML='<div class="option"><span><b>PDV presencial</b><small>Registrar pagamento feito na máquina/PDV.</small></span><strong>›</strong></div><button class="btn primary full" id="v52Pdv" type="button">Registrar pagamento no PDV</button>';document.getElementById('v52Pdv')?.addEventListener('click',()=>window.__edduSelectGateway('PDV'));return}
-   try{const u='/api/payments?mode=rank&amount='+encodeURIComponent(p.amount)+'&method='+method+'&installments='+installments;const ctl=new AbortController();const timer=setTimeout(()=>ctl.abort(),15000);let r;try{r=await fetch(u,{credentials:'include',headers:await sessionHeaders(),signal:ctl.signal})}finally{clearTimeout(timer)}const d=await r.json();if(!r.ok||!d.ok)throw new Error(d.error||'Falha ao consultar ranking');const rows=d.ranking||[];box.innerHTML=rows.length?rows.map(x=>'<button class="option gateway-choice '+rankClass(x.position)+'" data-gateway="'+esc(x.gateway)+'" style="width:100%;text-align:left;margin:7px 0" type="button"><span><b><span class="eddu-rank-dot" style="background:'+rankDot(x.position)+'"></span>'+esc(x.position)+'. '+esc(providerLabel(x.gateway))+(Number(x.position)===1?' <span class="eddu-rank-tag">· Maior líquido</span>':'')+'</b><small>'+(x.fee_known?('Líquido estimado: '+money(x.net_amount)+' · taxa '+Number(x.fee_percent).toFixed(2)+'%'):'Conectado · taxa a confirmar')+'</small></span><strong>›</strong></button>').join(''):(method==='debit_card'?'<p>Débito online não tem gateway habilitado.</p>':'<p>Nenhum gateway com credencial disponível no ambiente.</p>');
+   try{const u='/api/payments?mode=rank&amount='+encodeURIComponent(p.amount)+'&method='+method+'&installments='+installments;const ctl=new AbortController();const timer=setTimeout(()=>ctl.abort(),15000);let r;try{r=await fetch(u,{credentials:'include',headers:await sessionHeaders(),signal:ctl.signal})}finally{clearTimeout(timer)}const d=await r.json();if(!r.ok||!d.ok)throw new Error(d.error||'Falha ao consultar ranking');const rows=d.ranking||[];box.innerHTML=rows.length?rows.map(x=>'<button class="option gateway-choice '+rankClass(x.position)+'" data-gateway="'+esc(x.gateway)+'" style="width:100%;text-align:left;margin:7px 0" type="button"><span><b><span class="eddu-rank-dot" style="background:'+rankDot(x.position)+'"></span>'+esc(x.position)+'. '+esc(providerLabel(x.gateway))+(Number(x.position)===1?' <span class="eddu-rank-tag">· Maior líquido</span>':'')+'</b><small>'+(x.fee_known?('Líquido estimado: '+money(x.net_amount)+' · taxa '+Number(x.fee_percent).toFixed(2)+'%'):'Conectado · taxa a confirmar')+'</small></span><strong>›</strong></button>').join(''):(method==='debit_card'?'<p>Débito online não tem gateway habilitado.</p>':'<p>Nenhum gateway com credencial disponível no ambiente.</p>')+'<button class="option" data-gateway="Nubank" style="width:100%;text-align:left;margin:7px 0" type="button"><span><b>Nubank — link manual</b><small>Gere no Nu Empresas, cole aqui e compartilhe com o cliente.</small></span><strong>›</strong></button>';
     box.querySelectorAll('.gateway-choice').forEach(b=>b.addEventListener('click',e=>{e.preventDefault();window.__edduSelectGateway(b.dataset.gateway,method,installments)}));
    }catch(e){if(/UNAUTHORIZED/i.test(String(e?.message||'')))__edduJwtCache={token:'',at:0};const timedOut=e&&e.name==='AbortError';box.innerHTML='<p>'+(timedOut?'A consulta demorou demais (15 s). Verifique a conexão e tente de novo.':'Não foi possível consultar o ranking: '+esc(e.message))+'</p><button class="btn full" type="button" id="v52RankRetry">Tentar de novo</button>';document.getElementById('v52RankRetry')?.addEventListener('click',render)}
   };
@@ -124,6 +124,38 @@ window.__edduSelectGateway=function(gateway,method,installments){
  p.gateway=gateway;p.method=method||'pix';p.installments=p.method==='card'?Number(installments||1):1;
  window.__edduPendingPayment=p;persist(p);
  if(gateway==='PDV'){toast('Fluxo PDV selecionado. Registre o pagamento presencial para lançar a quitação.');open('payments');return}
+ if(gateway==='Nubank'){
+  const link=window.prompt('Cole o link de pagamento gerado no Nu Empresas:');
+  if(!link){toast('Nenhum link informado. A comanda continua sem cobrança.');return}
+  if(!/^https:\\/\\//i.test(link.trim())){toast('Informe um link HTTPS válido do Nubank.');return}
+  (async()=>{
+   try{
+    const headers=await sessionHeaders(),idem='EDDU-'+p.commandId+'-NUBANK-MANUAL';
+    const response=await fetch('/api/payments/manual',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json','Idempotency-Key':idem,...headers},body:JSON.stringify({action:'create_link',commandId:p.commandId,link:link.trim()})});
+    const data=await response.json().catch(()=>({}));
+    if(!response.ok||!data.ok)throw new Error(data.error||'Não foi possível registrar o link Nubank.');
+    const rec={...p,gateway:'Nubank',method:'manual_link',payment:data.payment,checkoutUrl:data.checkoutUrl,status:'AWAITING_MANUAL_CONFIRMATION'};
+    persist(rec);window.__edduPendingPayment=rec;
+    const info=document.getElementById('v52CheckoutInfo');
+    if(info)info.innerHTML='Link Nubank registrado. A comanda permanece aguardando confirmação manual.<p><a href="'+esc(link.trim())+'" target="_blank" rel="noopener">Abrir link de pagamento</a></p><button class="btn full" type="button" id="v52NubankConfirm">Confirmar recebimento no Nubank</button>';
+    const phone=String(p.client?.phone||'').replace(/\\D/g,'');
+    const message=encodeURIComponent('Olá '+(p.client?.name||'')+'! Segue o link para pagamento da sua comanda ED & DU: '+link.trim());
+    if(phone){const wa='https://wa.me/'+(phone.startsWith('55')?phone:'55'+phone)+'?text='+message;const share=document.getElementById('v52CheckoutInfo');if(share)share.innerHTML+='<p><a href="'+wa+'" target="_blank" rel="noopener">Enviar pelo WhatsApp</a></p>';}
+    document.getElementById('v52NubankConfirm')?.addEventListener('click',async()=>{
+     const gross=window.prompt('Valor bruto recebido no Nubank (R$):',String(p.amount));if(gross===null)return;
+     const net=window.prompt('Valor líquido efetivamente creditado (R$):',String(p.amount));if(net===null)return;
+     try{
+      const h=await sessionHeaders(),r=await fetch('/api/payments/manual',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json',...h},body:JSON.stringify({action:'confirm_receipt',commandId:p.commandId,paymentId:data.payment.id,grossAmount:Number(gross.replace(',','.')),netAmount:Number(net.replace(',','.')),modality:'Nubank link'})});
+      const d=await r.json().catch(()=>({}));if(!r.ok||!d.ok)throw new Error(d.error||'Falha ao confirmar recebimento.');
+      if(info)info.textContent='Recebimento manual confirmado. Bruto: '+money(d.grossAmount)+' · Líquido: '+money(d.netAmount)+' · Taxas: '+money(d.feeAmount)+'.';
+      toast('Recebimento Nubank registrado e conciliável no Financeiro.');
+     }catch(error){toast('Não foi possível confirmar: '+String(error?.message||error));}
+    });
+    toast('Link Nubank associado à comanda. Envie ao cliente pelo WhatsApp.');
+   }catch(error){toast('Falha no link Nubank: '+String(error?.message||error));}
+  })();
+  return
+ }
  const n=p.installments;
   window.views=window.views||{};
  window.views.gatewayPayment=function(){return '<h2>Pagamento enviado ao cliente</h2><p class="sub">Criando a cobrança no gateway escolhido. O checkout ficará disponível na área do cliente; a comanda só será quitada após a confirmação do provedor.</p><div class="card"><div class="row"><span>Comanda</span><b>'+esc(p.commandId)+'</b></div><div class="row"><span>Gateway</span><b>'+esc(providerLabel(gateway))+'</b></div><div class="row"><span>Forma</span><b>'+(p.method==='card'?'Cartão de crédito':'PIX')+'</b></div><div class="row"><span>Parcelas</span><b>'+n+'x</b></div><div class="row"><span>Total</span><b>'+money(p.amount)+'</b></div><p id="v52CheckoutInfo">Conectando ao provedor…</p></div><button class="btn full" type="button" onclick="openSheet(\'gatewayRanking\')">← Voltar ao ranking</button>'};
