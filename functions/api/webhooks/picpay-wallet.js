@@ -21,7 +21,7 @@ export async function onRequestPost({request,env}){
  if(!referenceId)return json({ok:false,error:'REFERENCE_ID_REQUIRED'},400);
  try{
   const base=String(env.PICPAY_WALLET_API_BASE||'https://api.picpay.com/ecommerce/v2').trim().replace(/\/$/,'');
-  const token=await accessToken(env,base);
+  const token=await accessToken(env,base.replace(/\/ecommerce\/v2$/,''));
   const r=await fetch(base+'/payments/'+encodeURIComponent(referenceId)+'/status',{headers:{Accept:'application/json',Authorization:'Bearer '+token}});
   const statusData=await r.json().catch(()=>({}));
   if(!r.ok)return json({ok:false,error:'PICPAY_STATUS_LOOKUP_FAILED',providerStatus:r.status},502);
