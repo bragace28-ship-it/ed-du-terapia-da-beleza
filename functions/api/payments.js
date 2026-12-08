@@ -131,6 +131,7 @@ async function createPicPayWallet({env,origin,commandId,amount,customer,referenc
   leaveUrl:origin+'/?payment=cancelled&command='+encodeURIComponent(commandId),
   value:amount,
   expiresAt:new Date(Date.now()+24*60*60*1000).toISOString(),
+  autoCapture:true,
   buyer:{firstName:names[0],lastName:names.slice(1).join(' ')||names[0],document:document.slice(0,3)+'.'+document.slice(3,6)+'.'+document.slice(6,9)+'-'+document.slice(9),email:customer.email,phone:formattedPhone}
  };
  if(!customer.email)throw new Error('Informe o e-mail cadastrado do cliente para a Carteira PicPay.');
