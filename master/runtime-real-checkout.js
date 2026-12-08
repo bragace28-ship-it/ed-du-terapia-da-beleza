@@ -14,6 +14,46 @@ function clientOf(c){const x=c?.client||c?.customer||c?.cliente||{};return typeo
 function open(route){return typeof window.openSheet==='function'?window.openSheet(route):typeof window.__masterOpenSheet==='function'?window.__masterOpenSheet(route):false}
 function persist(p){try{localStorage.setItem('eddu_gateway_checkout_pending',JSON.stringify(p))}catch(_){}}
 function providerLabel(g){return g}
+/* Checkout via WhatsApp (2026-12-07): o link de pagamento SÓ existe quando o
+   gateway devolve uma URL pública na resposta da criação da cobrança —
+   PagBank: links[rel=PAY].href · Asaas: link (ou o formato documentado
+   asaas.com/checkoutSession/show?id=<id>) · Stripe: url da Checkout Session ·
+   PicPay (charge API): NÃO devolve link, só QR Code. Nenhuma URL é inventada
+   aqui: sem checkoutUrl do servidor, a tela diz isso claramente. */
+function waDigits(phone){const d=String(phone||'').replace(/\D/g,'');if(!d)return '';if(d.length>=12&&d.startsWith('55'))return d;if(d.length>=10)return '55'+d.replace(/^55/,'');return ''}
+function clientPhoneOf(p){
+ const direct=String(p?.client?.phone||'').trim();if(direct)return direct;
+ const list=Array.isArray(window.data?.clients)?window.data.clients:[];
+ const row=list.find(x=>(p?.client?.id&&x.id===p.client.id)||(p?.client?.name&&String(x.name||'').trim().toLowerCase()===String(p.client.name).trim().toLowerCase()));
+ return String(row?.phone||'').trim();
+}
+function checkoutServices(p){
+ const items=Array.isArray(p?.command?.items)?p.command.items:(Array.isArray(p?.command?.services)?p.command.services:[]);
+ const names=items.map(i=>String(i.description||i.service||i.name||'').trim()).filter(Boolean);
+ return names.length?names.join(' + '):'Comanda ED & DU';
+}
+function whatsappCheckoutMessage(p){
+ const methodLabel=p.method==='card'?('Cartão de crédito'+(p.installments>1?' em '+p.installments+'x':' à vista')):'PIX';
+ return 'Olá, '+(p.client?.name||'cliente')+'! Aqui é da ED & DU | Terapia da Beleza.\n\nSua cobrança está pronta:\n• Serviço: '+checkoutServices(p)+'\n• Total: '+money(p.amount)+' ('+methodLabel+')\n• Gateway: '+providerLabel(p.gateway)+'\n\nPague pelo link: '+p.checkoutUrl+'\n\nQualquer dúvida, chama a gente aqui!';
+}
+function showCheckoutShare(p){
+ const info=document.getElementById('v52CheckoutInfo');if(!info)return;
+ const url=/^https:\/\//i.test(String(p.checkoutUrl||''))?String(p.checkoutUrl):'';
+ if(!url){info.textContent='Cobrança criada, mas este gateway não devolveu link de pagamento. O cliente pode pagar pela área do cliente no aplicativo.';return}
+ const phone=clientPhoneOf(p),wa=waDigits(phone);
+ let html='<p><b>Cobrança criada.</b> Envie o link ao cliente:</p>';
+ html+='<p><a href="'+esc(url)+'" target="_blank" rel="noopener" style="word-break:break-all">'+esc(url)+'</a></p>';
+ html+='<button class="btn full" type="button" id="v52CopyCheckoutLink">Copiar link de pagamento</button>';
+ if(wa){
+  html+='<button class="btn primary full" type="button" id="v52SendWhatsApp" style="margin-top:10px">Enviar pelo WhatsApp</button>';
+ }else{
+  html+='<p style="margin-top:10px"><b>Telefone do cliente não está na ficha.</b> Cadastre o WhatsApp de '+esc(p.client?.name||'cliente')+' na ficha do cliente para enviar o link por WhatsApp.</p>';
+ }
+ html+='<p class="sub">O cliente também pode pagar pela área do cliente no aplicativo. A comanda só será quitada após a confirmação do gateway.</p>';
+ info.innerHTML=html;
+ document.getElementById('v52CopyCheckoutLink')?.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(url);toast('Link de pagamento copiado.')}catch(_){toast('Não foi possível copiar. Copie o link acima.')}});
+ document.getElementById('v52SendWhatsApp')?.addEventListener('click',()=>{window.open('https://wa.me/'+wa+'?text='+encodeURIComponent(whatsappCheckoutMessage(p)),'_blank');toast('WhatsApp aberto com a mensagem pronta.')});
+}
 let __edduJwtCache={token:'',at:0};
 async function sessionHeaders(){
  if(window.__EDDU_NEON_SESSION===false)__edduJwtCache={token:'',at:0};
@@ -129,15 +169,15 @@ window.__edduSelectGateway=function(gateway,method,installments){
    if(!confirmedCommand||String(confirmedCommand.status||'').toLowerCase()!=='payment_pending')throw new Error('O gateway criou a cobrança, mas a comanda não confirmou o status de pagamento pendente no Neon.');
    window.dispatchEvent(new CustomEvent('eddu-neon-data-changed',{detail:{operation:'update',entity:'commands',row:confirmedCommand}}));
    if(d.checkoutUrl){
-    const info=document.getElementById('v52CheckoutInfo');if(info)info.textContent='Cobrança criada. O cliente já pode abrir o checkout pelo aplicativo ED & DU. Aguardando confirmação do pagamento.';
-    toast('Cobrança criada e disponibilizada para o cliente no aplicativo.');
+    showCheckoutShare(record);
+    toast('Cobrança criada. Link de pagamento pronto para enviar ao cliente.');
    }else if(d.qrCode||d.qrCodeBase64){
     const info=document.getElementById('v52CheckoutInfo');
-    if(info)info.innerHTML=(d.qrCodeBase64?'<img alt="QR Code Pix" style="width:min(260px,100%);display:block;margin:12px auto" src="data:image/png;base64,'+esc(d.qrCodeBase64)+'">':'')+(d.qrCode?'<textarea readonly style="width:100%;min-height:90px">'+esc(d.qrCode)+'</textarea>':'')+'<p>Pagamento aguardando confirmação automática do gateway.</p>';
+    if(info)info.innerHTML=(d.qrCodeBase64?'<img alt="QR Code Pix" style="width:min(260px,100%);display:block;margin:12px auto" src="data:image/png;base64,'+esc(d.qrCodeBase64)+'">':'')+(d.qrCode?'<textarea readonly style="width:100%;min-height:90px">'+esc(d.qrCode)+'</textarea>':'')+'<p>Este gateway não devolve link de pagamento — o cliente paga pelo QR Code acima.</p><p>Pagamento aguardando confirmação automática do gateway.</p>';
     toast('Cobrança PIX criada e disponibilizada para o cliente. Aguardando confirmação do gateway.');
    }else{
-    const info=document.getElementById('v52CheckoutInfo');if(info)info.textContent='Cobrança criada e aguardando confirmação do gateway.';
-    toast('Cobrança criada. Aguardando confirmação do gateway.');
+    const info=document.getElementById('v52CheckoutInfo');if(info)info.textContent='Cobrança criada, mas este gateway não devolve link de pagamento. O cliente pode pagar pela área do cliente no aplicativo.';
+    toast('Cobrança criada, mas este gateway não devolve link de pagamento.');
    }
   }catch(error){
    const info=document.getElementById('v52CheckoutInfo');
@@ -174,7 +214,7 @@ document.addEventListener('click',function(event){
   const node=document.getElementById('edduClientPendingCommands');if(!node)return;
   node.innerHTML='<p class="sub">Consultando cobranças vinculadas à sua conta…</p>';
   try{
-   const result=await fetch('/api/client/commands',{credentials:'include',headers:await sessionHeaders()});
+   const ctl=new AbortController();const timer=setTimeout(()=>ctl.abort(),15000);let result;try{result=await fetch('/api/client/commands',{credentials:'include',headers:await sessionHeaders(),signal:ctl.signal})}finally{clearTimeout(timer)}
    const data=await result.json().catch(()=>({}));
    if(!result.ok||!data.ok)throw new Error(data.error||'Não foi possível consultar as cobranças.');
    const list=data.commands||[];
@@ -189,7 +229,12 @@ document.addEventListener('click',function(event){
       (c.qr_code?'<textarea readonly style="width:100%;min-height:90px">'+escHtml(c.qr_code)+'</textarea>':'<p class="sub">Aguardando link do gateway.</p>'))+
      '</article>';
    }).join(''):'<p class="sub">Você não possui cobranças pendentes.</p>');
-  }catch(error){node.innerHTML='<p class="sub">Não foi possível carregar as cobranças: '+escHtml(error.message)+'</p>';}
+  }catch(error){
+   const timedOut=error&&error.name==='AbortError';
+   const notVerified=/EMAIL_NOT_VERIFIED/i.test(String(error?.message||''));
+   node.innerHTML='<p class="sub">'+(timedOut?'A consulta demorou demais (15 s). Verifique a conexão e tente de novo.':notVerified?'Seu e-mail ainda não foi confirmado — confirme o e-mail da sua conta para ver as cobranças.':'Não foi possível carregar as cobranças: '+escHtml(error.message))+'</p><button class="btn full" type="button" id="edduClientCommandsRetry">Tentar de novo</button>';
+   document.getElementById('edduClientCommandsRetry')?.addEventListener('click',load);
+  }
  }
  if(window.views){
   window.views.payments=function(){
