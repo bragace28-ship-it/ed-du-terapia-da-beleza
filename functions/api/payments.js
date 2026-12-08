@@ -116,7 +116,7 @@ async function createPicPayWallet({env,origin,commandId,amount,customer,referenc
  const id=String(env.PICPAY_WALLET_CLIENT_ID||'').trim(),secret=String(env.PICPAY_WALLET_CLIENT_SECRET||'').trim();
  if(!id||!secret)throw new Error('PicPay Carteira E-commerce não configurado no servidor.');
  const base=String(env.PICPAY_WALLET_API_BASE||'https://api.picpay.com/ecommerce/v2').trim().replace(/\/$/,'');
- const accessToken=await picpayAccessToken(base,id,secret,'PicPay Carteira E-commerce');
+ const accessToken=await picpayAccessToken(base.replace(/\/ecommerce\/v2$/,''),id,secret,'PicPay Carteira E-commerce');
  const document=digits(customer.document);
  if(document.length!==11)throw new Error('Carteira PicPay exige CPF de 11 dígitos cadastrado no cliente.');
  const names=String(customer.name||'').trim().split(/\s+/).filter(Boolean);
