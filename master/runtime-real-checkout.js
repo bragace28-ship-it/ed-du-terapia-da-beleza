@@ -125,36 +125,44 @@ window.__edduSelectGateway=function(gateway,method,installments){
  window.__edduPendingPayment=p;persist(p);
  if(gateway==='PDV'){toast('Fluxo PDV selecionado. Registre o pagamento presencial para lançar a quitação.');open('payments');return}
  if(gateway==='Nubank'){
-  window.views=window.views||{};window.views.gatewayPayment=function(){return '<h2>Link Nubank</h2><p class="sub">Cole o link gerado no Nu Empresas. A comanda só será quitada após a confirmação manual.</p><div class="card"><b>Comanda '+esc(p.commandId)+'</b><p>Cliente: '+esc(p.client?.name||'Cliente')+'</p><p>Total: '+money(p.amount)+'</p><p id="v52CheckoutInfo">Aguardando link Nubank…</p></div><button class="btn full" type="button" onclick="openSheet(\'gatewayRanking\')">Voltar</button>'};open('gatewayPayment');
-  const link=window.prompt('Cole o link de pagamento gerado no Nu Empresas:');
-  if(!link){toast('Nenhum link informado. A comanda continua sem cobrança.');return}
-  if(!String(link.trim()).startsWith('https://')){toast('Informe um link HTTPS válido do Nubank.');return}
-  (async()=>{
-   try{
-    const headers=await sessionHeaders(),idem='EDDU-'+p.commandId+'-NUBANK-MANUAL';
-    const response=await fetch('/api/payments/manual',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json','Idempotency-Key':idem,...headers},body:JSON.stringify({action:'create_link',commandId:p.commandId,link:link.trim()})});
-    const data=await response.json().catch(()=>({}));
-    if(!response.ok||!data.ok)throw new Error(data.error||'Não foi possível registrar o link Nubank.');
-    const rec={...p,gateway:'Nubank',method:'manual_link',payment:data.payment,checkoutUrl:data.checkoutUrl,status:'AWAITING_MANUAL_CONFIRMATION'};
-    persist(rec);window.__edduPendingPayment=rec;
-    const info=document.getElementById('v52CheckoutInfo');
-    if(info)info.innerHTML='Link Nubank registrado. A comanda permanece aguardando confirmação manual.<p><a href="'+esc(link.trim())+'" target="_blank" rel="noopener">Abrir link de pagamento</a></p><button class="btn full" type="button" id="v52NubankConfirm">Confirmar recebimento no Nubank</button>';
-        const phone=String(p.client?.phone||'').replace(/[^0-9]/g,'');
-    const message=encodeURIComponent('Olá '+(p.client?.name||'')+'! Segue o link para pagamento da sua comanda ED & DU: '+link.trim());
-    if(phone){const wa='https://wa.me/'+(phone.startsWith('55')?phone:'55'+phone)+'?text='+message;const share=document.getElementById('v52CheckoutInfo');if(share)share.innerHTML+='<p><a href="'+wa+'" target="_blank" rel="noopener">Enviar pelo WhatsApp</a></p>';}
-    document.getElementById('v52NubankConfirm')?.addEventListener('click',async()=>{
-     const gross=window.prompt('Valor bruto recebido no Nubank (R$):',String(p.amount));if(gross===null)return;
-     const net=window.prompt('Valor líquido efetivamente creditado (R$):',String(p.amount));if(net===null)return;
-     try{
-      const h=await sessionHeaders(),r=await fetch('/api/payments/manual',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json',...h},body:JSON.stringify({action:'confirm_receipt',commandId:p.commandId,paymentId:data.payment.id,grossAmount:Number(gross.replace(',','.')),netAmount:Number(net.replace(',','.')),modality:'Nubank link'})});
-      const d=await r.json().catch(()=>({}));if(!r.ok||!d.ok)throw new Error(d.error||'Falha ao confirmar recebimento.');
-      if(info)info.textContent='Recebimento manual confirmado. Bruto: '+money(d.grossAmount)+' · Líquido: '+money(d.netAmount)+' · Taxas: '+money(d.feeAmount)+'.';
-      toast('Recebimento Nubank registrado e conciliável no Financeiro.');
-     }catch(error){toast('Não foi possível confirmar: '+String(error?.message||error));}
-    });
-    toast('Link Nubank associado à comanda. Envie ao cliente pelo WhatsApp.');
-   }catch(error){toast('Falha no link Nubank: '+String(error?.message||error));}
-  })();
+  window.views=window.views||{};
+  window.views.gatewayPayment=function(){return '<h2>Link Nubank</h2><p class="sub">Cole o link gerado no Nu Empresas. O recebimento será confirmado manualmente após conferir o crédito na conta.</p><div class="card"><div class="row"><span>Comanda</span><b>'+esc(p.commandId)+'</b></div><div class="row"><span>Cliente</span><b>'+esc(p.client?.name||'Cliente')+'</b></div><div class="row"><span>Total da comanda</span><b>'+money(p.amount)+'</b></div><label for="v52NubankLink">Link de pagamento do Nu Empresas</label><input id="v52NubankLink" type="url" inputmode="url" placeholder="https://..." style="width:100%;margin:8px 0;padding:12px;border:1px solid #ddd;border-radius:8px"><p class="sub">Gere o link no aplicativo Nu Empresas e cole acima.</p><button class="btn primary full" type="button" id="v52NubankSave">Salvar link e compartilhar</button><div id="v52CheckoutInfo" style="margin-top:12px"></div></div><button class="btn full" type="button" onclick="openSheet(\\'gatewayRanking\\')">Voltar ao ranking</button>'};
+  open('gatewayPayment');
+  setTimeout(()=>{
+   const save=document.getElementById('v52NubankSave');
+   save?.addEventListener('click',async()=>{
+    const link=String(document.getElementById('v52NubankLink')?.value||'').trim();
+    if(!link.startsWith('https://')){toast('Informe um link HTTPS válido gerado no Nubank.');return}
+    save.disabled=true;save.textContent='Registrando link…';
+    try{
+     const headers=await sessionHeaders(),idem='EDDU-'+p.commandId+'-NUBANK-MANUAL';
+     const response=await fetch('/api/payments/manual',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json','Idempotency-Key':idem,...headers},body:JSON.stringify({action:'create_link',commandId:p.commandId,link})});
+     const data=await response.json().catch(()=>({}));
+     if(!response.ok||!data.ok)throw new Error(data.error||'Não foi possível registrar o link Nubank.');
+     const rec={...p,gateway:'Nubank',method:'manual_link',payment:data.payment,checkoutUrl:data.checkoutUrl,status:'AWAITING_MANUAL_CONFIRMATION'};
+     persist(rec);window.__edduPendingPayment=rec;
+     const phone=String(p.client?.phone||'').replace(/[^0-9]/g,'');
+     const message=encodeURIComponent('Olá '+(p.client?.name||'')+'! Segue o link para pagamento da sua comanda ED & DU: '+link);
+     const wa=phone?'https://wa.me/'+(phone.startsWith('55')?phone:'55'+phone)+'?text='+message:'';
+     const info=document.getElementById('v52CheckoutInfo');
+     if(info)info.innerHTML='<p>Link registrado. A comanda permanece aguardando pagamento.</p><p><a href="'+esc(link)+'" target="_blank" rel="noopener">Abrir link de pagamento</a></p>'+(wa?'<p><a href="'+wa+'" target="_blank" rel="noopener">Compartilhar pelo WhatsApp</a></p>':'<p class="sub">Telefone do cliente não cadastrado; use o compartilhamento do link.</p>')+'<hr><h3>Confirmar recebimento</h3><p class="sub">Consulte o extrato do Nubank e informe os valores efetivamente recebidos.</p><label for="v52NubankGross">Valor bruto (R$)</label><input id="v52NubankGross" type="number" min="0.01" step="0.01" value="'+Number(p.amount).toFixed(2)+'" style="width:100%;margin:6px 0 10px;padding:10px;border:1px solid #ddd;border-radius:8px"><label for="v52NubankNet">Valor líquido creditado (R$)</label><input id="v52NubankNet" type="number" min="0.01" step="0.01" value="'+Number(p.amount).toFixed(2)+'" style="width:100%;margin:6px 0 10px;padding:10px;border:1px solid #ddd;border-radius:8px"><label for="v52NubankNote">Observação (opcional)</label><textarea id="v52NubankNote" rows="2" style="width:100%;margin:6px 0 10px;padding:10px;border:1px solid #ddd;border-radius:8px"></textarea><button class="btn primary full" type="button" id="v52NubankConfirm">Confirmar recebimento no Nubank</button>';
+     save.textContent='Link registrado';
+     document.getElementById('v52NubankConfirm')?.addEventListener('click',async()=>{
+      const gross=Number(String(document.getElementById('v52NubankGross')?.value||'').replace(',','.'));
+      const net=Number(String(document.getElementById('v52NubankNet')?.value||'').replace(',','.'));
+      const note=String(document.getElementById('v52NubankNote')?.value||'');
+      const confirm=document.getElementById('v52NubankConfirm');confirm.disabled=true;confirm.textContent='Confirmando recebimento…';
+      try{
+       const h=await sessionHeaders(),r=await fetch('/api/payments/manual',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json',...h},body:JSON.stringify({action:'confirm_receipt',commandId:p.commandId,paymentId:data.payment.id,grossAmount:gross,netAmount:net,modality:'Nubank link',note})});
+       const d=await r.json().catch(()=>({}));if(!r.ok||!d.ok)throw new Error(d.error||'Falha ao confirmar recebimento.');
+       if(info)info.innerHTML='<p><b>Recebimento confirmado.</b></p><p>Bruto: '+money(d.grossAmount)+' · Líquido: '+money(d.netAmount)+' · Taxas: '+money(d.feeAmount)+'</p><p class="sub">Comanda quitada e lançamento financeiro atualizado no Neon.</p>';
+       toast('Recebimento Nubank registrado no Financeiro.');
+      }catch(error){confirm.disabled=false;confirm.textContent='Confirmar recebimento no Nubank';toast('Não foi possível confirmar: '+String(error?.message||error));}
+     });
+     toast('Link Nubank registrado. Compartilhe com o cliente.');
+    }catch(error){save.disabled=false;save.textContent='Salvar link e compartilhar';toast('Falha no link Nubank: '+String(error?.message||error));}
+   });
+  },40);
   return
  }
  const n=p.installments;
