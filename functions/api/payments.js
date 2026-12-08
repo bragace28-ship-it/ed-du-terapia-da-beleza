@@ -79,19 +79,35 @@ async function createAsaas({env,origin,commandId,amount,method,installments,cust
   const url=String(data?.link||((base.includes('sandbox')?'https://sandbox.asaas.com':'https://asaas.com')+'/checkoutSession/show?id='+encodeURIComponent(data.id||'')));if(!data?.id)throw new Error('Asaas não retornou o checkout.');
   return {checkoutUrl:url,externalId:String(data.id),providerData:data};
 }
-async function createPicPay({env,commandId,amount,method,installments,customer,reference}){
-  const id=String(env.PICPAY_CLIENT_ID||'').trim(),secret=String(env.PICPAY_CLIENT_SECRET||'').trim();if(!id||!secret)throw new Error('PicPay não configurado no servidor.');
-  const base=String(env.PICPAY_API_BASE||'https://ecommerce-api.svcp.picpay.com').trim().replace(/\/$/,'');
-  const tr=await fetch(base+'/oauth2/token',{method:'POST',headers:{Accept:'application/json','Content-Type':'application/json','User-Agent':'EDDU-Terapia-da-Beleza/1.0'},body:JSON.stringify({grant_type:'client_credentials',client_id:id,client_secret:secret})});const tb=await tr.json().catch(()=>({}));if(!tr.ok||!tb?.access_token)throw new Error('Falha na autenticação com PicPay.');
-  const merchantChargeId=commandId; // PicPay exige merchantChargeId de 6–36 caracteres ([a-zA-Z0-9-]); a referência EDDU (até 48) seria rejeitada.
-  const phone=digits(customer.phone);const doc=digits(customer.document);if(!customer.name||!customer.email||!doc||phone.length<10)throw new Error('PicPay exige nome, e-mail, CPF/CNPJ e telefone do cliente.');
-  const tx={paymentType:method==='pix'?'PIX':method==='wallet'?'WALLET':'CREDIT',amount:Math.round(amount*100)};
-  if(method==='card'){const t=clean(customer.temporary_card_token);if(!t)throw new Error('Para cartão PicPay, o token temporário do cartão é obrigatório.');tx.credit={temporaryCardToken:t,installmentNumber:Math.max(1,Math.min(12,installments||1)),installmentType:'MERCHANT'};}
-  if(method==='pix')tx.pix={expiration:900};
-  const endpoint=method==='card'?'/v1/charge/authorization':method==='wallet'?'/v1/charge/wallet':'/v1/charge/pix';
-  const payload={paymentSource:'GATEWAY',merchantChargeId,customer:{name:customer.name,email:customer.email,documentType:doc.length===14?'CNPJ':'CPF',document:doc,phone:{countryCode:'55',areaCode:phone.slice(-11,-9),number:phone.slice(-9),type:'MOBILE'}},transactions:[tx]};
-  const r=await fetch(base+endpoint,{method:'POST',headers:{Accept:'application/json','Content-Type':'application/json','User-Agent':'EDDU-Terapia-da-Beleza/1.0',Authorization:'Bearer '+tb.access_token},body:JSON.stringify(payload)});const data=await r.json().catch(()=>({}));if(!r.ok)throw new Error(data?.message||'PicPay recusou a cobrança.');
-  const first=Array.isArray(data?.transactions)?data.transactions[0]:null;return {checkoutUrl:null,externalId:String(data?.id||first?.transactionId||merchantChargeId),providerData:data,qrCode:first?.pix?.qrCode||first?.wallet?.qrCode||null,qrCodeBase64:first?.pix?.qrCodeBase64||first?.wallet?.qrCodeBase64||null};
+async function createPicPay({env,origin,commandId,amount,method,installments,customer,reference}){
+  const id=String(env.PICPAY_CLIENT_ID||'').trim(),secret=String(env.PICPAY_CLIENT_SECRET||'').trim();
+  if(!id||!secret)throw new Error('PicPay não configurado no servidor.');
+  if(!['pix','card'].includes(method))throw new Error('Checkout padrão PicPay suporta PIX e cartão neste fluxo.');
+  const base=String(env.PICPAY_API_BASE||'https://ecommerce-api.svcp.picpay.com').trim().replace(/\\/$/,'');
+  const tr=await fetch(base+'/oauth2/token',{method:'POST',headers:{Accept:'application/json','Content-Type':'application/json','User-Agent':'EDDU-Terapia-da-Beleza/1.0'},body:JSON.stringify({grant_type:'client_credentials',client_id:id,client_secret:secret})});
+  const tb=await tr.json().catch(()=>({}));
+  if(!tr.ok||!tb?.access_token)throw new Error('PicPay não autenticou as credenciais de Checkout. Verifique se o client_id/client_secret pertencem à integração Checkout em produção.');
+  const phone=digits(customer.phone),doc=digits(customer.document);
+  if(!customer.name||!customer.email||!doc||phone.length<10)throw new Error('PicPay Checkout exige nome, e-mail, CPF/CNPJ e telefone válido do cliente.');
+  const payload={
+    amount:Math.round(amount*100),
+    description:'ED & DU | Comanda '+String(commandId).slice(0,36),
+    maxInstallmentNumber:method==='card'?Math.max(1,Math.min(12,installments||1)):1,
+    customer:{
+      name:customer.name.slice(0,255),
+      email:customer.email,
+      documentType:doc.length===14?'CNPJ':'CPF',
+      document:doc,
+      phone:{countryCode:'55',areaCode:phone.slice(-11,-9),number:phone.slice(-9),type:'MOBILE'}
+    },
+    ...(method==='card'?{billingUrlAddress:origin}: {})
+  };
+  const r=await fetch(base+'/checkout',{method:'POST',headers:{Accept:'application/json','Content-Type':'application/json','User-Agent':'EDDU-Terapia-da-Beleza/1.0',Authorization:'Bearer '+tb.access_token},body:JSON.stringify(payload)});
+  const data=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error(data?.message||data?.errors?.[0]?.message||'PicPay recusou a criação do Checkout.');
+  const url=String(data?.checkoutUrl||data?.url||'');
+  if(!url)throw new Error('PicPay autenticou, mas não retornou checkoutUrl. Confira a habilitação do produto Checkout na conta.');
+  return {checkoutUrl:url,externalId:String(data?.id||reference),providerData:data};
 }
 
 export async function onRequestGet({request,env}){
