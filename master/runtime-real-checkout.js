@@ -125,7 +125,7 @@ window.__edduSelectGateway=function(gateway,method,installments){
  window.__edduPendingPayment=p;persist(p);
  if(gateway==='PDV'){toast('Fluxo PDV selecionado. Registre o pagamento presencial para lançar a quitação.');open('payments');return}
  if(gateway==='Nubank'){
-  window.views=window.views||{};window.views.gatewayPayment=function(){return '<h2>Link Nubank</h2><p class="sub">Cole o link gerado no Nu Empresas. A comanda só será quitada após a confirmação manual.</p><div class="card"><b>Comanda '+esc(p.commandId)+'</b><p>Cliente: '+esc(p.client?.name||'Cliente')+'</p><p>Total: '+money(p.amount)+'</p><p id="v52CheckoutInfo">Aguardando link Nubank…</p></div><button class="btn full" type="button" onclick="openSheet(\\'gatewayRanking\\')">Voltar</button>'};open('gatewayPayment');
+  window.views=window.views||{};window.views.gatewayPayment=function(){return '<h2>Link Nubank</h2><p class="sub">Cole o link gerado no Nu Empresas. A comanda só será quitada após a confirmação manual.</p><div class="card"><b>Comanda '+esc(p.commandId)+'</b><p>Cliente: '+esc(p.client?.name||'Cliente')+'</p><p>Total: '+money(p.amount)+'</p><p id="v52CheckoutInfo">Aguardando link Nubank…</p></div><button class="btn full" type="button" onclick="openSheet(\'gatewayRanking\')">Voltar</button>'};open('gatewayPayment');
   const link=window.prompt('Cole o link de pagamento gerado no Nu Empresas:');
   if(!link){toast('Nenhum link informado. A comanda continua sem cobrança.');return}
   if(!String(link.trim()).startsWith('https://')){toast('Informe um link HTTPS válido do Nubank.');return}
