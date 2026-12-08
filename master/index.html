@@ -3596,6 +3596,10 @@ function lastUserKey(){try{var raw=window.localStorage&&localStorage.getItem(LAS
    Sem usuário conhecido, offset 0 = mensagem do dia, como antes. */
 var userKey=lastUserKey();
 var today=todayKey();
+/* Fluxo de visitante (dez/2026): quem chega pelo link de agendamento
+   (?entry=agendar) ou pelo link de confirmação de e-mail (?entry=confirmar-email)
+   vai direto para o acesso, sem a vinheta do portal. */
+try{var _entry=new URLSearchParams(window.location.search).get('entry');if(_entry==='agendar'||_entry==='confirmar-email')return;}catch(e){}
 try{
   if(window.localStorage&&today){
     var seen=JSON.parse(localStorage.getItem(FLAG)||'null');
