@@ -54,7 +54,14 @@ check('estatísticas nascem como "—" (honestidade)', pro.includes('>—</b>') 
 check('barra inferior profissional: 5 botões', ['Início', 'Agenda', 'Clientes', 'Financeiro', 'Mais'].every(t => pro.includes('>' + t + '<')));
 check('barra inferior: Financeiro → finance', pro.includes("openSheet('finance')"));
 check('barra inferior: Mais → more', pro.includes("openSheet('more')"));
-check('troca de papel preservada (hub)', pro.includes("edduShowProHome('hub')"));
+// ---------- lote dez/2026: hub removido, cliente no formato do profissional ----------
+check('lote: hub removido do build (sem eddu-hub)', !built.includes('eddu-hub'));
+check('lote: sem "O que você quer fazer hoje?" no build', !built.includes('O que você quer fazer hoje?'));
+check('lote: sem roteador do hub (edduShowProHome)', !built.includes('edduShowProHome'));
+check('lote: home dourada é a padrão (sem hidden)', built.includes('<div id="eddu-old-home">'));
+check('lote: botão Entrar vive na home dourada', pro.includes('id="eddu-gold-signin"'));
+check('lote: "Ver app do cliente" preservado em Meus clientes', built.includes("openSheet('clientPreviewPicker')"));
+check('lote item 4: sem WhatsApp no menu do profissional', !pro.includes('WhatsApp') && !built.includes('eddu-hub-wa'));
 check('sino profissional vivo com id', pro.includes('id="edduGoldProBell"'));
 check('slot de saudação profissional', pro.includes('id="edduGoldProGreetingSlot"'));
 check('JS dourado: renderProStats existe e é exposto para refresh', built.includes('function renderProStats') && built.includes('EDDU_GOLD_PRO_REFRESH=renderProStats'));
@@ -90,26 +97,50 @@ check('portal JS: CSS de identidade sem position:absolute', !/\.eddu-identity-gr
 check('rodada 2: home profissional é coluna fixa 100dvh (não sticky)', /#eddu-old-home:not\(\[hidden\]\)\{position:fixed;[^}]*height:100dvh/.test(built) && !/\.eddu-gold-pro-nav\{position:sticky/.test(built));
 check('rodada 2: conteúdo rola internamente (.eddu-gold-scroll overflow-y:auto)', built.includes('<div class="eddu-gold-scroll">') && /\.eddu-gold-scroll\{[^}]*overflow-y:auto/.test(built));
 check('rodada 2: barra é o último filho da home, fora do fluxo de rolagem', /<\/div>\s*<nav class="eddu-gold-pro-nav"/.test(pro));
-check('rodada 2: botão agenda com texto dourado sobre roxo', /\.eddu-gold-agenda\{[^}]*color:#f3d97a/.test(built));
+check('rodada 2: botão agenda com texto dourado sobre roxo', /\.eddu-gold-agenda\{[^}]*color:#f6d47b/.test(built));
 check('rodada 2: meta inicial honesta (—), sem R$ 7.000 impresso', pro.includes('id="edduGoldPerfMeta">—</b>'));
 check('rodada 2: sem números da referência no markup da home profissional', !/R\$ 7\.000|R\$ 1\.280|4,9|18%/.test(pro));
 check('rodada 2: ícones 3D em SVG na home profissional (16+ SVGs, sem emoji chapado)', (pro.match(/<svg/g) || []).length >= 16 && !/[📅👥💲⭐🧾📊⚙️🔔]/.test(pro));
 check('rodada 2: pílulas em uma linha (nowrap)', /\.eddu-gold-pill\{[^}]*white-space:nowrap/.test(built));
-check('rodada 2: título "Acesso rápido" serifado', /\.eddu-gold-quick\{[^}]*font-family:Georgia/.test(built));
-check('rodada 2: saudação dourada serifada (gradiente) no portal JS', portal.includes('.eddu-identity-greeting--old{font-size:27px') && portal.includes('.eddu-identity-greeting--old .eddu-identity-name{color:transparent}'));
+check('espec ChatGPT: título "Acesso rápido" Arial 29px 900 #35102f', /\.eddu-gold-quick\{[^}]*font-family:Arial,sans-serif;font-size:29px;font-weight:900;color:#35102f/.test(built));
+check('espec ChatGPT: saudação do profissional centrada, #96712e, clamp 25–43px (nome vivo, nunca fixo)', portal.includes(".eddu-identity-greeting--old{font-size:clamp(25px,6vw,43px)") && portal.includes(".eddu-identity-greeting--old .eddu-identity-name{color:#96712e}") && !built.includes('Carlos Eduardo'));
 check('rodada 2: sino 3D dourado (medalhão radial ouro)', /\.eddu-gold-bell\{[^}]*radial-gradient\(circle at 32% 28%,#fffbe8/.test(built));
-check('rodada 2: barra de progresso com borda dourada e altura 16px', /\.eddu-gold-perf-bar\{[^}]*border:2px solid #d4af37/.test(built) && /\.eddu-gold-perf-bar\{height:16px/.test(built));
+check('espec ChatGPT: barra de progresso 43px, borda 3px #d9b45e, fill ouro→roxo', /\.eddu-gold-perf-bar\{height:43px;border:3px solid #d9b45e/.test(built) && /\.eddu-gold-perf-bar i\{[^}]*background:linear-gradient\(180deg,#fff1a6,#edb83f 45%,#a72b91 100%\)/.test(built));
 check('rodada 2: Início ativo em dourado na barra', /\.eddu-gold-pro-nav button\.active\{[^}]*color:#8a6d1b/.test(built));
-check('defeito (c): etapa V21 neutralizada na home dourada do cliente', built.includes('#client.eddu-gold-home > .v21-stage{position:static'));
+check('defeito (c): etapa V21 vira coluna fixa na home dourada do cliente', /#client\.eddu-gold-home > \.v21-stage\{position:fixed[^}]*height:100dvh/.test(built));
+check('lote item 1: cliente rola internamente (scroll + nav fora do fluxo)', cli.includes('<div class="eddu-gold-scroll">') && /<\/div>\s*<nav class="client-bottom-nav-v20"/.test(cli));
+check('lote item 1: tiles com ícones SVG (sem glifos ＋▣▤)', cli.includes('cliTileCal') && cli.includes('cliTileDoc') && !/[＋▣▤]/.test(cli));
+check('lote item 1: saudação do cliente em dourado serifado (gradiente na linha)', portal.includes(".eddu-identity-greeting .eddu-identity-line{background:linear-gradient(180deg,#8a6d1b"));
+check('lote item 1: grade de tiles preenche a tela do cliente', built.includes('#client.eddu-gold-home .shortcuts-v11{flex:1 0 auto'));
 check('defeito (c): faixa branca :after da arte antiga some na home dourada', built.includes('#client.eddu-gold-home > .v21-stage:after{display:none'));
 check('defeito (b): cartão VIP dourado (gradiente ouro, não roxo-escuro)', portal.includes("linear-gradient(135deg,#fdf3c4 0%,#f3d97a 30%,#d4af37 58%") && !/\.eddu-identity-points\{background:linear-gradient\(160deg,#4a1e6e/.test(portal));
-check('fidelidade: lótus do profissional maior (150px)', built.includes('.eddu-gold-lotus{width:150px'));
+check('espec ChatGPT: cartão desempenho roxo profundo #771a80→#36083e, borda 3px #c5a04c, raio 27px', /\.eddu-gold-perf\{[^}]*border:3px solid #c5a04c;border-radius:27px;background:linear-gradient\(145deg,#771a80 0%,#52105e 52%,#36083e 100%\)/.test(built));
+check('espec ChatGPT: KPIs em creme (não amarelo saturado), 218px, borda #c9a75e', /\.eddu-gold-stat\{min-height:218px;border:2px solid #c9a75e;border-radius:23px;background:linear-gradient\(145deg,#fffdf4,#f7e8c9 100%\)/.test(built));
+check('espec ChatGPT: pílulas em creme, borda #c6a052, 78px', /\.eddu-gold-pill\{[^}]*min-height:78px;[^}]*border:2px solid #c6a052;[^}]*background:linear-gradient\(180deg,#fffdf5,#f2e3c5\)/.test(built));
+check('espec ChatGPT: botão agenda 100px, borda 4px #c7a14e, roxo #871b91→#570b66', /\.eddu-gold-agenda\{[^}]*min-height:100px;[^}]*border:4px solid #c7a14e;[^}]*background:linear-gradient\(180deg,#871b91,#570b66 100%\)/.test(built));
+check('espec ChatGPT: barra inferior 140px, creme, raio 25px no topo', /\.eddu-gold-pro-nav\{[^}]*min-height:140px;[^}]*background:linear-gradient\(180deg,#fffaf0,#e8d7b8\);border:2px solid #c7a452;border-radius:25px 25px 0 0/.test(built));
+check('espec ChatGPT: fundo marfim radial no profissional', /#eddu-old-home:not\(\[hidden\]\)\{[^}]*background:radial-gradient\(ellipse at 50% 30%,#fff9e9 0%,#f8edda 65%,#ead8b9 100%\)/.test(built));
+check('espec ChatGPT: conteúdo com margens 5,3% e saudação centralizada com sino ao lado', built.includes('#eddu-old-home .eddu-gold-scroll{gap:0;padding:0 5.3% 6px}') && /\.eddu-gold-greet-row\{[^}]*justify-content:center/.test(built));
+check('fidelidade: conteúdo preenche a tela (marca e pílulas absorvem o espaço)', /\.eddu-gold-brand\{flex:1 0 auto/.test(built) && /\.eddu-gold-pills\{flex:1 0 auto/.test(built));
+check('fidelidade: etapa do profissional neutralizada (sem rolagem na página)', built.includes('#professional > .v21-stage{position:static'));
+check('lote: ativo único da lótus (sem duplicar a data URI)', built.includes('id="eddu-lotus-asset"') && built.includes("getElementById('eddu-lotus-asset')"));
+
+// ---------- lote dez/2026: anamnese real, guia home care, foto ----------
+check('lote item 2: ficha usa dados vivos (resolve por id ou nome)', built.includes('function edduResolveClient'));
+check('lote item 2: anamnese salva no Neon (insert anamneses)', built.includes("EDDU_NEON_API.insert('anamneses'"));
+check('lote item 2: sem save em localStorage na anamnese', !built.includes("localStorage.setItem('eddu_last_anamnesis'"));
+check('lote item 2: foto compactada + upload Drive', built.includes('/api/drive/photo-upload') && built.includes('edduCompressPhoto'));
+check('lote item 2: novo cliente grava no Neon', built.includes("EDDU_NEON_API.insert('clients'"));
+check('lote item 2: histórico de visitas vem do Neon (agendamentos + comandas + anamneses)', built.includes('function edduClientVisits'));
+check('lote item 3: guia home care na ficha', built.includes('openHomeCareGuide') && built.includes('Guia home care'));
+check('lote item 3: guia envia para o app (notificação) ou WhatsApp', built.includes("EDDU_NEON_API.insert('notifications'") && built.includes("edduSendHomeCareGuide('whatsapp')"));
+check('lote item 3: sem produtos inventados (estado vazio honesto)', built.includes('Nenhum produto cadastrado no Neon ainda'));
 
 // ---------- CSS dourado ----------
 check('CSS dourado presente', built.includes('id="eddu-gold-homes"'));
 check('JS dourado presente', built.includes('id="eddu-gold-homes-js"'));
 check('fundo bege/dourado do profissional', built.includes('#f8f0dc'));
-check('cartão roxo com borda dourada', built.includes('border:2px solid #d4af37'));
+check('cartão roxo com borda dourada (3px #c5a04c, espec ChatGPT)', built.includes('border:3px solid #c5a04c'));
 
 console.log(`\nSmoke gold homes: ${pass} ok, ${fail} falhou`);
 if (fail) process.exit(1);
