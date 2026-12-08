@@ -202,3 +202,25 @@ if (authRuntimeSource.includes('QA_VISUAL_ONLY') || authRuntimeSource.includes('
   throw new Error('Production access must use authenticated login; unauthenticated preview-only access is disabled.');
 console.log('Agenda and Command atomic save, checkout handoff and responsive QA: PASS');
 
+
+// Frente 7 (dez/2026): foto de referência no agendamento do visitante.
+const visitorRefSource = await readFile('master/runtime-visitor-reference.js','utf8');
+const photoUploadSource = await readFile('functions/api/drive/photo-upload.js','utf8');
+const photoDownloadSource = await readFile('functions/api/drive/photo-download.js','utf8');
+if (!html.includes('EDDU_VISITOR_REFERENCE_RUNTIME_READY') || !html.includes('edduCompressVisitorPhoto') || !html.includes('edduUploadVisitorPhoto') || !html.includes('edduParseAppointmentReference'))
+  throw new Error('Visitor reference-photo runtime is missing from the built MASTER artifact.');
+if (!html.includes('bookingRefPhoto') || !html.includes('bookingRefDesc') || !html.includes('bookingDate') || !html.includes('bookingTime'))
+  throw new Error('Visitor booking must offer a reference photo, a description, and a real date/time.');
+if (!html.includes("insert('appointments'") || !html.includes("status:'requested'"))
+  throw new Error('Visitor booking must create a real Neon appointment (requested, pending confirmation).');
+const activeBookingStart = html.lastIndexOf('views.booking=');
+const activeBookingView = activeBookingStart >= 0 ? html.slice(activeBookingStart, activeBookingStart + 5000) : '';
+if (!activeBookingView || activeBookingView.includes("Amanhã · 10:00"))
+  throw new Error('Visitor booking must not keep the fake fixed "tomorrow 10:00" slot.');
+if (!html.includes('edduAgendaReferenceHtml') || !html.includes('📷 referência'))
+  throw new Error('Professional appointment view must show the client reference photo and description.');
+if (!photoDownloadSource.includes('[foto-ref:drive:') || !photoDownloadSource.includes('appointments WHERE notes LIKE'))
+  throw new Error('Drive photo download must also serve appointment reference photos.');
+if (!photoUploadSource.includes('DRIVE_NOT_CONFIGURED'))
+  throw new Error('Drive photo upload must report the unconfigured state honestly.');
+console.log('Visitor booking reference photo QA: PASS');
