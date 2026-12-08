@@ -140,7 +140,8 @@ async function createPicPayWallet({env,origin,commandId,amount,customer,referenc
  if(!r.ok)throw new Error(data?.message||data?.errors?.[0]?.message||'PicPay Carteira recusou a criação do pedido.');
  const url=String(data?.paymentUrl||'');
  if(!/^https:\/\//i.test(url))throw new Error('PicPay Carteira não retornou paymentUrl HTTPS.');
- return {checkoutUrl:url,externalId:String(data?.referenceId||reference),providerData:data,qrCode:data?.qrcode?.content||null,qrCodeBase64:data?.qrcode?.base64||null};
+ const qrBase64=String(data?.qrcode?.base64||'').replace(/^data:image\/[a-zA-Z0-9.+-]+;base64,/i,'');
+ return {checkoutUrl:url,externalId:String(data?.referenceId||reference),providerData:data,qrCode:data?.qrcode?.content||null,qrCodeBase64:qrBase64||null};
 }
 
 export async function onRequestGet({request,env}){
