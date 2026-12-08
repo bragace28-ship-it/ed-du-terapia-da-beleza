@@ -3586,7 +3586,7 @@ body.sheet-open #eddu-home-fab{display:flex}
 .eddu-gold-role.is-active{background:linear-gradient(180deg,#8f22d7,#6e21b2);color:#fff}
 .eddu-gold-hubback{border:1px solid #f7e08a;border-radius:999px;background:linear-gradient(180deg,#fdf3c4,#d4af37);color:#2a1245;font:inherit;font-size:12px;font-weight:800;padding:8px 12px;cursor:pointer;box-shadow:0 3px 8px rgba(0,0,0,.25);white-space:nowrap}
 .eddu-gold-brand{display:flex;flex-direction:column;align-items:center;text-align:center}
-.eddu-gold-lotus{width:62px;height:auto;display:block;filter:drop-shadow(0 0 14px rgba(212,175,55,.6)) drop-shadow(0 4px 8px rgba(0,0,0,.3))}
+.eddu-gold-lotus{width:150px;height:auto;display:block;filter:drop-shadow(0 0 14px rgba(212,175,55,.6)) drop-shadow(0 4px 8px rgba(0,0,0,.3))}
 .eddu-gold-brand-name{font-family:Georgia,'Times New Roman',serif;font-size:30px;line-height:1.05;letter-spacing:2px;font-weight:700;background:linear-gradient(180deg,#fdf3c4 0%,#f3d97a 35%,#d4af37 62%,#9a7b1e 100%);-webkit-background-clip:text;background-clip:text;color:transparent}
 .eddu-gold-brand-sub{font-size:10px;letter-spacing:4px;color:#8a6d1b;font-weight:700;margin-top:2px}
 .eddu-gold-greet-row{display:flex;align-items:center;gap:8px}
@@ -3601,17 +3601,21 @@ body.sheet-open #eddu-home-fab{display:flex}
 .eddu-gold-perf-bar i{display:block;height:100%;width:0%;border-radius:99px;background:linear-gradient(90deg,#f3d97a,#d4af37,#f472b6)}
 .eddu-gold-perf-foot{font-size:12px;font-weight:700;color:#efe6f7;text-align:center}
 .eddu-gold-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
-.eddu-gold-stat{border:1px solid #d4af37;border-radius:16px;background:linear-gradient(165deg,#fdf6dd 0%,#f3e3b0 60%,#e8cf8a 100%);padding:10px 4px 8px;text-align:center;box-shadow:0 4px 10px rgba(0,0,0,.12);color:#2a1245}
+.eddu-gold-stat{border:2px solid #c9a227;border-radius:18px;background:linear-gradient(165deg,#fff8dc 0%,#fbeea9 25%,#f3d97a 55%,#d4af37 85%,#b8912a 100%);padding:10px 4px 8px;text-align:center;box-shadow:0 6px 14px rgba(0,0,0,.18),inset 0 2px 0 rgba(255,255,255,.8),inset 0 -3px 6px rgba(154,123,30,.45);color:#2a1245}
 .eddu-gold-stat-ico{font-size:24px;line-height:1;display:block}
 .eddu-gold-stat b{display:block;font-size:18px;line-height:1.15;margin-top:4px;color:#2a1245}
 .eddu-gold-stat small{display:block;font-size:10px;line-height:1.15;color:#6d5a2e;font-weight:700;margin-top:2px}
 .eddu-gold-agenda{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;padding:13px 16px;border:2px solid #d4af37;border-radius:18px;background:linear-gradient(180deg,#8f22d7,#6e21b2);color:#fff;font:inherit;font-size:17px;font-weight:800;cursor:pointer;box-shadow:0 6px 14px rgba(110,33,178,.35)}
 .eddu-gold-quick{font-size:18px;font-weight:800;color:#2a1245;margin:2px 0 0}
 .eddu-gold-pills{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.eddu-gold-pill{display:flex;align-items:center;gap:10px;padding:12px 12px;border:1px solid #d4af37;border-radius:16px;background:linear-gradient(165deg,#fdf6dd,#f3e3b0);color:#2a1245;font:inherit;font-size:15px;font-weight:700;cursor:pointer;box-shadow:0 4px 10px rgba(0,0,0,.10);text-align:left}
+.eddu-gold-pill{display:flex;align-items:center;gap:10px;padding:12px 12px;border:2px solid #c9a227;border-radius:16px;background:linear-gradient(165deg,#fff8dc 0%,#fbeea9 30%,#f3d97a 62%,#d4af37 100%);color:#2a1245;font:inherit;font-size:15px;font-weight:700;cursor:pointer;box-shadow:0 6px 14px rgba(0,0,0,.16),inset 0 2px 0 rgba(255,255,255,.75),inset 0 -3px 6px rgba(154,123,30,.4);text-align:left}
 .eddu-gold-pill-ico{flex:0 0 auto;width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:18px;color:#fff;background:linear-gradient(145deg,#8f22d7,#6e21b2)}
 .eddu-gold-pill-ico.green{background:linear-gradient(145deg,#22a552,#157a37)}
-.eddu-gold-pro-nav{margin-top:auto;margin-left:-14px;margin-right:-14px;display:grid;grid-template-columns:repeat(5,1fr);background:linear-gradient(180deg,#fdf6dd,#f3e3b0);border-top:2px solid #d4af37;padding:8px 4px 10px}
+.eddu-gold-pro-nav{position:sticky;bottom:0;z-index:5;margin-top:auto;margin-left:-14px;margin-right:-14px;display:grid;grid-template-columns:repeat(5,1fr);background:linear-gradient(180deg,#fdf6dd,#f3e3b0);border-top:2px solid #d4af37;padding:8px 4px 10px}
+/* Correção dez/2026: a .v21-stage da arte antiga (top:-4,4%, altura 110%) faz
+   a #eddu-old-home (height:100%) ficar mais alta que a janela — a barra com
+   margin-top:auto ia para o fim do contêiner, fora da tela. Com sticky ela
+   gruda no rodapé da janela ao abrir e acompanha a rolagem no fim. */
 .eddu-gold-pro-nav button{border:0;background:transparent;color:#5a4a1e;font:inherit;font-size:11px;font-weight:700;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:3px;padding:2px 0}
 .eddu-gold-pro-nav button.active{color:#6e21b2}
 .eddu-gold-nav-ico{font-size:22px;line-height:1}
@@ -3630,6 +3634,13 @@ body.sheet-open #eddu-home-fab{display:flex}
 #client.eddu-gold-home .client-bottom-nav-v20 button.active{background:transparent !important;color:#6e21b2 !important}
 #client.eddu-gold-home .v44-header-actions{position:static !important;right:auto !important;top:auto !important;height:auto !important;z-index:auto !important}
 #client.eddu-gold-home .v44-header-cover{display:none !important}
+/* Correção dez/2026 (defeito c): a .v21-stage da arte antiga desloca todo o
+   conteúdo da tela -4,427% para cima e a tela corta (overflow:hidden) a
+   primeira fileira — o cabeçalho (saudação + sino + WhatsApp + perfil) era
+   renderizado mas ficava acima da área visível. Com a etapa em fluxo normal
+   o cabeçalho aparece; a faixa branca :after da arte antiga some junto. */
+#client.eddu-gold-home > .v21-stage{position:static !important;top:auto !important;left:auto !important;width:100% !important;height:auto !important;overflow:visible !important}
+#client.eddu-gold-home > .v21-stage:after{display:none !important}
 </style>
 <style id="eddu-portal-css">
 /* ED & DU — Portal cósmico de abertura (vinheta, dez/2026): céu, espiral galáxia neon (rosa/roxo/azul, ref. StockCake "Cosmic Neon Spiral"), lótus, mensagem do universo e Abracadabra. Toca 1x por dia por pessoa, antes do login. */

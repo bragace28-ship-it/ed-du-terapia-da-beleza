@@ -82,6 +82,13 @@ check('portal JS: próximo atendimento vazio sem ellipsis (linha com quebra)', p
 check('portal JS: saudação sem ponto final após o nome', !portal.includes("esc(name)+'.</span>'"));
 check('portal JS: CSS de identidade sem position:absolute', !/\.eddu-identity-greeting\{[^}]*position:absolute/.test(portal) && !/\.eddu-identity-points\{[^}]*position:absolute/.test(portal) && !/\.eddu-next-appt\{[^}]*position:absolute/.test(portal));
 
+// ---------- correção dez/2026: os 3 defeitos da verificação da prévia 40021354 ----------
+check('defeito (a): barra profissional fixa no rodapé (sticky)', /\.eddu-gold-pro-nav\{position:sticky;bottom:0/.test(built));
+check('defeito (c): etapa V21 neutralizada na home dourada do cliente', built.includes('#client.eddu-gold-home > .v21-stage{position:static'));
+check('defeito (c): faixa branca :after da arte antiga some na home dourada', built.includes('#client.eddu-gold-home > .v21-stage:after{display:none'));
+check('defeito (b): cartão VIP dourado (gradiente ouro, não roxo-escuro)', portal.includes("linear-gradient(135deg,#fdf3c4 0%,#f3d97a 30%,#d4af37 58%") && !/\.eddu-identity-points\{background:linear-gradient\(160deg,#4a1e6e/.test(portal));
+check('fidelidade: lótus do profissional maior (150px)', built.includes('.eddu-gold-lotus{width:150px'));
+
 // ---------- CSS dourado ----------
 check('CSS dourado presente', built.includes('id="eddu-gold-homes"'));
 check('JS dourado presente', built.includes('id="eddu-gold-homes-js"'));
