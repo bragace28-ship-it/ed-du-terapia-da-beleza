@@ -99,7 +99,8 @@ const runtimeFiles=[
   'master/runtime-agenda-workflow.js',
   'master/runtime-client-portal.js',
   'master/runtime-payables-dashboard.js',
-  'master/runtime-invoice-ocr.js'
+  'master/runtime-invoice-ocr.js',
+  'master/runtime-portal-quick-access.js'
 ];
 const runtimeBlocks=[];
 for(const file of runtimeFiles){
