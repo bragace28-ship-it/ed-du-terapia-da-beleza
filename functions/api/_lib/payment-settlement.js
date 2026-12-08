@@ -10,8 +10,12 @@ import { neon } from '@neondatabase/serverless';
 // financial_transactions com status 'divergence' e notifica os admins;
 // a comanda fica pendente de conferência. O payload completo continua
 // guardado em webhook_events, como antes.
+function hasGatewayAmount(value) {
+  return value !== null && value !== undefined && String(value).trim() !== '' && Number.isFinite(Number(value));
+}
+
 export function edduAmountDiverges(expected, paid) {
-  if (!Number.isFinite(Number(expected)) || !Number.isFinite(Number(paid))) return false;
+  if (!hasGatewayAmount(expected) || !hasGatewayAmount(paid)) return false;
   // Tolerância de 1 centavo (arredondamento de gateway); acima disso é divergência.
   return Math.abs(Math.round(Number(expected) * 100) - Math.round(Number(paid) * 100)) > 1;
 }
@@ -23,7 +27,7 @@ export async function settlePayment({env,provider,eventId,eventType,payload,exte
  const ids=[...new Set(externalIds.map(String).filter(Boolean))];
  // P0: compara o valor pago pelo gateway com o valor cobrado antes de baixar.
  let divergence=null;
- if(Number.isFinite(Number(paidAmount))){
+ if(hasGatewayAmount(paidAmount)){
   const matched=await sql.query(`
    SELECT p.id,p.command_id,p.client_id,p.amount FROM public.payments p WHERE p.gateway=$1 AND (
     (cardinality($2::text[])>0 AND (p.external_id=ANY($2::text[]) OR p.metadata->>'reference'=$3))
@@ -59,7 +63,7 @@ export async function settlePayment({env,provider,eventId,eventType,payload,exte
   FROM pay p WHERE f.metadata->>'payment_id'=p.id::text RETURNING f.id
  ), fin_ins AS (
   INSERT INTO public.financial_transactions(type,direction,command_id,client_id,description,amount,status,category,paid_at,metadata)
-  SELECT 'receivable','in',p.command_id,p.client_id,'Pagamento '+$1+' — '+p.id::text,p.amount,
+  SELECT 'receivable','in',p.command_id,p.client_id,'Pagamento ' || $1 || ' — ' || p.id::text,p.amount,
    CASE WHEN $6 THEN 'paid' ELSE 'pending' END,'service_payment',
    CASE WHEN $6 THEN now() ELSE NULL END,jsonb_build_object('payment_id',p.id,'gateway',$1)
   FROM pay p WHERE NOT EXISTS(SELECT 1 FROM public.financial_transactions f WHERE f.metadata->>'payment_id'=p.id::text)
