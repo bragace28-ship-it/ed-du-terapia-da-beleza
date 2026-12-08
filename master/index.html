@@ -1,11 +1,20 @@
 <!doctype html>
-<html lang="pt-BR">
+<html lang="pt-BR" class="eddu-booting">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>ED & DU — MASTER • Teste Local</title>
 <style>
 *{box-sizing:border-box}
+/* ED & DU — Véu de abertura (dez/2026): a espiral é a primeira coisa visível.
+   Enquanto html.eddu-booting, nada do app aparece antes do portal: o véu
+   (fundo roxo do portal) cobre a tela inicial desde o primeiro paint e o
+   #app fica escondido. O script do portal tira a classe quando decide
+   (na hora, se o portal não toca hoje; ao fim da vinheta, se toca).
+   z-index do véu (2147482999) fica abaixo do login (2147483000) e do
+   portal (2147483647), então nenhum dos dois fica escondido atrás dele. */
+html.eddu-booting body::before{content:"";position:fixed;inset:0;z-index:2147482999;background:radial-gradient(120% 90% at 50% 0%,#3d1e63 0%,#22103d 48%,#0d0419 100%)}
+html.eddu-booting #app,html.eddu-booting #shade,html.eddu-booting #toast,html.eddu-booting #eddu-home-fab{visibility:hidden!important}
 html,body{margin:0;padding:0;background:#f4f0f7;font-family:Arial,Helvetica,sans-serif;color:#28202f}
 button,input,select{font:inherit}
 #app{width:min(100vw,681px);min-height:100vh;margin:auto;background:#fff;position:relative}
@@ -3525,6 +3534,18 @@ window.addEventListener('eddu:client-screen-ready',()=>setTimeout(mount,50));
 'use strict';
 var FLAG='eddu_portal_day_v2';
 var LAST_USER_KEY='eddu_portal_last_user_v1';
+/* Sinaliza que o portal terminou (ou que não toca hoje): tira o véu de
+   abertura e libera o login, que espera por este sinal antes de aparecer.
+   window.__EDDU_PORTAL_DONE é transitório (só nesta carga da página). */
+function portalDone(){
+  try{document.documentElement.classList.remove('eddu-booting');}catch(e){}
+  if(window.__EDDU_PORTAL_DONE)return;
+  window.__EDDU_PORTAL_DONE=true;
+  try{window.dispatchEvent(new CustomEvent('eddu-portal-done'));}catch(e){}
+}
+/* Véu de abertura: tira a classe no máximo em 12s mesmo se algo falhar no
+   meio da vinheta, para o app nunca ficar escondido atrás do véu. */
+setTimeout(function(){try{document.documentElement.classList.remove('eddu-booting');}catch(e){}},12000);
 function hashStr(s){var h=5381;for(var i=0;i<s.length;i++){h=((h<<5)+h+s.charCodeAt(i))>>>0;}return h;}
 function todayKey(){try{var d=new Date();return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2);}catch(e){return '';}}
 function lastUserKey(){try{var raw=window.localStorage&&localStorage.getItem(LAST_USER_KEY);if(!raw)return '';var o=JSON.parse(raw);var k=(o&&(o.email||o.name||o.id))||'';return String(k).trim().toLowerCase();}catch(e){return '';}}
@@ -3536,7 +3557,7 @@ var today=todayKey();
 try{
   if(window.localStorage&&today){
     var seen=JSON.parse(localStorage.getItem(FLAG)||'null');
-    if(seen&&seen.d===today&&String(seen.u||'')===userKey)return;
+    if(seen&&seen.d===today&&String(seen.u||'')===userKey){portalDone();return;}
   }
 }catch(e){}
 var MSGS=["Hoje o universo conspira a seu favor. Acredite, agradeça e receba: a prosperidade já está a caminho.", "Tudo o que você deseja já existe. Caminhe como quem já recebeu, e o caminho se abre.", "O amor que você espalha volta multiplicado. Hoje, alguém vai lembrar de você com carinho.", "Seus sonhos não são acaso: são o destino te chamando. Dê hoje o primeiro passo.", "A abundância começa na gratidão. Agradeça o que tem, e o universo te entrega mais.", "Você é luz onde passa. Hoje, sua energia abre portas que estavam fechadas.", "O destino sorri para quem age com o coração. Confie: o melhor está por vir.", "Prosperidade não é sorte, é sintonia. Alinhe seus pensamentos e receba.", "Hoje é dia de florescer. Como a lótus, você cresce na luz e desabrocha em beleza.", "O universo ouve o que você sente. Sinta-se próspero, e a prosperidade responde.", "Cada cliente que chega é um presente do destino. Receba com amor e o retorno vem.", "Seus sonhos são sementes: regue com fé e colha com alegria.", "O amor-próprio é o primeiro passo da prosperidade. Cuide de você hoje.", "Nada é por acaso: hoje traz exatamente o que você precisa para crescer.", "Agradeça em silêncio e observe: o universo trabalha a seu favor o tempo todo.", "Sua luz atrai tudo o que é bom. Hoje, boas notícias batem à sua porta.", "O destino recompensa quem não desiste. Continue: seu momento está chegando.", "Prosperidade é energia em movimento. Faça circular o bem e ele volta para você.", "Hoje, permita-se receber. Você merece tudo o que sonha, e mais.", "A beleza que você cria no mundo volta para você em forma de amor e abundância.", "Confie no tempo do universo: o que é seu está a caminho, no momento certo.", "Seus pensamentos criam sua realidade. Pense grande, sinta-se merecedor.", "O amor está nos detalhes: um sorriso, um cuidado, um gesto. Hoje espalhe amor.", "Você nasceu para brilhar. Hoje o universo te lembra disso com um sinal.", "Sonhos se materializam para quem age com fé. Dê o próximo passo hoje.", "A gratidão abre portas que o esforço sozinho não abre. Agradeça e receba.", "Hoje é um portal de novos começos. Atravesse com coragem e o universo te acompanha.", "Sua prosperidade cresce quando você ajuda outros a florescer. Compartilhe luz.", "O destino escreve com amor a sua história. Hoje, um novo capítulo começa.", "Você é a prova de que sonhos se realizam. Acredite, visualize e materialize."];
@@ -3568,7 +3589,7 @@ var center=overlay.querySelector('.eddu-portal-center');
 if(center)center.appendChild(lotus);
 var msgEl=overlay.querySelector('.eddu-portal-msg');
 if(msgEl)msgEl.textContent=msg;
-if(!document.body)return;
+if(!document.body){portalDone();return;}
 document.body.appendChild(overlay);
 try{if(window.localStorage&&today)localStorage.setItem(FLAG,JSON.stringify({d:today,u:userKey}));}catch(e){}
 var timers=[];
@@ -3578,8 +3599,12 @@ function finish(fast){
  if(done)return;done=true;
  timers.forEach(function(t){clearTimeout(t);});
  timers=[];
+ /* Tira o véu no início da saída: a espiral abre revelando a tela inicial.
+    O login só é liberado quando o overlay some de fato (abaixo), para o
+    diálogo não aparecer através da vinheta esmaecendo. */
+ try{document.documentElement.classList.remove('eddu-booting');}catch(e){}
  overlay.classList.add('exit');
- setTimeout(function(){if(overlay.parentNode)overlay.parentNode.removeChild(overlay);},fast?350:750);
+ setTimeout(function(){if(overlay.parentNode)overlay.parentNode.removeChild(overlay);portalDone();},fast?350:750);
 }
 overlay.addEventListener('click',function(){finish(true);});
 requestAnimationFrame(function(){overlay.classList.add('on');});

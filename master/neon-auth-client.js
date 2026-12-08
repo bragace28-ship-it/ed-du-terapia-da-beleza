@@ -132,20 +132,41 @@
       dispatch('eddu-neon-ready',{authenticated:false,error:window.__EDDU_NEON_LAST_ERROR});
       console.error('[EDDU] Neon Auth initialization failed:',error);
       try{
-        await waitForBody();showLogin();
-        const errorNode=document.getElementById('eddu-neon-auth-error');
-        if(errorNode)errorNode.textContent=window.__EDDU_NEON_LAST_ERROR;
+        await waitForBody();showLogin(window.__EDDU_NEON_LAST_ERROR);
       }catch(_){}
     }
   }
-  function showLogin(){
+  /* Portal cósmico: o login nunca aparece antes nem durante a vinheta.
+     Espera o sinal eddu-portal-done (ou 10s, se o portal falhar) para
+     criar o diálogo — a espiral é sempre a primeira coisa visível.
+     showLogin é chamado também pelos runtimes (401/sessão ausente). */
+  let loginPending=false;
+  function waitPortalDone(){
+    if(window.__EDDU_PORTAL_DONE)return Promise.resolve();
+    return new Promise(function(resolve){
+      let done=false;
+      const ok=function(){if(done)return;done=true;resolve();};
+      window.addEventListener('eddu-portal-done',ok,{once:true});
+      setTimeout(ok,10000);
+    });
+  }
+  function showLogin(errorMessage){
+    if(document.getElementById('eddu-neon-auth-overlay')||loginPending)return;
+    loginPending=true;
+    waitPortalDone().then(function(){
+      loginPending=false;
+      if(document.getElementById('eddu-neon-auth-overlay'))return;
+      showLoginNow(errorMessage);
+    });
+  }
+  function showLoginNow(errorMessage){
     if(document.getElementById('eddu-neon-auth-overlay'))return;
     const style=document.createElement('style');style.id='eddu-neon-auth-style';
-    style.textContent='#eddu-neon-auth-overlay{position:fixed;inset:0;z-index:2147483000;background:rgba(20,15,24,.72);display:flex;align-items:center;justify-content:center;padding:18px}#eddu-neon-auth-card{width:min(440px,100%);max-height:92vh;overflow:auto;background:#fff;color:#242027;border-radius:20px;padding:24px;box-shadow:0 20px 70px rgba(0,0,0,.3);font-family:inherit}#eddu-neon-auth-card h2{margin:0 0 8px;color:#64229c}#eddu-neon-auth-card p{margin:0 0 16px;color:#6d6870;font-size:13px}.eddu-auth-field{display:grid;gap:6px;margin:10px 0}.eddu-auth-field label{font-size:12px;font-weight:700}.eddu-auth-field input{box-sizing:border-box;width:100%;padding:12px;border:1px solid #d9d4dc;border-radius:10px;min-height:44px}.eddu-auth-actions{display:grid;gap:9px;margin-top:16px}.eddu-auth-actions button{padding:13px;border:0;border-radius:10px;background:#6d3a86;color:white;font-weight:700;cursor:pointer;min-height:44px}.eddu-auth-actions button.secondary{background:#f2ebf6;color:#64229c;border:1px solid #dfd2e8}.eddu-auth-actions button:disabled{opacity:.6;cursor:wait}.eddu-auth-error{min-height:20px;color:#b42318;font-size:13px}.eddu-auth-hidden{display:none!important}';
+    style.textContent='#eddu-neon-auth-overlay{position:fixed;inset:0;z-index:2147483000;background:rgba(20,15,24,.72);display:flex;align-items:center;justify-content:center;padding:18px}#eddu-neon-auth-card{position:relative;width:min(440px,100%);max-height:92vh;overflow:auto;background:#fff;color:#242027;border-radius:20px;padding:24px;box-shadow:0 20px 70px rgba(0,0,0,.3);font-family:inherit}#eddu-neon-auth-card h2{margin:0 0 8px;color:#64229c}#eddu-neon-auth-card p{margin:0 0 16px;color:#6d6870;font-size:13px}.eddu-auth-field{display:grid;gap:6px;margin:10px 0}.eddu-auth-field label{font-size:12px;font-weight:700}.eddu-auth-field input{box-sizing:border-box;width:100%;padding:12px;border:1px solid #d9d4dc;border-radius:10px;min-height:44px}.eddu-auth-actions{display:grid;gap:9px;margin-top:16px}.eddu-auth-actions button{padding:13px;border:0;border-radius:10px;background:#6d3a86;color:white;font-weight:700;cursor:pointer;min-height:44px}.eddu-auth-actions button.secondary{background:#f2ebf6;color:#64229c;border:1px solid #dfd2e8}.eddu-auth-actions button:disabled{opacity:.6;cursor:wait}.eddu-auth-error{min-height:20px;color:#b42318;font-size:13px}.eddu-auth-hidden{display:none!important}#eddu-neon-auth-close{position:absolute;top:8px;right:10px;border:0;background:transparent;font-size:26px;line-height:1;color:#6d6870;cursor:pointer;padding:8px}';
     document.head.appendChild(style);
     const overlay=document.createElement('div');overlay.id='eddu-neon-auth-overlay';
     overlay.innerHTML='<section id="eddu-neon-auth-card" role="dialog" aria-modal="true" aria-labelledby="eddu-neon-auth-title">'+
-      '<h2 id="eddu-neon-auth-title">Entrar no ED & DU</h2><p id="eddu-neon-auth-description">Entre com sua conta profissional ou cliente. Os dados de cada perfil são separados.</p>'+
+      '<h2 id="eddu-neon-auth-title">Entrar no ED & DU</h2><button id="eddu-neon-close" type="button" aria-label="Fechar">×</button><p id="eddu-neon-auth-description">Entre com sua conta profissional ou cliente. Os dados de cada perfil são separados.</p>'+
       '<form id="eddu-neon-auth-form">'+
       '<div class="eddu-auth-field eddu-auth-hidden" id="eddu-neon-name-wrap"><label for="eddu-neon-name">Nome completo</label><input id="eddu-neon-name" autocomplete="name" maxlength="160"></div>'+
       '<div class="eddu-auth-field eddu-auth-hidden" id="eddu-neon-phone-wrap"><label for="eddu-neon-phone">WhatsApp</label><input id="eddu-neon-phone" autocomplete="tel" maxlength="40"></div>'+
@@ -158,8 +179,10 @@
       '<button id="eddu-neon-signup-mode" class="secondary" type="button">Criar acesso de cliente</button>'+
       '<button id="eddu-neon-forgot" class="secondary" type="button">Esqueci minha senha</button>'+
       '<button id="eddu-neon-verify" class="secondary eddu-auth-hidden" type="button">Confirmar e-mail</button>'+
-      '<button id="eddu-neon-back" class="secondary eddu-auth-hidden" type="button">Voltar ao login</button></div></form></section>';
+      '<button id="eddu-neon-back" class="secondary eddu-auth-hidden" type="button">Voltar ao login</button>'+
+      '<button id="eddu-neon-dismiss" class="secondary" type="button">Continuar sem entrar</button></div></form></section>';
     document.body.appendChild(overlay);
+    if(errorMessage){const errorNode=overlay.querySelector('#eddu-neon-auth-error');if(errorNode)errorNode.textContent=String(errorMessage);}
     const $=id=>overlay.querySelector('#'+id);
     const toggle=(id,on)=>$(id).classList.toggle('eddu-auth-hidden',!on);
     let mode='login',pendingEmail='',pendingPassword='';
@@ -288,6 +311,25 @@
       }catch(error){errorNode.textContent=String(error?.message||error);}
       finally{button.disabled=false;}
     });
+    /* Dispensar o login: fecha o diálogo para a tela inicial poder ser
+       vista sem entrar (×, "Continuar sem entrar", Escape ou toque fora
+       do cartão). Entrar continua obrigatório para ações que exigem
+       sessão — os runtimes reabrem o diálogo quando preciso. */
+    function dismissLogin(){
+      window.__EDDU_NEON_LOGIN_DISMISSED=true;
+      document.removeEventListener('keydown',onLoginKeyDown);
+      overlay.remove();
+      dispatch('eddu-neon-login-dismissed',{});
+    }
+    function onLoginKeyDown(event){
+      if(event.key!=='Escape')return;
+      if(!document.getElementById('eddu-neon-auth-overlay')){document.removeEventListener('keydown',onLoginKeyDown);return;}
+      dismissLogin();
+    }
+    $('eddu-neon-close').addEventListener('click',dismissLogin);
+    $('eddu-neon-dismiss').addEventListener('click',dismissLogin);
+    overlay.addEventListener('click',function(event){if(event.target===overlay)dismissLogin();});
+    document.addEventListener('keydown',onLoginKeyDown);
     showMode(resetToken?'reset':'login');
   }
   window.__EDDU_NEON_AUTH_REQUIRED=showLogin;
