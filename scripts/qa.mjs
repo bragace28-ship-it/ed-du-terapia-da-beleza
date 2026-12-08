@@ -214,6 +214,9 @@ const asaasWebhookSource = await readFile('functions/api/webhooks/asaas.js','utf
 const pagbankWebhookSource = await readFile('functions/api/webhooks/pagbank.js','utf8');
 const stripeWebhookSource = await readFile('functions/api/webhooks/stripe.js','utf8');
 const picpayWebhookSource = await readFile('functions/api/webhooks/picpay.js','utf8');
+const picpayLinkWebhookSource = await readFile('functions/api/webhooks/picpay-link.js','utf8');
+const picpayWalletWebhookSource = await readFile('functions/api/webhooks/picpay-wallet.js','utf8');
+const manualPaymentApiSource = await readFile('functions/api/payments/manual.js','utf8');
 
 // Frente 1 — OCR: runtime presente no artefato, sem o toast morto, sem inventar compras.
 if (!html.includes('EDDU_INVOICE_OCR_RUNTIME_READY') || !html.includes('edduInvoiceOcrStart') || !html.includes('edduInvoiceOcrConfirm') || !html.includes('edduInvoiceOcrParse'))
@@ -229,10 +232,20 @@ console.log('Invoice OCR runtime and Neon payables QA: PASS');
 // Frente 4 — P0: comparação pago × cobrado em todos os webhooks.
 if (!settlementSource.includes('edduAmountDiverges') || !settlementSource.includes('amountDivergence') || !settlementSource.includes("'divergence','payment_divergence'") || !settlementSource.includes('payment_divergence'))
   throw new Error('Payment settlement must compare paid vs charged amounts and record divergence.');
-for (const [name, src] of [['Asaas', asaasWebhookSource], ['PagBank', pagbankWebhookSource], ['Stripe', stripeWebhookSource], ['PicPay', picpayWebhookSource]])
+for (const [name, src] of [['Asaas', asaasWebhookSource], ['PagBank', pagbankWebhookSource], ['Stripe', stripeWebhookSource], ['PicPay Link', picpayLinkWebhookSource], ['PicPay Wallet', picpayWalletWebhookSource]])
   if (!src.includes('paidAmount'))
     throw new Error(name + ' webhook must pass the gateway-paid amount to settlePayment.');
-console.log('P0 settlement amount check QA: PASS');
+if (!paymentApiSource.includes('/v1/paymentlink/create') || !paymentApiSource.includes('PICPAY_LINK_CLIENT_ID') || !paymentApiSource.includes('PICPAY_WALLET_CLIENT_ID') || !paymentApiSource.includes('/payments'))
+  throw new Error('PicPay Link and Wallet E-commerce must use their distinct API contracts and credentials.');
+if (!picpayLinkWebhookSource.includes('TransactionPaymentMessage') || !picpayLinkWebhookSource.includes('PICPAY_LINK_WEBHOOK_TOKEN') || !picpayLinkWebhookSource.includes('refundAmount'))
+  throw new Error('PicPay Link webhook must validate its API key and reconcile refunds.');
+if (!picpayWalletWebhookSource.includes('x-seller-token') || !picpayWalletWebhookSource.includes('/status') || !picpayWalletWebhookSource.includes('PICPAY_WALLET_WEBHOOK_TOKEN'))
+  throw new Error('PicPay Wallet webhook must validate x-seller-token and query the payment status server-side.');
+if (!manualPaymentApiSource.includes('AWAITING_MANUAL_CONFIRMATION') || !manualPaymentApiSource.includes('grossAmount') || !manualPaymentApiSource.includes('netAmount') || !manualPaymentApiSource.includes('confirmedBy'))
+  throw new Error('Nubank manual link must remain pending until gross/net receipt is confirmed and audited.');
+if (!commandCheckoutSource.includes('Nubank — link manual') || !commandCheckoutSource.includes('https://wa.me/') || !commandCheckoutSource.includes('Carteira PicPay'))
+  throw new Error('Payment screen must expose Nubank manual sharing and PicPay Wallet method.');
+console.log('P0 gateway and manual settlement QA: PASS');
 
 // Frente 2 — anamnese por atendimento: campos, mídias no Drive, galeria real no Neon.
 for (const token of ['anamAppointment','anamHairCondition','anamBeforePhoto','anamAfterPhoto','anamVideo','drive-before:','drive-after:','drive-video:','appointment:','data-eddu-photo','edduFillPhotoImgs'])
