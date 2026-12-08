@@ -127,7 +127,7 @@ window.__edduSelectGateway=function(gateway,method,installments){
  if(gateway==='Nubank'){
   const link=window.prompt('Cole o link de pagamento gerado no Nu Empresas:');
   if(!link){toast('Nenhum link informado. A comanda continua sem cobrança.');return}
-  if(!/^https:\\/\\//i.test(link.trim())){toast('Informe um link HTTPS válido do Nubank.');return}
+  if(!String(link.trim()).startsWith('https://')){toast('Informe um link HTTPS válido do Nubank.');return}
   (async()=>{
    try{
     const headers=await sessionHeaders(),idem='EDDU-'+p.commandId+'-NUBANK-MANUAL';
@@ -138,7 +138,7 @@ window.__edduSelectGateway=function(gateway,method,installments){
     persist(rec);window.__edduPendingPayment=rec;
     const info=document.getElementById('v52CheckoutInfo');
     if(info)info.innerHTML='Link Nubank registrado. A comanda permanece aguardando confirmação manual.<p><a href="'+esc(link.trim())+'" target="_blank" rel="noopener">Abrir link de pagamento</a></p><button class="btn full" type="button" id="v52NubankConfirm">Confirmar recebimento no Nubank</button>';
-    const phone=String(p.client?.phone||'').replace(/\\D/g,'');
+        const phone=String(p.client?.phone||'').replace(/[^0-9]/g,'');
     const message=encodeURIComponent('Olá '+(p.client?.name||'')+'! Segue o link para pagamento da sua comanda ED & DU: '+link.trim());
     if(phone){const wa='https://wa.me/'+(phone.startsWith('55')?phone:'55'+phone)+'?text='+message;const share=document.getElementById('v52CheckoutInfo');if(share)share.innerHTML+='<p><a href="'+wa+'" target="_blank" rel="noopener">Enviar pelo WhatsApp</a></p>';}
     document.getElementById('v52NubankConfirm')?.addEventListener('click',async()=>{
