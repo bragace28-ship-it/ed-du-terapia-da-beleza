@@ -139,7 +139,7 @@ export async function onRequestPost({request,env}){
   if(provider==='PagBank')result=await createPagBank({env,origin,commandId,amount,method,installments,customer,reference});
   else if(provider==='Stripe'){if(method!=='card'||installments!==1)return json({ok:false,error:'Stripe aceita cartão de crédito em 1x neste fluxo.'},400);result=await createStripe({env,origin,commandId,amount,installments,description:clean(body.description||'Comanda ED & DU'),reference});}
   else if(provider==='Asaas'){if(method==='wallet'||method==='debit_card')return json({ok:false,error:'Forma de pagamento não suportada pelo Asaas neste fluxo.'},400);result=await createAsaas({env,origin,commandId,amount,method,installments,customer,reference});}
-  else result=await createPicPay({env,commandId,amount,method,installments,customer,reference});
+  else result=await createPicPay({env,origin,commandId,amount,method,installments,customer,reference});
  }catch(error){console.error('EDDU_GATEWAY_CREATE_ERROR',{provider,error:String(error?.message||error)});return json({ok:false,error:String(error?.message||'Falha ao criar cobrança no gateway')},502);}
  const est=estimate(amount,provider,method,installments,env);
  const metadata={checkoutUrl:result.checkoutUrl||null,qrCode:result.qrCode||null,qrCodeBase64:result.qrCodeBase64||null,reference,referenceLong,providerData:result.providerData||null,feeEstimate:est};
