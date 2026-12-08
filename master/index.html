@@ -593,6 +593,12 @@ body.sheet-open .client-main-actions-v9,body.sheet-open .client-main-actions-v10
 .referral-v11 .arr{font-size:24px !important}
 /* Não deixa o conteúdo criar uma segunda barra de sistema dentro da página. */
 .screen > .v21-stage:after{content:"";position:absolute;left:0;right:0;top:95.052083%;height:4.947917%;background:#fff;pointer-events:none}
+/* Fix sobreposição tela antiga do cliente (rodada 2): cobre a grade de atalhos
+   IMPRESSA na arte (Agendar/Agendamentos/Meus documentos/Pagamentos, faixa
+   62–95% do stage) para que só os 4 atalhos vivos de .shortcuts-v11 apareçam.
+   A grade viva (top 56.7%, z-40) e a barra inferior (top 86.9%, z-70) ficam
+   ACIMA desta cobertura; a arte impressa (img, sem z-index) fica ABAIXO. */
+#client > .v21-stage:before{content:"";position:absolute;left:0;right:0;top:62%;height:33%;background:#fff;pointer-events:none}
 </style>
 
 <style>
