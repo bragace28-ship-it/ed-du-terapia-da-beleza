@@ -158,7 +158,8 @@
       '<button id="eddu-neon-signup-mode" class="secondary" type="button">Criar acesso de cliente</button>'+
       '<button id="eddu-neon-forgot" class="secondary" type="button">Esqueci minha senha</button>'+
       '<button id="eddu-neon-verify" class="secondary eddu-auth-hidden" type="button">Confirmar e-mail</button>'+
-      '<button id="eddu-neon-back" class="secondary eddu-auth-hidden" type="button">Voltar ao login</button></div></form></section>';
+      '<button id="eddu-neon-back" class="secondary eddu-auth-hidden" type="button">Voltar ao login</button>'+
+      '<button id="eddu-neon-dismiss" class="secondary" type="button">Ver a tela inicial sem entrar</button></div></form></section>';
     document.body.appendChild(overlay);
     const $=id=>overlay.querySelector('#'+id);
     const toggle=(id,on)=>$(id).classList.toggle('eddu-auth-hidden',!on);
@@ -221,6 +222,19 @@
     $('eddu-neon-signup-mode').addEventListener('click',()=>{pendingEmail=$('eddu-neon-email').value;pendingPassword=$('eddu-neon-password').value;showMode('signup');});
     $('eddu-neon-forgot').addEventListener('click',()=>{pendingEmail=$('eddu-neon-email').value;showMode('forgot');});
     $('eddu-neon-back').addEventListener('click',()=>{showMode('login');});
+    /* Defeito 22:05 (a) — o diálogo abria sozinho sobre a tela inicial e não
+       tinha como fechar (nem Escape, nem toque fora): a tela inicial não
+       podia ser vista sem entrar. Dispensar só fecha o diálogo: o login
+       continua obrigatório para qualquer dado — a próxima ação que precisa
+       de sessão reabre o diálogo. O botão "Entrar" da tela inicial reabre. */
+    const dismiss=()=>{overlay.remove();};
+    $('eddu-neon-dismiss').addEventListener('click',dismiss);
+    overlay.addEventListener('click',event=>{if(event.target===overlay)dismiss();});
+    document.addEventListener('keydown',function onAuthEscape(event){
+      if(event.key!=='Escape')return;
+      if(!document.getElementById('eddu-neon-auth-overlay')){document.removeEventListener('keydown',onAuthEscape);return;}
+      dismiss();document.removeEventListener('keydown',onAuthEscape);
+    });
     $('eddu-neon-verify').addEventListener('click',async()=>{
       const button=$('eddu-neon-verify'),errorNode=$('eddu-neon-auth-error');button.disabled=true;errorNode.textContent='';
       try{

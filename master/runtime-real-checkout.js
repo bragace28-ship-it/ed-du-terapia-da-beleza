@@ -154,7 +154,7 @@ document.addEventListener('click',function(event){
  if(!button)return;
  if(button.matches?.('[data-eddu-command-action]')||/edduSendCommandToPayment|edduCreateCommand|edduCancelCommand/.test(button.getAttribute('onclick')||''))return;
  const label=String(button.innerText||button.textContent||'').replace(/\s+/g,' ').trim().toLowerCase();
- if(/salvar e enviar para pagamento|enviar para pagamento|escolher gateway e gerar cobrança real|aprovar pagamento de teste/.test(label)){
+ if(/salvar e enviar para pagamento|enviar para pagamento|liberar para o cliente|escolher gateway e gerar cobrança real|aprovar pagamento de teste/.test(label)){
   event.preventDefault();event.stopImmediatePropagation();
   window.__edduOpenGatewayRanking(currentCommand());
   return;
@@ -170,23 +170,46 @@ document.addEventListener('click',function(event){
  const original=window.views?.payments;
  const escHtml=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const brl=v=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(Number(v)||0);
+ async function fetchInbox(){
+  const result=await fetch('/api/client/commands',{credentials:'include',headers:await sessionHeaders()});
+  const data=await result.json().catch(()=>({}));
+  if(!result.ok||!data.ok)throw new Error(data.error||'Não foi possível consultar as cobranças.');
+  return {commands:data.commands||[],preview:false,client:null};
+ }
+ async function fetchPreviewInbox(previewId){
+  const result=await fetch('/api/client/preview-commands?clientId='+encodeURIComponent(previewId),{credentials:'include',headers:await sessionHeaders()});
+  const data=await result.json().catch(()=>({}));
+  if(!result.ok||!data.ok)throw new Error(data.error||'Não foi possível consultar as cobranças.');
+  return {commands:data.commands||[],preview:true,client:data.client||null};
+ }
  async function load(){
   const node=document.getElementById('edduClientPendingCommands');if(!node)return;
   node.innerHTML='<p class="sub">Consultando cobranças vinculadas à sua conta…</p>';
+  const previewId=window.__EDDU_CLIENT_PREVIEW_ID||null;
   try{
-   const result=await fetch('/api/client/commands',{credentials:'include',headers:await sessionHeaders()});
-   const data=await result.json().catch(()=>({}));
-   if(!result.ok||!data.ok)throw new Error(data.error||'Não foi possível consultar as cobranças.');
-   const list=data.commands||[];
-   node.innerHTML='<h3>Comandas aguardando pagamento</h3>'+(list.length?list.map(c=>{
+   let inbox;
+   try{inbox=await fetchInbox();}
+   catch(realError){
+    /* Defeito 22:05 (b): a caixa real exige conta de cliente vinculada com
+       e-mail verificado. Na pré-visualização do salão a sessão é da equipe,
+       então a caixa real devolve EMAIL_NOT_VERIFIED. Nesse caso, e só nele,
+       a prévia usa o endpoint da equipe para o cliente escolhido — a caixa
+       real continua intacta e exigindo o vínculo do cliente. */
+    if(!previewId)throw realError;
+    try{inbox=await fetchPreviewInbox(previewId);}
+    catch(previewError){throw new Error('Conta do cliente: '+String(realError?.message||realError)+' · Prévia do salão: '+String(previewError?.message||previewError));}
+   }
+   const list=inbox.commands||[];
+   const previewNote=inbox.preview?'<p class="sub">Pré-visualização do salão — cobranças de '+escHtml(inbox.client?.name||window.__EDDU_CLIENT_PREVIEW_NAME||'cliente selecionado')+'.</p>':'';
+   node.innerHTML='<h3>Comandas aguardando pagamento</h3>'+previewNote+(list.length?list.map(c=>{
     const items=Array.isArray(c.items)?c.items:[];
     return '<article class="card" style="margin:10px 0"><div class="row"><b>Comanda '+escHtml(String(c.command_id).slice(0,8))+'</b><b>'+brl(c.total)+'</b></div>'+
      '<p>'+items.map(i=>escHtml(i.description)+' × '+escHtml(i.quantity)).join(' · ')+'</p>'+
      (Number(c.discount||0)>0?'<p>Desconto: − '+brl(c.discount)+' '+escHtml(c.discount_reason||'')+'</p>':'')+
-     '<p class="sub">Gateway: '+escHtml(c.gateway||'')+' · '+escHtml(c.method||'')+'</p>'+
+     (c.payment_id?'<p class="sub">Gateway: '+escHtml(c.gateway||'')+' · '+escHtml(c.method||'')+'</p>':'<p class="sub">A comanda foi fechada e aguarda o salão gerar a cobrança.</p>')+
      (c.checkout_url?'<button type="button" class="btn primary full" data-eddu-client-pay="'+escHtml(c.checkout_url)+'">Pagar agora</button>':
       (c.qr_code_base64?'<img alt="QR Code PIX" style="width:min(260px,100%);display:block;margin:12px auto" src="data:image/png;base64,'+escHtml(c.qr_code_base64)+'">':'')+
-      (c.qr_code?'<textarea readonly style="width:100%;min-height:90px">'+escHtml(c.qr_code)+'</textarea>':'<p class="sub">Aguardando link do gateway.</p>'))+
+      (c.qr_code?'<textarea readonly style="width:100%;min-height:90px">'+escHtml(c.qr_code)+'</textarea>':'<p class="sub">Aguardando o link de pagamento do salão.</p>'))+
      '</article>';
    }).join(''):'<p class="sub">Você não possui cobranças pendentes.</p>');
   }catch(error){node.innerHTML='<p class="sub">Não foi possível carregar as cobranças: '+escHtml(error.message)+'</p>';}

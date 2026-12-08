@@ -33,7 +33,8 @@ export async function onRequestGet({request,env}){
  `;
  const notifications=await sql`SELECT id,type,title,message,metadata,read_at,created_at
    FROM public.notifications WHERE user_id=${user.id} ORDER BY created_at DESC LIMIT 50`;
- return json({ok:true,client,appointments,commands,notifications});
+ const loyalty=await sql`SELECT points_balance FROM public.loyalty_accounts WHERE client_id=${client.id} LIMIT 1`;
+ return json({ok:true,client,appointments,commands,notifications,loyaltyPoints:loyalty.length?Number(loyalty[0].points_balance||0):0});
 }
 export async function onRequestPatch({request,env}){
  if(!env.NEON_DATABASE_URL)return json({ok:false,error:'DATABASE_NOT_CONFIGURED'},503);
