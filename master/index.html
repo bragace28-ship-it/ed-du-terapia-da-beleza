@@ -3406,6 +3406,40 @@ views.payables=()=>`<h2>Contas a pagar</h2><div class="option" onclick="openShee
 #eddu-home-fab:active{transform:translateY(2px);box-shadow:0 4px 10px rgba(0,0,0,.5),0 1px 0 #7a5f12}
 body.sheet-open #eddu-home-fab,body:has(#client.active) #eddu-home-fab{display:flex}
 </style>
+<style id="eddu-redesign-homes">
+/* ED & DU — Redesign das telas iniciais (dez/2026, qa/redesign-homes-20261207): só estética, mesmos itens e destinos. Nenhuma geometria dos elementos posicionados do cliente (top/height) muda. */
+.eddu-hub{position:relative;background:radial-gradient(90% 34% at 50% 0%,rgba(243,217,122,.20),rgba(243,217,122,0) 70%),radial-gradient(70% 45% at 12% 22%,rgba(139,92,246,.30),rgba(139,92,246,0) 70%),radial-gradient(70% 45% at 88% 30%,rgba(217,70,239,.20),rgba(217,70,239,0) 70%),radial-gradient(120% 60% at 50% 0%,#3d1e63 0%,#22103d 45%,#150829 100%)}
+.eddu-hub::before{content:"";position:absolute;inset:0;pointer-events:none;opacity:.55;background-image:radial-gradient(1.5px 1.5px at 12px 24px,rgba(255,255,255,.9) 50%,transparent 52%),radial-gradient(1px 1px at 68px 90px,rgba(255,255,255,.7) 50%,transparent 52%),radial-gradient(1.5px 1.5px at 140px 40px,rgba(243,217,122,.9) 50%,transparent 52%),radial-gradient(1px 1px at 200px 130px,rgba(255,255,255,.6) 50%,transparent 52%),radial-gradient(1.5px 1.5px at 40px 170px,rgba(255,255,255,.75) 50%,transparent 52%),radial-gradient(1px 1px at 250px 70px,rgba(216,180,254,.85) 50%,transparent 52%);background-size:280px 210px}
+.eddu-hub>*{position:relative;z-index:1}
+.eddu-hub-lotus{animation:edduRedesignLotus 7s ease-in-out infinite}
+@keyframes edduRedesignLotus{0%,100%{transform:scale(1);filter:drop-shadow(0 0 26px rgba(212,175,55,.65)) drop-shadow(0 6px 14px rgba(0,0,0,.55))}50%{transform:scale(1.03);filter:drop-shadow(0 0 34px rgba(212,175,55,.85)) drop-shadow(0 6px 14px rgba(0,0,0,.55))}}
+.eddu-hub-brand{background:linear-gradient(180deg,#fff8d6 0%,#f9e08a 30%,#e6c453 55%,#c39a2e 80%,#a8821f 100%);-webkit-background-clip:text;background-clip:text;letter-spacing:3px}
+.eddu-hub-sub::after{content:"";display:block;width:64px;height:2px;margin:8px auto 0;background:linear-gradient(90deg,transparent,#d4af37,transparent);border-radius:2px}
+.eddu-hub-title{background:linear-gradient(180deg,#ffffff 0%,#e6dcff 100%);-webkit-background-clip:text;background-clip:text;color:transparent;font-weight:700}
+.eddu-hub-tag{color:#d9cdf5}
+.eddu-hub-btn{border-radius:24px;background:linear-gradient(165deg,#fdf3c0 0%,#f6dd85 28%,#e3c25a 55%,#c39a2e 82%,#a8821f 100%);box-shadow:0 14px 26px rgba(0,0,0,.5),0 3px 0 #7a5f12,inset 0 2px 0 rgba(255,255,255,.85),inset 0 -3px 6px rgba(120,85,0,.4);animation:edduRedesignHubFloat 6s ease-in-out infinite}
+@keyframes edduRedesignHubFloat{0%,100%{transform:translateY(-2px)}50%{transform:translateY(-4px)}}
+.eddu-hub-ico{display:flex;align-items:center;justify-content:center;width:48px;height:48px;border-radius:50%;background:rgba(255,255,255,.28);box-shadow:inset 0 1px 0 rgba(255,255,255,.55),0 2px 6px rgba(60,35,0,.28);font-size:26px;filter:none}
+.eddu-hub-wa{background:linear-gradient(180deg,rgba(243,217,122,.22),rgba(212,175,55,.10));border:1.5px solid rgba(243,217,122,.65);box-shadow:0 8px 20px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.25)}
+.eddu-hub-foot{color:#b3a3d6;letter-spacing:.6px}
+@media (prefers-reduced-motion:reduce){.eddu-hub-btn{animation:none!important;transform:none}.eddu-hub-lotus{animation:none!important}}
+/* Home do cliente — só visual: nenhum top/height/left/width/position muda. */
+#client .client-actions-v11{background:linear-gradient(180deg,#ffffff,#faf7fd)!important;border-radius:26px!important;box-shadow:0 10px 28px rgba(67,33,94,.14),0 0 0 1px rgba(118,32,183,.07),inset 0 1px 0 #fff!important}
+#client .referral-v11{background:linear-gradient(90deg,#7c1fc4,#a92fe0)!important;box-shadow:0 6px 16px rgba(124,31,196,.35),inset 0 1px 0 rgba(255,255,255,.25)!important}
+#client .book-v11{background:linear-gradient(90deg,#8a1fd0,#b538e8)!important;box-shadow:0 6px 16px rgba(143,34,215,.35),inset 0 1px 0 rgba(255,255,255,.25)!important}
+#client .appt-v11{background:#f6edff!important;border:1.5px solid #8a2be2!important;color:#5c1c87!important}
+#client .shortcuts-v11{background:linear-gradient(180deg,#fff,#faf7fd)!important}
+#client .shortcut-v11{border:1px solid #ece4f2!important;border-radius:20px!important;background:linear-gradient(180deg,#fff,#f8f3fd)!important;box-shadow:0 6px 16px rgba(72,31,93,.10),inset 0 1px 0 #fff!important}
+#client .shortcut-v11 .sicon{background:linear-gradient(145deg,#b45ce8,#7c1fc4)!important;color:#fff!important;box-shadow:0 4px 10px rgba(124,31,196,.35)!important}
+#client .shortcut-v11 .sicon.green{background:linear-gradient(145deg,#7ed957,#2fae4e)!important;color:#fff!important;box-shadow:0 4px 10px rgba(47,174,78,.35)!important}
+#client .shortcut-v11 b{color:#3d1c58!important}
+#client .shortcut-v11 small{color:#7a6f85!important}
+#client .shortcut-v11 i{color:#8a2be2!important}
+#client .client-bottom-nav-v20{background:rgba(255,255,255,.98)!important;box-shadow:0 -8px 24px rgba(48,24,65,.10)!important}
+#client .client-bottom-nav-v20 button.active{background:linear-gradient(180deg,#f3e6ff,#ecd9ff)!important;box-shadow:inset 0 0 0 1px rgba(103,32,162,.12)!important}
+#client .v44-header-action{box-shadow:0 6px 16px rgba(72,31,93,.22)!important}
+#client .v44-header-profile{border-color:#d4af37!important;box-shadow:0 6px 16px rgba(72,31,93,.22),0 0 0 2px rgba(212,175,55,.35)!important}
+</style>
 <style id="eddu-portal-css">
 /* ED & DU — Portal cósmico de abertura (vinheta, dez/2026): céu, espiral galáxia neon (rosa/roxo/azul, ref. StockCake "Cosmic Neon Spiral"), lótus, mensagem do universo e Abracadabra. Toca 1x por dia por pessoa, antes do login. */
 #eddu-portal{position:fixed;inset:0;z-index:2147483647;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;overflow:hidden;cursor:pointer;background:radial-gradient(120% 90% at 50% 0%,#3d1e63 0%,#22103d 48%,#0d0419 100%);opacity:0;transition:opacity .6s ease;-webkit-tap-highlight-color:transparent}
