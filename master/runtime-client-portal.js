@@ -76,5 +76,137 @@
    await window.EDDU_CLIENT_REFRESH();loadNotices();
   }catch(error){window.toast?.('Aviso: '+String(error.message||error));}
  });
+/* ED & DU — identidade real do cliente (defeitos do teste 22:05, item c).
+   A home do cliente é uma arte estática com "Olá, Mariana." e "340 pontos"
+   gravados na imagem. Estes overlays cobrem os dados fictícios com o nome e
+   os pontos reais do cliente escolhido (prévia do salão ou conta vinculada).
+   Sem identidade conhecida, mostram "Olá!" e "—": nunca um nome ou saldo
+   inventado. Os documentos também passam a vir do Neon (termos e anamneses
+   do cliente), com estado vazio quando não há registros. */
+(function clientIdentityOverlays(){
+ 'use strict';
+ const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ const fmtInt=v=>Number(v||0).toLocaleString('pt-BR');
+ function ensureStyles(){
+  if(document.getElementById('eddu-client-identity-css'))return;
+  const style=document.createElement('style');style.id='eddu-client-identity-css';
+  style.textContent=
+   '.eddu-identity-greeting{position:absolute;left:5%;top:17.2%;width:64%;height:5.8%;z-index:120;display:flex;align-items:center;background:linear-gradient(180deg,#fff,#fdfaff);border-radius:12px;padding:0 2%;box-sizing:border-box;font-weight:800;color:#2b1245;font-size:6.4vw;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}'+
+   '.eddu-identity-greeting .eddu-identity-name{color:#7b2fbe;overflow:hidden;text-overflow:ellipsis}'+
+   '.eddu-identity-points{position:absolute;left:5%;top:27.6%;width:90%;height:15.9%;z-index:120;background:#fff;border-radius:18px;box-shadow:0 6px 18px rgba(89,33,117,.10);border:1px solid rgba(111,50,151,.10);padding:2% 3.5%;box-sizing:border-box;color:#2b1245}'+
+   '.eddu-identity-points .eddu-ip-head{display:flex;align-items:center;gap:2%}'+
+   '.eddu-identity-points .eddu-ip-star{flex:0 0 auto;width:9vw;height:9vw;max-width:44px;max-height:44px;border-radius:50%;background:linear-gradient(145deg,#b53be8,#6e21b2);color:#fff;display:flex;align-items:center;justify-content:center;font-size:5vw}'+
+   '.eddu-identity-points .eddu-ip-label{font-size:2.7vw;font-weight:800;letter-spacing:.4px;color:#5b3a68}'+
+   '.eddu-identity-points .eddu-ip-value{font-size:7vw;font-weight:900;color:#5b1b86;line-height:1.05}'+
+   '.eddu-identity-points .eddu-ip-total{font-size:3.4vw;color:#6d6573;font-weight:700}'+
+   '.eddu-identity-points .eddu-ip-redeem{margin-left:auto;flex:0 0 auto;display:flex;align-items:center;gap:4px;border:1px solid #e3d3ee;border-radius:999px;background:#fbf6fe;color:#5b1b86;font-size:2.9vw;font-weight:800;padding:1.6vw 2.4vw;white-space:nowrap}'+
+   '.eddu-identity-points .eddu-ip-bar{height:8px;border-radius:99px;background:#efe9f2;margin-top:1.4%;overflow:hidden}'+
+   '.eddu-identity-points .eddu-ip-fill{height:100%;border-radius:99px;background:linear-gradient(90deg,#a92ddd,#22c55e)}'+
+   '.eddu-identity-points .eddu-ip-caption{font-size:2.9vw;color:#5b3a68;margin-top:1.2%;text-align:center}';
+  document.head.appendChild(style);
+ }
+ function currentClientIdentity(){
+  const previewId=window.__EDDU_CLIENT_PREVIEW_ID||null;
+  if(previewId){
+   const row=Array.isArray(window.data?.clients)?window.data.clients.find(x=>x.id===previewId):null;
+   return {id:previewId,name:row?.name||window.__EDDU_CLIENT_PREVIEW_NAME||null,source:'preview'};
+  }
+  if(window.__EDDU_USER_ROLE==='client'){
+   const c=window.__EDDU_CLIENT_DATA?.client||window.__EDDU_CLIENT_PROFILE||null;
+   return {id:c?.id||null,name:c?.name||null,source:'client'};
+  }
+  return null;
+ }
+ function currentLoyaltyPoints(identity){
+  if(!identity)return null;
+  if(identity.source==='preview'){
+   if(window.__EDDU_NEON_CONNECTED!==true)return null;
+   const rows=Array.isArray(window.data?.loyaltyAccounts)?window.data.loyaltyAccounts:[];
+   const row=rows.find(x=>x.client_id===identity.id);
+   return row?Number(row.points_balance||0):0;
+  }
+  const p=window.__EDDU_CLIENT_DATA?.loyaltyPoints;
+  return typeof p==='number'?p:null;
+ }
+ function staffName(){
+  const s=window.__EDDU_NEON_SESSION_DATA||{};
+  const name=s?.user?.name||s?.session?.user?.name||s?.data?.session?.user?.name||'';
+  return String(name||'').trim()||null;
+ }
+ function renderGreeting(host,identity){
+  ensureStyles();
+  if(!host)return;
+  let el=host.querySelector(':scope > .eddu-identity-greeting');
+  if(!el){el=document.createElement('div');el.className='eddu-identity-greeting';host.appendChild(el);}
+  const name=identity?.name||null;
+  el.innerHTML=name?('Olá, <span class="eddu-identity-name">'+esc(name)+'.</span>'):'Olá!';
+ }
+ function renderPoints(identity){
+  ensureStyles();
+  const host=document.getElementById('client');
+  if(!host)return;
+  let el=host.querySelector(':scope > .eddu-identity-points');
+  if(!el){el=document.createElement('div');el.className='eddu-identity-points';host.appendChild(el);}
+  const points=currentLoyaltyPoints(identity);
+  if(points===null){
+   el.innerHTML='<div class="eddu-ip-head"><span class="eddu-ip-star">★</span><span><span class="eddu-ip-label">PONTOS FIDELIDADE</span><br><span class="eddu-ip-value">—</span> <span class="eddu-ip-total">/ 1.000</span></span></div><div class="eddu-ip-bar"><div class="eddu-ip-fill" style="width:0%"></div></div><p class="eddu-ip-caption">Seus pontos aparecem aqui após o primeiro atendimento.</p>';
+   return;
+  }
+  const pct=Math.max(0,Math.min(100,points/10));
+  const caption=points>=1000?'Você já pode trocar seus pontos! 🎉':'Faltam '+fmtInt(1000-points)+' pontos para resgatar seu prêmio! ✨';
+  el.innerHTML='<div class="eddu-ip-head"><span class="eddu-ip-star">★</span><span><span class="eddu-ip-label">PONTOS FIDELIDADE</span><br><span class="eddu-ip-value">'+fmtInt(points)+'</span> <span class="eddu-ip-total">/ 1.000</span></span><span class="eddu-ip-redeem">🎁 Troque por R$ 100,00 ›</span></div><div class="eddu-ip-bar"><div class="eddu-ip-fill" style="width:'+pct+'%"></div></div><p class="eddu-ip-caption">'+esc(caption)+'</p>';
+ }
+ function update(){
+  const identity=currentClientIdentity();
+  renderGreeting(document.getElementById('client'),identity);
+  renderPoints(identity);
+  const points=currentLoyaltyPoints(identity);
+  if(typeof points==='number'&&window.state)window.state.points=points;
+  const oldHome=document.getElementById('eddu-old-home');
+  if(oldHome&&!oldHome.hidden){
+   const name=staffName();
+   renderGreeting(oldHome,name?{name}:null);
+  }
+ }
+ window.EDDU_CLIENT_IDENTITY_REFRESH=update;
+ window.addEventListener('eddu-client-data-loaded',()=>setTimeout(update,50));
+ window.addEventListener('eddu-neon-client-authenticated',()=>setTimeout(update,50));
+ window.addEventListener('eddu-neon-session-changed',()=>setTimeout(update,50));
+ window.addEventListener('eddu-neon-sync-complete',()=>setTimeout(update,50));
+ window.addEventListener('eddu-neon-data-loaded',event=>{
+  if(['clients','loyalty_accounts'].includes(event.detail?.entity))setTimeout(update,50);
+ });
+ setTimeout(update,400);
+})();
+
+/* Documentos do cliente a partir do Neon (defeito 22:05, item c): termos e
+   anamneses do cliente escolhido; estado vazio quando não há registros.
+   A lista fictícia ("Termo assinado · Mariana") não é mais exibida na área
+   do cliente nem na pré-visualização do salão. */
+(function clientDocumentsFromNeon(){
+ 'use strict';
+ const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ const priorDocuments=window.views?.documents;
+ if(!window.views)return;
+ window.views.documents=function(){
+  const previewId=window.__EDDU_CLIENT_PREVIEW_ID||null;
+  const isClient=window.__EDDU_USER_ROLE==='client';
+  if(!previewId&&!isClient)return typeof priorDocuments==='function'?priorDocuments():'<h2>Meus documentos</h2>';
+  const clientId=previewId||window.__EDDU_CLIENT_DATA?.client?.id||window.__EDDU_CLIENT_PROFILE?.id||null;
+  const terms=Array.isArray(window.data?.terms)?window.data.terms.filter(t=>!clientId||t.client_id===clientId):[];
+  const anamneses=Array.isArray(window.data?.anamneses)?window.data.anamneses.filter(a=>!clientId||a.client_id===clientId):[];
+  const dateOf=v=>{try{return new Date(v).toLocaleDateString('pt-BR')}catch(_){return ''}};
+  const rows=[];
+  for(const a of anamneses.slice().sort((x,y)=>String(y.created_at||'').localeCompare(String(x.created_at||'')))){
+   rows.push('<div class="option"><span><b>Anamnese e histórico</b><small>Registro do atendimento'+(a.created_at?' · '+esc(dateOf(a.created_at)):'')+'</small></span></div>');
+  }
+  for(const t of terms.slice().sort((x,y)=>String(y.created_at||'').localeCompare(String(x.created_at||'')))){
+   rows.push('<div class="option"><span><b>Termo de responsabilidade</b><small>'+esc(t.status||'Registrado')+(t.created_at?' · '+esc(dateOf(t.created_at)):'')+'</small></span></div>');
+  }
+  return '<h2>Meus documentos</h2><p class="sub">Documentos, termos e histórico do cliente.</p>'+
+   (rows.length?rows.join(''):'<p class="sub">Você ainda não possui documentos registrados.</p>');
+ };
+})();
+
  window.EDDU_CLIENT_PORTAL_RUNTIME_READY=true;
 })();
