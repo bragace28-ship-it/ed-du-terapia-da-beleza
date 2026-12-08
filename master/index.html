@@ -1113,8 +1113,8 @@ views.payables=()=>`<h2>Contas a pagar</h2><div class="option" onclick="openShee
   window.confirmBooking=async function(){
     var b=state.booking||{};
     if(!b.service||!b.hairLength||!b.professional){toast('Selecione serviço, tamanho e profissional');return;}
-    var date=(document.getElementById('bookingDate')||{}).value||b.dateInput||'';
-    var time=(document.getElementById('bookingTime')||{}).value||b.timeInput||'10:00';
+    var date=(document.getElementById('bookingDate')||{}).value||(document.getElementById('v26date')||{}).value||b.dateInput||b.date||'';
+    var time=(document.getElementById('bookingTime')||{}).value||(document.getElementById('v26time')||{}).value||b.timeInput||b.time||'10:00';
     if(!/^\d{4}-\d{2}-\d{2}$/.test(date)){toast('Escolha a data do atendimento');return;}
     var start=new Date(date+'T'+time+':00');
     if(!Number.isFinite(start.getTime())){toast('Data ou horário inválido');return;}
@@ -1146,6 +1146,7 @@ views.payables=()=>`<h2>Contas a pagar</h2><div class="option" onclick="openShee
     }
     var notesParts=[];
     if(desc)notesParts.push(desc);
+    if(b.notes)notesParts.push(String(b.notes).trim());
     if(photoRef)notesParts.push('[foto-ref:'+photoRef+']');
     else if(photoPending)notesParts.push('[foto-pendente]');
     try{
@@ -1156,8 +1157,11 @@ views.payables=()=>`<h2>Contas a pagar</h2><div class="option" onclick="openShee
       if(svc){try{await window.EDDU_NEON_API.insert('appointment_services',{appointment_id:saved.id,service_id:svc.id,price:Number(priceFor(serviceByName(b.service),b.hairLength)||0),duration_minutes:60});}catch(_){/* vínculo acessório; o agendamento já existe */}}
       await window.EDDU_NEON_SYNC?.();
       var s=serviceByName(b.service);
-      state.command.service=s.name;state.command.hairLength=b.hairLength;state.command.grossAmount=priceFor(s,b.hairLength);state.command.cost=s.cost;state.command.amount=state.command.grossAmount;state.command.discount=0;state.command.netAmount=state.command.grossAmount;
-      state.booking.confirmed=true;state.booking.date=start.toLocaleDateString('pt-BR')+' · '+time;state.booking.appointmentId=saved.id;
+      state.command.service=s.name;state.command.hairLength=b.hairLength;state.command.grossAmount=priceFor(s,b.hairLength);state.command.cost=s.cost;state.command.amount=state.command.grossAmount;state.command.discount=0;state.command.netAmount=state.command.grossAmount;state.command.notes=b.notes||'';
+      /* Correção dez/2026 — mantém b.date em ISO (AAAA-MM-DD): a tela ativa de
+         confirmação usa v26DateLabel(b.date) e quebraria com o texto
+         '10/12/2026 · 10:00'. A versão legível fica em b.dateLabel. */
+      state.booking.confirmed=true;state.booking.date=date;state.booking.time=time;state.booking.dateLabel=start.toLocaleDateString('pt-BR')+' · '+time;state.booking.appointmentId=saved.id;
       state.booking.refPhotoFile=null;state.booking.refPhotoName='';state.booking.refDesc='';
       setRefStatus(photoRef?'Foto de referência enviada — o profissional vê a foto no agendamento.':(photoPending?'Foto marcada como pendente (Drive não configurado).':''));
       openSheet('bookingConfirmed');
@@ -1236,6 +1240,9 @@ views.payments=()=>`<h2>Pagamentos</h2><p class="sub">Suas cobranças aparecem a
   };
   window.v26DateChanged=function(v){
     state.booking=state.booking||{}; state.booking.date=v; state.booking.time='';
+    /* Correção dez/2026 — o seletor aceitava ano 0020 digitado e o pedido era
+       registrado. Datas passadas são rejeitadas na hora, com mensagem clara. */
+    if(v && /^\d{4}-\d{2}-\d{2}$/.test(v) && v < new Date().toISOString().slice(0,10)){toast('Escolha uma data a partir de hoje.');state.booking.date='';render('booking');return;}
     if(v26IsClosedDay(v)){
       openSheet('closedDayNotice');
       render('booking');
@@ -1248,6 +1255,8 @@ views.payments=()=>`<h2>Pagamentos</h2><p class="sub">Suas cobranças aparecem a
   window.v26SelectProfessional=function(p){state.booking=state.booking||{};state.booking.professional=p;render('booking')};
   window.v26Confirm=function(){
     const b=state.booking||{}; if(!b.service||!b.professional||!b.date||!b.time){toast('Selecione serviço, profissional, data e horário');return}
+    /* Correção dez/2026 — rejeita data passada/absurda também neste caminho. */
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(b.date||'')||b.date<new Date().toISOString().slice(0,10)){toast('Escolha uma data a partir de hoje.');return}
     state.booking.confirmed=true;
     const s=byName(b.service); state.command=state.command||{}; state.command.service=b.service; state.command.hairLength=b.hairLength||''; state.command.grossAmount=s?.quote?0:(b.hairLength==='Longo'?s.long:s.base); state.command.amount=state.command.grossAmount; state.command.cost=s?.cost||0; state.command.netAmount=state.command.grossAmount; state.command.client=state.command.client||'Mariana'; state.command.notes=b.notes||'';
     openSheet('bookingConfirmed');
@@ -1274,8 +1283,9 @@ views.payments=()=>`<h2>Pagamentos</h2><p class="sub">Suas cobranças aparecem a
       <div class="catalog-note"><b>Horário normal:</b> 08:00 às 18:00. Para procedimentos com duração de 2 horas ou mais, o último horário normal é 17:00. Se você precisar de 18:00, solicite abaixo; o profissional avaliará a possibilidade.</div>
       <button class="btn full" onclick="v26Request18()">Solicitar último horário · 18:00</button>
       <h3>6. Informações ao profissional</h3><label>Observações</label><textarea id="v26notes" rows="4" placeholder="Escreva aqui informações importantes para o profissional..." oninput="v26NotesChanged(this.value)">${esc(b.notes||'')}</textarea>
+      <h3>7. Foto de referência (opcional)</h3><div class="card"><p class="sub">Tem uma foto do que você quer (ex.: corte + mechas)? Anexe aqui — o profissional vê a foto e a sua descrição no agendamento.</p><input id="bookingRefPhoto" type="file" accept="image/*" onchange="edduBookingRefPhotoChange(this)"><p class="sub" id="bookingRefPhotoName">${(b.refPhotoName)?('Foto escolhida: '+esc(b.refPhotoName)):'Nenhuma foto escolhida.'}</p><label>Descreva o que você quer</label><textarea id="bookingRefDesc" style="width:100%;min-height:80px;margin-top:5px;border:1px solid #dcd0e3;border-radius:11px;padding:12px;font:inherit" placeholder="Ex.: corte + mechas como na foto, com a cor mais clara nas pontas..." oninput="state.booking.refDesc=this.value">${esc(b.refDesc||'')}</textarea><p class="sub" id="bookingRefStatus"></p></div>
       <div class="card"><div class="row"><span>Serviço</span><b>${esc(b.service||'—')}</b></div><div class="row"><span>Valor do serviço</span><b>${s?.quote?'Orçamento após avaliação':money2(amount)}</b></div><div class="row"><span>Duração estimada</span><b>${duration} min</b></div></div>
-      <button class="btn primary full" onclick="v26Confirm()">✓ Confirmar agendamento</button>`;
+      <button class="btn primary full" onclick="confirmBooking()">✓ Confirmar agendamento</button>`;
   };
   views.bookingConfirmed=()=>{const b=state.booking||{},s=byName(b.service),amount=s?.quote?0:(b.hairLength==='Longo'?s?.long:s?.base);return `<h2>Solicitação de agendamento</h2><div class="card"><span class="badge-ok">✓ REGISTRADO</span><h3>${esc(b.service)}</h3><p class="sub">${esc(b.hairLength||'')} · ${esc(b.date? v26DateLabel(b.date):'')} · ${esc(b.time||'')} · ${esc(b.professional)}</p><div class="row"><span>Valor</span><b>${s?.quote?'A definir após avaliação':money2(amount)}</b></div>${b.notes?`<div class="row"><span>Observações</span><b>${esc(b.notes)}</b></div>`:''}${b.request18?`<div class="catalog-note">Pedido especial de 18:00: aguardando avaliação do profissional.</div>`:''}</div><p class="sub">Seu pedido foi registrado. Em dias não atendidos normalmente ou em horário excepcional, o profissional entrará em contato para confirmar.</p><button class="btn primary full" onclick="openSheet('appointments')">Ver meus agendamentos</button>`};
 

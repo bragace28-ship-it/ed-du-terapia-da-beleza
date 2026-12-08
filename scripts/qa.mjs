@@ -217,6 +217,13 @@ const activeBookingStart = html.lastIndexOf('views.booking=');
 const activeBookingView = activeBookingStart >= 0 ? html.slice(activeBookingStart, activeBookingStart + 5000) : '';
 if (!activeBookingView || activeBookingView.includes("Amanhã · 10:00"))
   throw new Error('Visitor booking must not keep the fake fixed "tomorrow 10:00" slot.');
+// Correção dez/2026 — a seção de foto estava só na definição sombreada; tem que estar na ativa.
+const activeBookingEnd = html.indexOf('views.bookingConfirmed=', activeBookingStart);
+const activeBookingFull = activeBookingStart >= 0 && activeBookingEnd > activeBookingStart ? html.slice(activeBookingStart, activeBookingEnd) : '';
+if (!activeBookingFull || !activeBookingFull.includes('bookingRefPhoto') || !activeBookingFull.includes('Foto de referência') || !activeBookingFull.includes('bookingRefDesc') || !activeBookingFull.includes('Descreva o que você quer') || !activeBookingFull.includes('confirmBooking()'))
+  throw new Error('Reference-photo section must live in the ACTIVE booking view and confirm through confirmBooking.');
+if (!activeBookingFull.includes('min="${minDate}"') || !html.includes('Escolha uma data a partir de hoje.'))
+  throw new Error('Active booking date must start today and reject past dates with a clear message.');
 if (!html.includes('edduAgendaReferenceHtml') || !html.includes('📷 referência'))
   throw new Error('Professional appointment view must show the client reference photo and description.');
 if (!photoDownloadSource.includes('[foto-ref:drive:') || !photoDownloadSource.includes('appointments WHERE notes LIKE'))

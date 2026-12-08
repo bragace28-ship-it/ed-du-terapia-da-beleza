@@ -54,6 +54,15 @@ check('Agendamento: data e horário reais', built.includes('bookingDate') && bui
 const activeBookingStart = built.lastIndexOf('views.booking=');
 const activeBookingView = activeBookingStart >= 0 ? built.slice(activeBookingStart, activeBookingStart + 5000) : '';
 check('Agendamento: sem o horário fixo falso', activeBookingView.length > 0 && !activeBookingView.includes('Amanhã · 10:00'));
+// Correção dez/2026 — a seção de foto estava só na definição sombreada; tem que estar na ativa.
+const activeBookingEnd = built.indexOf('views.bookingConfirmed=', activeBookingStart);
+const activeBookingFull = activeBookingStart >= 0 && activeBookingEnd > activeBookingStart ? built.slice(activeBookingStart, activeBookingEnd) : '';
+check('Agendamento: foto de referência NA TELA ATIVA', activeBookingFull.includes('bookingRefPhoto') && activeBookingFull.includes('Foto de referência') && activeBookingFull.includes('bookingRefDesc') && activeBookingFull.includes('Descreva o que você quer'));
+check('Agendamento: tela ativa confirma pelo confirmBooking', activeBookingFull.includes('confirmBooking()'));
+check('Agendamento: data mínima é hoje na tela ativa', activeBookingFull.includes('min="${minDate}"'));
+check('Agendamento: data passada rejeitada com mensagem clara', built.includes('Escolha uma data a partir de hoje.'));
+check('Agendamento: confirmBooking lê data/hora da tela ativa', built.includes("getElementById('v26date')") && built.includes("getElementById('v26time')"));
+check('Agendamento: data fica em ISO para a confirmação', built.includes('state.booking.date=date;state.booking.time=time;'));
 check('Agendamento: cria appointment real no Neon', built.includes("insert('appointments'") && built.includes("status:'requested'"));
 check('Agendamento: exige conta de cliente', built.includes('Entre com a sua conta de cliente para agendar.'));
 check('Profissional: bloco de referência na edição', built.includes('edduAgendaReferenceHtml') && built.includes('Referência do cliente'));
