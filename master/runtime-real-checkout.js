@@ -185,7 +185,11 @@ window.__edduSelectGateway=function(gateway,method,installments){
    if(!confirmedCommand||String(confirmedCommand.status||'').toLowerCase()!=='payment_pending')throw new Error('O gateway criou a cobrança, mas a comanda não confirmou o status de pagamento pendente no Neon.');
    window.dispatchEvent(new CustomEvent('eddu-neon-data-changed',{detail:{operation:'update',entity:'commands',row:confirmedCommand}}));
    if(d.checkoutUrl){
-    const info=document.getElementById('v52CheckoutInfo');if(info)info.textContent='Cobrança criada. O cliente já pode abrir o checkout pelo aplicativo ED & DU. Aguardando confirmação do pagamento.';
+    const info=document.getElementById('v52CheckoutInfo');
+    const phone=String(p.client?.phone||'').replace(/[^0-9]/g,'');
+    const message=encodeURIComponent('Olá '+(p.client?.name||'')+'! Segue o link para pagamento da sua comanda ED & DU: '+d.checkoutUrl);
+    const wa=phone?'https://wa.me/'+(phone.startsWith('55')?phone:'55'+phone)+'?text='+message:'';
+    if(info)info.innerHTML='Cobrança criada. O cliente pode pagar pelo portal ED & DU ou pelo link abaixo.<p><a href="'+esc(d.checkoutUrl)+'" target="_blank" rel="noopener">Abrir link de pagamento</a></p>'+(wa?'<p><a href="'+wa+'" target="_blank" rel="noopener">Compartilhar pelo WhatsApp</a></p>':'<p class="sub">Telefone do cliente não cadastrado; copie o link e compartilhe manualmente.</p>')+'<p class="sub">Aguardando confirmação automática do gateway.</p>';
     toast('Cobrança criada e disponibilizada para o cliente no aplicativo.');
    }else if(d.qrCode||d.qrCodeBase64){
     const info=document.getElementById('v52CheckoutInfo');
