@@ -35,7 +35,7 @@ function enabled(env,g){
  if(g==='PagBank')return !!String(env.PAGBANK_TOKEN||'').trim();
  if(g==='Stripe')return !!String(env.STRIPE_SECRET_KEY||'').trim();
  if(g==='Asaas')return !!String(env.ASAAS_API_KEY||'').trim();
- if(g==='PicPay')return !!String(env.PICPAY_CLIENT_ID||'').trim()&&!!String(env.PICPAY_CLIENT_SECRET||'').trim();
+ if(g==='PicPay')return !!String(env.PICPAY_CLIENT_ID||'').trim()&&!!String(env.PICPAY_CLIENT_SECRET||'').trim()&&!!String(env.PICPAY_WEBHOOK_TOKEN||env.PICPAY_NOTIFICATION_TOKEN||'').trim();
  return false;
 }
 function estimate(amount,gateway,method,installments,env){
@@ -89,6 +89,7 @@ async function createAsaas({env,origin,commandId,amount,method,installments,cust
 async function createPicPay({env,origin,commandId,amount,method,installments,customer,reference}){
  const id=String(env.PICPAY_CLIENT_ID||'').trim(),secret=String(env.PICPAY_CLIENT_SECRET||'').trim();
  if(!id||!secret)throw new Error('PicPay não configurado no Cloudflare.');
+ if(!String(env.PICPAY_WEBHOOK_TOKEN||env.PICPAY_NOTIFICATION_TOKEN||'').trim())throw new Error('Checkout PicPay ainda não liberado: configure o token de notificação do PicPay em PICPAY_WEBHOOK_TOKEN no Cloudflare antes de criar cobranças reais.');
  if(!['pix','card'].includes(method))throw new Error('PicPay Checkout aceita PIX e cartão neste fluxo.');
  const base=String(env.PICPAY_API_BASE||'https://ecommerce-api.svcp.picpay.com').trim().replace(/\/+$/,'').replace(/\/v1$/i,'');
  const tokenResponse=await fetch(base+'/oauth2/token',{method:'POST',headers:{Accept:'application/json','Content-Type':'application/json','User-Agent':'EDDU-Terapia-da-Beleza/1.0'},body:JSON.stringify({grant_type:'client_credentials',client_id:id,client_secret:secret}),signal:AbortSignal.timeout(15000)});
@@ -171,7 +172,7 @@ async function providerDiagnostics(env){
     const probe=await fetchJson(base+'/v1/checkout',{method:'POST',headers:{Accept:'application/json','Content-Type':'application/json',Authorization:'Bearer '+auth.data.access_token,'User-Agent':'EDDU-Terapia-da-Beleza/1.0'},body:'{}'});
     checkoutProbe={httpStatus:probe.response.status,apiAccessConfirmed:probe.response.status===400||probe.response.status===422,validationMessage:probe.data?.message||probe.data?.errors?.[0]?.message||null};
    }
-   results.PicPay={configured:true,authenticated:auth.response.ok&&!!auth.data?.access_token,environment:base.includes('ppay.me')?'sandbox':'production',httpStatus:auth.response.status,tokenExpiresInSeconds:auth.data?.expires_in||300,checkoutProbe,error:auth.response.ok?null:(auth.data?.message||auth.data?.error_description||'PicPay recusou as credenciais Checkout.')};
+   results.PicPay={configured:true,authenticated:auth.response.ok&&!!auth.data?.access_token,webhookTokenConfigured:!!String(env.PICPAY_WEBHOOK_TOKEN||env.PICPAY_NOTIFICATION_TOKEN||'').trim(),readyForRealCheckout:auth.response.ok&&!!auth.data?.access_token&&!!String(env.PICPAY_WEBHOOK_TOKEN||env.PICPAY_NOTIFICATION_TOKEN||'').trim(),environment:base.includes('ppay.me')?'sandbox':'production',httpStatus:auth.response.status,tokenExpiresInSeconds:auth.data?.expires_in||300,checkoutProbe,error:auth.response.ok?null:(auth.data?.message||auth.data?.error_description||'PicPay recusou as credenciais Checkout.')};
   }catch(error){results.PicPay={configured:true,authenticated:false,error:String(error?.message||'Falha de rede ao consultar PicPay.').slice(0,240)};}
  }else results.PicPay={configured:false,authenticated:false,error:'PICPAY_CLIENT_ID ou PICPAY_CLIENT_SECRET ausente no Cloudflare.'};
  const pagToken=String(env.PAGBANK_TOKEN||'').trim().replace(/^Bearer\s+/i,'').trim();
