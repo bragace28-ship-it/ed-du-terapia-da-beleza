@@ -178,6 +178,7 @@ export async function onRequestPost({request,env}){
           metadata=COALESCE(metadata,'{}'::jsonb)||$4::jsonb,updated_at=now()
     WHERE id=$1 AND command_id=$2 AND gateway='Nubank'
       AND upper(status)='AWAITING_MANUAL_CONFIRMATION'
+      AND EXISTS(SELECT 1 FROM public.commands current_command WHERE current_command.id=$2 AND abs(current_command.total-$5)<=0.01)
     RETURNING *
    ), fin AS (
     UPDATE public.financial_transactions f
