@@ -304,6 +304,9 @@ if (!paymentApiSource.includes("u.searchParams.get('mode')==='diagnose'") ||
     !paymentApiSource.includes("/myAccount/status/") ||
     !paymentApiSource.includes("/public-keys/webhook"))
   throw new Error('Payment diagnostics must authenticate each provider without creating charges.');
+if (!paymentApiSource.includes("const checkoutAccess=checkoutResponse.status===400&&checkoutData?.error?.type==='invalid_request_error'") ||
+    !paymentApiSource.includes("authenticated:accountResponse.ok||checkoutAccess"))
+  throw new Error('Stripe diagnostic must validate restricted keys with the Checkout endpoint when account-read scope is unavailable.');
 if (!paymentApiSource.includes(".replace(/^Bearer\\s+/i,'')"))
   throw new Error('PagBank token normalization must remove an accidentally copied Bearer prefix.');
 if (!paymentApiSource.includes("base+'/checkouts'") ||
