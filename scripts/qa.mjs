@@ -318,4 +318,7 @@ if (!assistantRuntimeSource.includes('isStaffSession') ||
     !assistantRuntimeSource.includes('b.hidden = !isStaffSession()')) {
   throw new Error('Assistant entry point must stay hidden until a valid staff session exists.');
 }
+if (assistantRuntimeSource.includes('limite diário gratuito') || assistantRuntimeSource.includes('faixa gratuita do Workers AI') || assistantApiSource.includes('10.000 Neurons/dia')) {
+  throw new Error('Assistant cannot claim an obsolete free usage tier or cost behavior.');
+}
 console.log('Portal first paint, quick-access restoration and Workers AI wiring QA: PASS');
