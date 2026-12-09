@@ -22,6 +22,7 @@ const payablesApiSource = await readFile('functions/api/payables.js','utf8');
 const clientSessionApiSource = await readFile('functions/api/client/session.js','utf8');
 const clientLinkApiSource = await readFile('functions/api/client/link.js','utf8');
 const clientDashboardApiSource = await readFile('functions/api/client/dashboard.js','utf8');
+const picpayGatewayMigrationSource = await readFile('db/006_picpay_gateway_config.sql','utf8');
 
 const commandApiSourceForQA = await readFile('functions/api/commands.js','utf8');
 
@@ -362,3 +363,10 @@ if (!commandCheckoutSource.includes("g==='PicPay'") ||
     !commandCheckoutSource.includes('PicPay Checkout'))
   throw new Error('Gateway checkout UI must show the PicPay hosted Checkout option.');
 console.log('PicPay Checkout Standard + Neon settlement QA: PASS');
+
+
+if (!picpayGatewayMigrationSource.includes("gateway IN ('stripe', 'pagbank', 'asaas', 'picpay')") ||
+    !picpayGatewayMigrationSource.includes("('picpay', true, true, true, false, '{}'::jsonb)") ||
+    !picpayGatewayMigrationSource.includes('ON CONFLICT (gateway) DO NOTHING'))
+  throw new Error('Neon gateway configuration migration must allow PicPay and register its verified checkout methods without inventing fee rates.');
+console.log('PicPay Neon gateway catalog migration QA: PASS');
