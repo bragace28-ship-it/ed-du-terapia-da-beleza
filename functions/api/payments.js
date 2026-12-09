@@ -33,8 +33,8 @@ const VERIFIED_GATEWAY_RATES={
 };
 function enabled(env,g){
  if(g==='PagBank')return !!String(env.PAGBANK_TOKEN||'').trim();
- if(g==='Stripe')return !!String(env.STRIPE_SECRET_KEY||'').trim();
- if(g==='Asaas')return !!String(env.ASAAS_API_KEY||'').trim();
+ if(g==='Stripe')return !!String(env.STRIPE_SECRET_KEY||'').trim()&&!!String(env.STRIPE_WEBHOOK_SECRET||'').trim()&&!!String(env.STRIPE_WEBHOOK_ENDPOINT_ID||'').trim();
+ if(g==='Asaas')return !!String(env.ASAAS_API_KEY||'').trim()&&!!String(env.ASAAS_WEBHOOK_TOKEN||'').trim();
  if(g==='PicPay')return !!String(env.PICPAY_CLIENT_ID||'').trim()&&!!String(env.PICPAY_CLIENT_SECRET||'').trim()&&!!String(env.PICPAY_WEBHOOK_TOKEN||env.PICPAY_NOTIFICATION_TOKEN||'').trim();
  return false;
 }
@@ -64,6 +64,7 @@ async function createPagBank({env,origin,commandId,amount,method,installments,cu
 }
 async function createStripe({env,origin,commandId,amount,installments,description,reference,customer}){
   const key=String(env.STRIPE_SECRET_KEY||'').trim();if(!key)throw new Error('Stripe não configurado no servidor.');
+  if(!String(env.STRIPE_WEBHOOK_SECRET||'').trim()||!String(env.STRIPE_WEBHOOK_ENDPOINT_ID||'').trim())throw new Error('Stripe Checkout bloqueado: configure o endpoint e o segredo do webhook no Cloudflare antes de cobrar.');
   const p=new URLSearchParams();p.set('mode','payment');p.set('success_url',origin+'/?payment=success&command='+encodeURIComponent(commandId));p.set('cancel_url',origin+'/?payment=cancelled&command='+encodeURIComponent(commandId));p.set('client_reference_id',commandId||reference);p.set('line_items[0][price_data][currency]','brl');p.set('line_items[0][price_data][product_data][name]','ED & DU | Terapia da Beleza');p.set('line_items[0][price_data][product_data][description]',description);p.set('line_items[0][price_data][unit_amount]',String(Math.round(amount*100)));p.set('line_items[0][quantity]','1');p.set('metadata[command_id]',commandId||'');
   if(validEmail(customer?.email))p.set('customer_email',clean(customer.email));
   // Checkout Sessions now relies on Dashboard-managed dynamic payment methods.
@@ -75,6 +76,7 @@ async function createStripe({env,origin,commandId,amount,installments,descriptio
 }
 async function createAsaas({env,origin,commandId,amount,method,installments,customer,reference}){
   const key=String(env.ASAAS_API_KEY||'').trim();if(!key)throw new Error('Asaas não configurado no servidor.');
+  if(!String(env.ASAAS_WEBHOOK_TOKEN||'').trim())throw new Error('Asaas Checkout bloqueado: ASAAS_WEBHOOK_TOKEN não está configurado no Cloudflare.');
   const base=String(env.ASAAS_BASE_URL||'https://api.asaas.com/v3').trim().replace(/\/$/,'');
   const payload={billingTypes:[method==='pix'?'PIX':method==='wallet'?'WALLET':'CREDIT_CARD'],chargeTypes:[method==='card'&&installments>1?'INSTALLMENT':'DETACHED'],minutesToExpire:60,externalReference:reference,callback:{successUrl:origin+'/?payment=success&command='+encodeURIComponent(commandId),cancelUrl:origin+'/?payment=cancelled&command='+encodeURIComponent(commandId),expiredUrl:origin+'/?payment=expired&command='+encodeURIComponent(commandId)},items:[{externalReference:commandId||reference,name:'ED & DU | Terapia da Beleza',description:'Comanda '+commandId,quantity:1,value:amount}]};
   if(method==='card'&&installments>1)payload.installment={maxInstallmentCount:installments};
@@ -83,7 +85,7 @@ async function createAsaas({env,origin,commandId,amount,method,installments,cust
   if(validEmail(customer.email))payload.customerData={...(customer.name?{name:customer.name}:{}),email:clean(customer.email),...(customer.phone?{phone:customer.phone}:{}),...(customer.document?{cpfCnpj:digits(customer.document)}:{})};
   const r=await fetch(base+'/checkouts',{method:'POST',headers:{accept:'application/json','content-type':'application/json',access_token:key,'Idempotency-Key':reference,'user-agent':'EDDU-Terapia-da-Beleza/1.0'},body:JSON.stringify(payload)});
   const data=await r.json().catch(()=>({}));if(!r.ok)throw new Error('Asaas HTTP '+r.status+': '+(data?.errors?.[0]?.description||data?.message||'Checkout recusado.'));
-  const url=String(data?.link||((base.includes('sandbox')?'https://sandbox.asaas.com':'https://asaas.com')+'/checkoutSession/show?id='+encodeURIComponent(data.id||'')));if(!data?.id)throw new Error('Asaas não retornou o checkout.');
+  const url=String(data?.link||'').trim();if(!data?.id)throw new Error('Asaas não retornou o identificador do Checkout.');if(!/^https:\/\//i.test(url))throw new Error('Asaas criou o Checkout, mas não retornou um link HTTPS válido.');
   return {checkoutUrl:url,externalId:String(data.id),providerData:data};
 }
 async function createPicPay({env,origin,commandId,amount,method,installments,customer,reference}){
@@ -127,7 +129,7 @@ async function createPicPay({env,origin,commandId,amount,method,installments,cus
 }
 
 
-async function providerDiagnostics(env){
+async function providerDiagnostics(env,origin){
  const results={};
  const fetchJson=async(url,init={})=>{
   const response=await fetch(url,{...init,signal:AbortSignal.timeout(12000)});
@@ -138,12 +140,25 @@ async function providerDiagnostics(env){
   try{
    const key=String(env.STRIPE_SECRET_KEY||'').trim();
    const headers={Authorization:'Bearer '+key,'User-Agent':'EDDU-Terapia-da-Beleza/1.0'};
-   const [{response:accountResponse,data:accountData,requestId},{response:checkoutResponse,data:checkoutData,requestId:checkoutRequestId}]=await Promise.all([
+   const [{response:accountResponse,data:accountData,requestId},{response:checkoutResponse,data:checkoutData,requestId:checkoutRequestId},{response:webhookResponse,data:webhookData}]=await Promise.all([
     fetchJson('https://api.stripe.com/v1/account',{headers}),
-    fetchJson('https://api.stripe.com/v1/checkout/sessions',{method:'POST',headers:{...headers,'Content-Type':'application/x-www-form-urlencoded'},body:''})
+    fetchJson('https://api.stripe.com/v1/checkout/sessions',{method:'POST',headers:{...headers,'Content-Type':'application/x-www-form-urlencoded'},body:''}),
+    fetchJson('https://api.stripe.com/v1/webhook_endpoints?limit=100',{headers})
    ]);
    const checkoutAccess=checkoutResponse.status===400&&checkoutData?.error?.type==='invalid_request_error';
-   results.Stripe={configured:true,authenticated:accountResponse.ok||checkoutAccess,accountInfoAvailable:accountResponse.ok,httpStatus:accountResponse.status,accountId:accountResponse.ok?accountData.id:null,livemode:accountResponse.ok?!!accountData.livemode:null,chargesEnabled:accountResponse.ok?!!accountData.charges_enabled:null,payoutsEnabled:accountResponse.ok?!!accountData.payouts_enabled:null,requestId,checkoutProbe:{httpStatus:checkoutResponse.status,apiAccessConfirmed:checkoutAccess,requestId:checkoutRequestId,errorType:checkoutData?.error?.type||null,errorCode:checkoutData?.error?.code||null,message:checkoutData?.error?.message||null}};
+   const endpoints=Array.isArray(webhookData?.data)?webhookData.data:[];
+   const expectedUrl=String(origin||'').replace(/\\/+$/,'')+'/api/webhooks/stripe';
+   const endpoint=endpoints.find(x=>String(x?.url||'').replace(/\\/+$/,'')===expectedUrl)||null;
+   const enabledEvents=Array.isArray(endpoint?.enabled_events)?endpoint.enabled_events:[];
+   const requiredEvents=['checkout.session.completed','checkout.session.async_payment_succeeded'];
+   const missingEvents=requiredEvents.filter(x=>!enabledEvents.includes('*')&&!enabledEvents.includes(x));
+   const webhookSecretConfigured=!!String(env.STRIPE_WEBHOOK_SECRET||'').trim();
+   const webhookEndpointIdConfigured=!!String(env.STRIPE_WEBHOOK_ENDPOINT_ID||'').trim();
+   const webhookEndpointFound=!!endpoint&&(!webhookEndpointIdConfigured||String(endpoint.id)===String(env.STRIPE_WEBHOOK_ENDPOINT_ID));
+   const webhookEndpointActive=webhookEndpointFound&&endpoint.status==='enabled'&&missingEvents.length===0;
+   const apiAuthenticated=accountResponse.ok||checkoutAccess;
+   results.Stripe={configured:true,authenticated:apiAuthenticated,accountInfoAvailable:accountResponse.ok,httpStatus:accountResponse.status,accountId:accountResponse.ok?accountData.id:null,livemode:accountResponse.ok?!!accountData.livemode:null,chargesEnabled:accountResponse.ok?!!accountData.charges_enabled:null,payoutsEnabled:accountResponse.ok?!!accountData.payouts_enabled:null,requestId,webhookSecretConfigured,webhookEndpointIdConfigured,webhookRegistryAccessible:webhookResponse.ok,webhookEndpointFound,webhookEndpointActive,webhookEventsMissing:missingEvents,webhookEndpointUrl:expectedUrl,readyForRealCheckout:apiAuthenticated&&webhookSecretConfigured&&webhookEndpointIdConfigured&&webhookEndpointActive,checkoutProbe:{httpStatus:checkoutResponse.status,apiAccessConfirmed:checkoutAccess,requestId:checkoutRequestId,errorType:checkoutData?.error?.type||null,errorCode:checkoutData?.error?.code||null,message:checkoutData?.error?.message||null},webhookProbe:{httpStatus:webhookResponse.status,endpointCount:endpoints.length,endpointFound:webhookEndpointFound,endpointActive:webhookEndpointActive,permissionRequired:webhookResponse.status===403?'webhook_read':null}};
+
   }catch(error){results.Stripe={configured:true,authenticated:false,error:String(error?.message||'Falha de rede ao consultar Stripe.').slice(0,240)};}
  }else results.Stripe={configured:false,authenticated:false,error:'STRIPE_SECRET_KEY ausente.'};
  if(String(env.ASAAS_API_KEY||'').trim()){
@@ -153,11 +168,20 @@ async function providerDiagnostics(env){
   const checks=await Promise.all(bases.map(async base=>{
    try{
     const headers={accept:'application/json',access_token:key,'user-agent':'EDDU-Terapia-da-Beleza/1.0'};
-    const [{response,data},{response:checkoutResponse,data:checkoutData}]=await Promise.all([
+    const [{response,data},{response:checkoutResponse,data:checkoutData},{response:webhookResponse,data:webhookData}]=await Promise.all([
      fetchJson(base+'/myAccount/status/',{headers}),
-     fetchJson(base+'/checkouts',{method:'POST',headers:{...headers,'content-type':'application/json'},body:'{}'})
+     fetchJson(base+'/checkouts',{method:'POST',headers:{...headers,'content-type':'application/json'},body:'{}'}),
+     fetchJson(base+'/webhooks?offset=0&limit=100',{headers})
     ]);
-    return {base:base.includes('sandbox')?'sandbox':base.includes('api.asaas.com')?'production':'custom',authenticated:response.ok,httpStatus:response.status,accountStatus:response.ok?(data?.status?.general||data?.general||null):null,commercialInfo:response.ok?(data?.status?.commercialInfo||data?.commercialInfo||null):null,checkoutProbe:{httpStatus:checkoutResponse.status,apiAccessConfirmed:checkoutResponse.status===400,errors:checkoutData?.errors?.slice?.(0,2)||[],message:checkoutData?.message||null},error:response.ok?null:(data?.errors?.[0]?.description||data?.message||'Asaas não aceitou a credencial neste ambiente.')};
+    const registered=Array.isArray(webhookData?.data)?webhookData.data:[];
+    const expectedUrl=String(origin||'').replace(/\\/+$/,'')+'/api/webhooks/asaas';
+    const webhook=registered.find(x=>String(x?.url||'').replace(/\\/+$/,'')===expectedUrl)||null;
+    const events=Array.isArray(webhook?.events)?webhook.events:[];
+    const requiredEvents=['CHECKOUT_PAID','CHECKOUT_CANCELED','CHECKOUT_EXPIRED'];
+    const missingEvents=requiredEvents.filter(x=>!events.includes(x));
+    const webhookTokenConfigured=!!String(env.ASAAS_WEBHOOK_TOKEN||'').trim();
+    const webhookActive=!!webhook&&webhook.enabled===true&&webhook.interrupted!==true&&Number(webhook.apiVersion||3)===3&&missingEvents.length===0;
+    return {base:base.includes('sandbox')?'sandbox':base.includes('api.asaas.com')?'production':'custom',authenticated:response.ok,httpStatus:response.status,accountStatus:response.ok?(data?.status?.general||data?.general||null):null,commercialInfo:response.ok?(data?.status?.commercialInfo||data?.commercialInfo||null):null,webhookTokenConfigured,webhookRegistryAccessible:webhookResponse.ok,webhookFound:!!webhook,webhookActive,webhookEventsMissing:missingEvents,webhookUrl:expectedUrl,readyForRealCheckout:response.ok&&webhookTokenConfigured&&webhookActive,webhookTokenMatch:'not_exposed_by_list_api; verify with delivered webhook',checkoutProbe:{httpStatus:checkoutResponse.status,apiAccessConfirmed:checkoutResponse.status===400,errors:checkoutData?.errors?.slice?.(0,2)||[],message:checkoutData?.message||null},webhookProbe:{httpStatus:webhookResponse.status,webhookCount:registered.length,found:!!webhook,active:webhookActive,permissionRequired:webhookResponse.status===403?'webhook_read':null},error:response.ok?null:(data?.errors?.[0]?.description||data?.message||'Asaas não aceitou a credencial neste ambiente.')};
    }catch(error){return {base:base.includes('sandbox')?'sandbox':base.includes('api.asaas.com')?'production':'custom',authenticated:false,error:String(error?.message||'Falha de rede ao consultar Asaas.').slice(0,240)};}
   }));
   results.Asaas={configured:true,environmentChecks:checks,authenticatedInAnyEnvironment:checks.some(x=>x.authenticated)};
@@ -190,7 +214,7 @@ async function providerDiagnostics(env){
     const errorCode=firstError.error||firstError.code||null;
     const authHeaderRejected=errorCode==='invalid_authorization_header'||checkoutResponse.status===401;
     const allowlistBlocked=errorCode==='allowlist_access_required';
-    const credentialAccepted=!authHeaderRejected&&(checkoutResponse.status===400||checkoutResponse.status===403||keyResponse.ok);
+    const credentialAccepted=!authHeaderRejected&&!allowlistBlocked&&(checkoutResponse.status===400||keyResponse.ok);
     const publicKeys=Array.isArray(keyData?.public_keys)?keyData.public_keys:[];
     const hasPublicKey=!!(keyData?.public_key||publicKeys.some(x=>x?.public_key));
     return {base:base.includes('sandbox')?'sandbox':base.includes('api.pagseguro.com')?'production':'custom',authenticated:credentialAccepted,credentialRejected:authHeaderRejected,errorCode,httpStatus:checkoutResponse.status,keyExists:hasPublicKey,keyHttpStatus:keyResponse.status,checkoutProbe:{httpStatus:checkoutResponse.status,apiAccessConfirmed:credentialAccepted&&!allowlistBlocked,allowlistBlocked,errorCode,message:firstError.description||checkoutData?.message||null},error:authHeaderRejected?(firstError.description||'Authorization header inválido.'):allowlistBlocked?'A conta precisa de homologação/liberação para usar o Checkout em produção.':credentialAccepted?null:(firstError.description||keyData?.error_messages?.[0]?.description||checkoutData?.message||'PagBank não confirmou a credencial neste ambiente.')};
@@ -205,7 +229,7 @@ export async function onRequestGet({request,env}){
  if(!env.NEON_DATABASE_URL)return json({ok:false,error:'NEON_DATABASE_URL não configurada'},503);
  const auth=await validateSession(request,env);if(!auth)return json({ok:false,error:'UNAUTHORIZED'},401);
  const sql=neon(env.NEON_DATABASE_URL),user=await applicationUser(sql,auth);if(!user||!canCharge(user))return json({ok:false,error:'FORBIDDEN'},403);
- if(u.searchParams.get('mode')==='diagnose')return json({ok:true,...await providerDiagnostics(env)});
+ if(u.searchParams.get('mode')==='diagnose')return json({ok:true,...await providerDiagnostics(env,new URL(request.url).origin)});
  const amount=money(u.searchParams.get('amount')),method=clean(u.searchParams.get('method')||'pix').toLowerCase(),installments=Math.max(1,Math.min(12,Number(u.searchParams.get('installments'))||1));
  if(!(amount>0)||!['pix','debit_card','card'].includes(method))return json({ok:false,error:'amount/method inválido'},400);
  const candidates=method==='debit_card'?[]:method==='pix'?['PagBank','Asaas','PicPay']:installments>1?['PagBank','Asaas','PicPay']:['PagBank','Asaas','Stripe','PicPay'];
@@ -223,6 +247,7 @@ export async function onRequestPost({request,env}){
  const commandId=clean(body.commandId||body.command_id),idem=clean(request.headers.get('Idempotency-Key')||'EDDU-'+commandId+'-'+gatewayName+'-'+method+'-'+installments);
  if(!(amount>0)||!provider||!['pix','debit_card','card','wallet'].includes(method)||!commandId||idem.length>200)return json({ok:false,error:'Dados de cobrança inválidos'},400);
  if(method==='debit_card')return json({ok:false,error:'Débito online não possui tarifa homologada nem rota de checkout validada.'},400);
+ if(!enabled(env,provider))return json({ok:false,error:provider+' não está liberado: verifique a chave e o webhook no Cloudflare e a configuração remota do provedor.'},409);
  if(method==='card'&&![1,12].includes(installments))return json({ok:false,error:'O Smart Gateway só libera parcelamentos com taxa homologada: 1x ou 12x.'},400);
  if(method==='wallet')return json({ok:false,error:'Carteira digital ainda não está habilitada neste fluxo.'},400);
  if(method==='pix'&&!['PagBank','Asaas','PicPay'].includes(provider))return json({ok:false,error:'Gateway sem PIX habilitado.'},400);
