@@ -302,7 +302,7 @@ if (!paymentApiSource.includes("u.searchParams.get('mode')==='diagnose'") ||
     !paymentApiSource.includes("chargesCreated:0") ||
     !paymentApiSource.includes("https://api.stripe.com/v1/account") ||
     !paymentApiSource.includes("/myAccount/status/") ||
-    !paymentApiSource.includes("/public-keys?type=webhook"))
+    !paymentApiSource.includes("/public-keys/webhook"))
   throw new Error('Payment diagnostics must authenticate each provider without creating charges.');
 if (!paymentApiSource.includes(".replace(/^Bearer\\s+/i,'')"))
   throw new Error('PagBank token normalization must remove an accidentally copied Bearer prefix.');
@@ -319,6 +319,6 @@ if (!commandCheckoutSource.includes('v52Diagnose') ||
   throw new Error('Checkout UI must offer no-charge provider diagnostics and must never announce success before confirmation.');
 if (!pagbankWebhookSource.includes("env.PAGBANK_API_BASE||'https://api.pagseguro.com'") ||
     !pagbankWebhookSource.includes("function pagbankToken(env)") ||
-    !pagbankWebhookSource.includes("base+'/public-keys?type=webhook'"))
+    !pagbankWebhookSource.includes("base+'/public-keys/webhook'"))
   throw new Error('PagBank webhook must retrieve its verification key from the same live/sandbox API environment as checkout creation.');
 console.log('Payment recovery, credential diagnostics, PagBank webhook environment and checkout state QA: PASS');
