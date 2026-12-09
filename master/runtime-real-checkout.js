@@ -118,7 +118,7 @@ window.__edduOpenGatewayRanking=async function(command){
     const data=await response.json().catch(()=>({}));
     if(!response.ok||!data.ok)throw new Error(data.error||'Falha ao verificar credenciais.');
     diagResult.innerHTML=Object.entries(data.providers||{}).map(([name,p])=>{
-     const lines=name==='PagBank'?(p.environmentChecks||[]).map(x=>x.base+': HTTP '+(x.httpStatus||'—')+(x.authenticated?' · autenticado':' · não autenticado')).join(' | '):'HTTP '+(p.httpStatus||'—')+(p.authenticated?' · autenticado':' · não autenticado')+(p.accountStatus?' · cadastro: '+esc(p.accountStatus):'');
+     const lines=(name==='PagBank'||name==='Asaas')?(p.environmentChecks||[]).map(x=>x.base+': HTTP '+(x.httpStatus||'—')+(x.authenticated?' · autenticado':x.credentialRejected?' · Authorization recusado':' · não validado')).join(' | '):'HTTP '+(p.httpStatus||'—')+(p.authenticated?' · autenticado':' · não autenticado')+(p.accountStatus?' · cadastro: '+esc(p.accountStatus):'');
      return '<p><b>'+esc(name)+'</b> — '+(p.authenticated||p.authenticatedInAnyEnvironment?'✅':'⚠️')+' '+esc(lines||p.error||'sem resposta')+(p.error&&!p.authenticated?' · '+esc(p.error):'')+'</p>';
     }).join('')+'<small>Verificação de autenticação; nenhuma cobrança foi criada.</small>';
    }catch(error){diagResult.textContent='Não foi possível verificar: '+String(error?.message||error);}
