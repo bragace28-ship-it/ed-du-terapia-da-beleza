@@ -30,6 +30,7 @@ const validationFiles=[
   'master/neon-auth-sdk-entry.js',
   'functions/api/data/[entity].js',
   'functions/api/payments.js',
+  'functions/api/payments/manual.js',
   'functions/api/commands.js',
   'functions/api/client/commands.js',
   'functions/api/client/session.js',
