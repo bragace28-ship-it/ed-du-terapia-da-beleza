@@ -333,3 +333,32 @@ if (!pagbankWebhookSource.includes("env.PAGBANK_API_BASE||'https://api.pagseguro
     !pagbankWebhookSource.includes("base+'/public-keys/webhook'"))
   throw new Error('PagBank webhook must retrieve its verification key from the same live/sandbox API environment as checkout creation.');
 console.log('Payment recovery, credential diagnostics, PagBank webhook environment and checkout state QA: PASS');
+
+
+// PicPay Checkout Padrão — OAuth, endpoint /v1/checkout, id de conciliação e webhook.
+if (!paymentApiSource.includes("base+'/v1/checkout'") ||
+    !paymentApiSource.includes('merchantChargeId') ||
+    !paymentApiSource.includes('maxInstallmentNumber') ||
+    !paymentApiSource.includes('billingUrlAddress:origin') ||
+    !paymentApiSource.includes('checkoutUrl,externalId:merchantChargeId'))
+  throw new Error('PicPay must create a hosted Standard Checkout and return the checkout URL with a webhook correlation ID.');
+if (paymentApiSource.includes("'/v1/charge/authorization'") ||
+    paymentApiSource.includes("'/v1/charge/pix'") ||
+    paymentApiSource.includes("PicPay permanece desabilitado"))
+  throw new Error('ED & DU PicPay flow must use Checkout Standard, not direct charge/tokenization endpoints or the old disabled state.');
+if (!paymentApiSource.includes("g==='PicPay'") ||
+    !paymentApiSource.includes("['PagBank','Asaas','PicPay']") ||
+    !paymentApiSource.includes("['PagBank','Asaas','Stripe','PicPay']"))
+  throw new Error('PicPay must appear in the Pix and card gateway ranking when its OAuth credentials exist.');
+if (!paymentApiSource.includes('results.PicPay={configured:true,authenticated:auth.response.ok') ||
+    !paymentApiSource.includes('chargesCreated:0'))
+  throw new Error('PicPay diagnostics must test OAuth without creating a charge or exposing the access token.');
+if (!picpayWebhookSource.includes('event_type') ||
+    !picpayWebhookSource.includes("['PAID','PAYED','CAPTURED']") ||
+    !picpayWebhookSource.includes('paidAmount') ||
+    !picpayWebhookSource.includes('merchantChargeId'))
+  throw new Error('PicPay webhook must authenticate Checkout notifications, handle captured/paid status and validate the paid amount.');
+if (!commandCheckoutSource.includes("g==='PicPay'") ||
+    !commandCheckoutSource.includes('PicPay Checkout'))
+  throw new Error('Gateway checkout UI must show the PicPay hosted Checkout option.');
+console.log('PicPay Checkout Standard + Neon settlement QA: PASS');
