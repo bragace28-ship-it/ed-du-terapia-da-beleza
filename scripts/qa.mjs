@@ -320,6 +320,10 @@ if (!commandCheckoutSource.includes('v52Diagnose') ||
     !commandCheckoutSource.includes('Falha ao criar cobrança') ||
     !commandCheckoutSource.includes('Resposta do gateway não confirmada'))
   throw new Error('Checkout UI must offer no-charge provider diagnostics and must never announce success before confirmation.');
+if (!commandCheckoutSource.includes("__edduRunGatewayDiagnostics") ||
+    !commandCheckoutSource.includes("window.views.gatewaySettings=function()") ||
+    !commandCheckoutSource.includes("Verificar credenciais sem gerar cobrança"))
+  throw new Error('Smart Gateway settings must expose no-charge provider diagnostics without requiring a command.');
 if (!paymentApiSource.includes("EDDU_PAYMENT_PERSISTENCE_ERROR") ||
     !paymentApiSource.includes("CHECKOUT_PERSISTENCE_FAILED") ||
     !paymentApiSource.includes("checkoutCreated:true"))
