@@ -115,12 +115,16 @@ async function providerDiagnostics(env){
   }catch(error){results.Stripe={configured:true,authenticated:false,error:String(error?.message||'Falha de rede ao consultar Stripe.').slice(0,240)};}
  }else results.Stripe={configured:false,authenticated:false,error:'STRIPE_SECRET_KEY ausente.'};
  if(String(env.ASAAS_API_KEY||'').trim()){
-  try{
-   const base=String(env.ASAAS_BASE_URL||'https://api.asaas.com/v3').trim().replace(/\/$/,'');
-   const key=String(env.ASAAS_API_KEY||'').trim();
-   const {response,data}=await fetchJson(base+'/myAccount/status/',{headers:{accept:'application/json',access_token:key,'user-agent':'EDDU-Terapia-da-Beleza/1.0'}});
-   results.Asaas={configured:true,authenticated:response.ok,httpStatus:response.status,accountStatus:response.ok?(data?.status?.general||data?.general||null):null,commercialInfo:response.ok?(data?.status?.commercialInfo||data?.commercialInfo||null):null,error:response.ok?null:(data?.errors?.[0]?.description||data?.message||'Asaas não aceitou a credencial neste ambiente.')};
-  }catch(error){results.Asaas={configured:true,authenticated:false,error:String(error?.message||'Falha de rede ao consultar Asaas.').slice(0,240)};}
+  const configuredBase=String(env.ASAAS_BASE_URL||'https://api.asaas.com/v3').trim().replace(/\/$/,'');
+  const bases=[...new Set([configuredBase,'https://api.asaas.com/v3','https://api-sandbox.asaas.com/v3'])];
+  const key=String(env.ASAAS_API_KEY||'').trim();
+  const checks=await Promise.all(bases.map(async base=>{
+   try{
+    const {response,data}=await fetchJson(base+'/myAccount/status/',{headers:{accept:'application/json',access_token:key,'user-agent':'EDDU-Terapia-da-Beleza/1.0'}});
+    return {base:base.includes('sandbox')?'sandbox':base.includes('api.asaas.com')?'production':'custom',authenticated:response.ok,httpStatus:response.status,accountStatus:response.ok?(data?.status?.general||data?.general||null):null,commercialInfo:response.ok?(data?.status?.commercialInfo||data?.commercialInfo||null):null,error:response.ok?null:(data?.errors?.[0]?.description||data?.message||'Asaas não aceitou a credencial neste ambiente.')};
+   }catch(error){return {base:base.includes('sandbox')?'sandbox':base.includes('api.asaas.com')?'production':'custom',authenticated:false,error:String(error?.message||'Falha de rede ao consultar Asaas.').slice(0,240)};}
+  }));
+  results.Asaas={configured:true,environmentChecks:checks,authenticatedInAnyEnvironment:checks.some(x=>x.authenticated)};
  }else results.Asaas={configured:false,authenticated:false,error:'ASAAS_API_KEY ausente.'};
  const pagToken=String(env.PAGBANK_TOKEN||'').trim().replace(/^Bearer\s+/i,'').trim();
  if(pagToken){
@@ -129,8 +133,9 @@ async function providerDiagnostics(env){
   const probes=await Promise.all(bases.map(async base=>{
    try{
     const {response,data}=await fetchJson(base+'/public-keys/webhook',{headers:{Authorization:'Bearer '+pagToken,Accept:'application/json','User-Agent':'EDDU-Terapia-da-Beleza/1.0'}});
-    return {base:base.includes('sandbox')?'sandbox':base.includes('api.pagseguro.com')?'production':'custom',authenticated:response.ok,httpStatus:response.status,keyExists:!!data?.public_key,error:response.ok?null:(data?.error_messages?.[0]?.description||data?.message||'PagBank não confirmou a chave pública neste ambiente.')};
-   }catch(error){return {base:base.includes('sandbox')?'sandbox':base.includes('api.pagseguro.com')?'production':'custom',authenticated:false,error:String(error?.message||'Falha de rede ao consultar PagBank.').slice(0,240)};}
+    const errorCode=data?.error_messages?.[0]?.error||data?.error_messages?.[0]?.code||null;
+    return {base:base.includes('sandbox')?'sandbox':base.includes('api.pagseguro.com')?'production':'custom',authenticated:response.ok,credentialRejected:errorCode==='invalid_authorization_header',errorCode,httpStatus:response.status,keyExists:!!data?.public_key,error:response.ok?null:(data?.error_messages?.[0]?.description||data?.message||'PagBank não confirmou a chave pública neste ambiente.')};
+   }catch(error){return {base:base.includes('sandbox')?'sandbox':base.includes('api.pagseguro.com')?'production':'custom',authenticated:false,credentialRejected:false,error:String(error?.message||'Falha de rede ao consultar PagBank.').slice(0,240)};}
   }));
   results.PagBank={configured:true,tokenPrefixNormalized:true,environmentChecks:probes,authenticatedInAnyEnvironment:probes.some(x=>x.authenticated)};
  }else results.PagBank={configured:false,authenticated:false,error:'PAGBANK_TOKEN ausente.'};
@@ -171,7 +176,7 @@ export async function onRequestPost({request,env}){
  if(['paid','closed','cancelled','refunded'].includes(String(command.status).toLowerCase()))return json({ok:false,error:'COMMAND_NOT_PAYABLE'},409);
  if(Math.abs(Number(command.total)-amount)>0.009)return json({ok:false,error:'AMOUNT_MISMATCH'},409);
  const origin=new URL(request.url).origin,reference=gatewayReference(commandId,gatewayName,method,installments),referenceLong=gatewayReferenceLong(commandId,gatewayName,method,installments);
- const customer={name:clean(command.client_name||body.customerName||body.customer?.name||'Cliente ED & DU'),email:clean(command.client_email||body.customerEmail||body.customer?.email),phone:clean(command.client_phone||body.customerPhone||body.customer?.phone),document:clean(command.client_document||body.customerDocument||body.customer?.document),temporary_card_token:clean(body.temporary_card_token)};
+ const customer={name:clean(command.client_name||body.customerName||body.customer?.name||'Cliente ED & DU'),email:validEmail(command.client_email)?clean(command.client_email):clean(body.customerEmail||body.customer?.email),phone:clean(command.client_phone||body.customerPhone||body.customer?.phone),document:clean(command.client_document||body.customerDocument||body.customer?.document),temporary_card_token:clean(body.temporary_card_token)};
  let result;
  try{
   if(provider==='PagBank')result=await createPagBank({env,origin,commandId,amount,method,installments,customer,reference});
