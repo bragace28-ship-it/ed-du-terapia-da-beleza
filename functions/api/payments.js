@@ -35,7 +35,8 @@ function enabled(env,g){
  if(g==='PagBank')return !!String(env.PAGBANK_TOKEN||'').trim();
  if(g==='Stripe')return !!String(env.STRIPE_SECRET_KEY||'').trim();
  if(g==='Asaas')return !!String(env.ASAAS_API_KEY||'').trim();
- return false; // PicPay remained hidden in the last validated production flow pending card tokenization.
+ if(g==='PicPay')return !!String(env.PICPAY_CLIENT_ID||'').trim()&&!!String(env.PICPAY_CLIENT_SECRET||'').trim();
+ return false;
 }
 function estimate(amount,gateway,method,installments,env){
  const prefix={PagBank:'PAGBANK',Asaas:'ASAAS',Stripe:'STRIPE'}[gateway];
@@ -85,20 +86,45 @@ async function createAsaas({env,origin,commandId,amount,method,installments,cust
   const url=String(data?.link||((base.includes('sandbox')?'https://sandbox.asaas.com':'https://asaas.com')+'/checkoutSession/show?id='+encodeURIComponent(data.id||'')));if(!data?.id)throw new Error('Asaas não retornou o checkout.');
   return {checkoutUrl:url,externalId:String(data.id),providerData:data};
 }
-async function createPicPay({env,commandId,amount,method,installments,customer,reference}){
-  const id=String(env.PICPAY_CLIENT_ID||'').trim(),secret=String(env.PICPAY_CLIENT_SECRET||'').trim();if(!id||!secret)throw new Error('PicPay não configurado no servidor.');
-  const base=String(env.PICPAY_API_BASE||'https://ecommerce-api.svcp.picpay.com').trim().replace(/\/$/,'');
-  const tr=await fetch(base+'/oauth2/token',{method:'POST',headers:{Accept:'application/json','Content-Type':'application/json','User-Agent':'EDDU-Terapia-da-Beleza/1.0'},body:JSON.stringify({grant_type:'client_credentials',client_id:id,client_secret:secret})});const tb=await tr.json().catch(()=>({}));if(!tr.ok||!tb?.access_token)throw new Error('Falha na autenticação com PicPay.');
-  const merchantChargeId=commandId; // PicPay exige merchantChargeId de 6–36 caracteres ([a-zA-Z0-9-]); a referência EDDU (até 48) seria rejeitada.
-  const phone=digits(customer.phone);const doc=digits(customer.document);if(!customer.name||!customer.email||!doc||phone.length<10)throw new Error('PicPay exige nome, e-mail, CPF/CNPJ e telefone do cliente.');
-  const tx={paymentType:method==='pix'?'PIX':method==='wallet'?'WALLET':'CREDIT',amount:Math.round(amount*100)};
-  if(method==='card'){const t=clean(customer.temporary_card_token);if(!t)throw new Error('Para cartão PicPay, o token temporário do cartão é obrigatório.');tx.credit={temporaryCardToken:t,installmentNumber:Math.max(1,Math.min(12,installments||1)),installmentType:'MERCHANT'};}
-  if(method==='pix')tx.pix={expiration:900};
-  const endpoint=method==='card'?'/v1/charge/authorization':method==='wallet'?'/v1/charge/wallet':'/v1/charge/pix';
-  const payload={paymentSource:'GATEWAY',merchantChargeId,customer:{name:customer.name,email:customer.email,documentType:doc.length===14?'CNPJ':'CPF',document:doc,phone:{countryCode:'55',areaCode:phone.slice(-11,-9),number:phone.slice(-9),type:'MOBILE'}},transactions:[tx]};
-  const r=await fetch(base+endpoint,{method:'POST',headers:{Accept:'application/json','Content-Type':'application/json','User-Agent':'EDDU-Terapia-da-Beleza/1.0',Authorization:'Bearer '+tb.access_token},body:JSON.stringify(payload)});const data=await r.json().catch(()=>({}));if(!r.ok)throw new Error(data?.message||'PicPay recusou a cobrança.');
-  const first=Array.isArray(data?.transactions)?data.transactions[0]:null;return {checkoutUrl:null,externalId:String(data?.id||first?.transactionId||merchantChargeId),providerData:data,qrCode:first?.pix?.qrCode||first?.wallet?.qrCode||null,qrCodeBase64:first?.pix?.qrCodeBase64||first?.wallet?.qrCodeBase64||null};
+async function createPicPay({env,origin,commandId,amount,method,installments,customer,reference}){
+ const id=String(env.PICPAY_CLIENT_ID||'').trim(),secret=String(env.PICPAY_CLIENT_SECRET||'').trim();
+ if(!id||!secret)throw new Error('PicPay não configurado no Cloudflare.');
+ if(!['pix','card'].includes(method))throw new Error('PicPay Checkout aceita PIX e cartão neste fluxo.');
+ const base=String(env.PICPAY_API_BASE||'https://ecommerce-api.svcp.picpay.com').trim().replace(/\/+$/,'').replace(/\/v1$/i,'');
+ const tokenResponse=await fetch(base+'/oauth2/token',{method:'POST',headers:{Accept:'application/json','Content-Type':'application/json','User-Agent':'EDDU-Terapia-da-Beleza/1.0'},body:JSON.stringify({grant_type:'client_credentials',client_id:id,client_secret:secret}),signal:AbortSignal.timeout(15000)});
+ const tokenData=await tokenResponse.json().catch(()=>({}));
+ if(!tokenResponse.ok||!tokenData?.access_token)throw new Error('PicPay OAuth HTTP '+tokenResponse.status+': '+(tokenData?.message||tokenData?.error_description||'credenciais Checkout recusadas.'));
+ const email=clean(customer.email),name=clean(customer.name).normalize('NFC').replace(/[^\p{L}\d &]/gu,' ').replace(/\s+/g,' ').trim().slice(0,255);
+ const document=clean(customer.document).replace(/[^0-9a-z]/gi,'').toUpperCase();
+ const documentType=document.length===11?'CPF':document.length===14?'CNPJ':'';
+ const rawPhone=digits(customer.phone),nationalPhone=rawPhone.startsWith('55')&&rawPhone.length>=12?rawPhone.slice(2):rawPhone;
+ if(!name||!validEmail(email)||!documentType||!/^\d{10,11}$/.test(nationalPhone))throw new Error('PicPay Checkout exige nome, e-mail válido, CPF/CNPJ e celular com DDD cadastrados no cliente.');
+ const merchantChargeId=crypto.randomUUID();
+ const payload={
+  merchantChargeId,
+  amount:Math.round(amount*100),
+  description:'ED & DU | Comanda '+String(commandId).slice(0,36),
+  maxInstallmentNumber:method==='card'?Math.max(1,Math.min(12,installments||1)):1,
+  billingUrlAddress:origin,
+  customer:{
+   name,
+   email,
+   documentType,
+   document,
+   phone:{countryCode:'55',areaCode:nationalPhone.slice(0,2),number:nationalPhone.slice(2),type:'MOBILE'}
+  }
+ };
+ const response=await fetch(base+'/v1/checkout',{method:'POST',headers:{Accept:'application/json','Content-Type':'application/json','User-Agent':'EDDU-Terapia-da-Beleza/1.0',Authorization:'Bearer '+tokenData.access_token},body:JSON.stringify(payload),signal:AbortSignal.timeout(20000)});
+ const data=await response.json().catch(()=>({}));
+ if(!response.ok){
+  const detail=Array.isArray(data?.errors)?data.errors.map(x=>x?.message||x?.field).filter(Boolean).join('; '):'';
+  throw new Error('PicPay Checkout HTTP '+response.status+': '+(data?.message||detail||data?.businessCode||'não foi possível criar o checkout.'));
+ }
+ const checkoutUrl=String(data?.checkoutUrl||'').trim();
+ if(!/^https:\/\//i.test(checkoutUrl))throw new Error('PicPay autenticou, mas não retornou uma checkoutUrl HTTPS válida. Confira a habilitação do Checkout na conta.');
+ return {checkoutUrl,externalId:merchantChargeId,providerData:{id:String(data?.id||''),checkoutUrl,merchantChargeId,reference}};
 }
+
 
 async function providerDiagnostics(env){
  const results={};
@@ -135,6 +161,19 @@ async function providerDiagnostics(env){
   }));
   results.Asaas={configured:true,environmentChecks:checks,authenticatedInAnyEnvironment:checks.some(x=>x.authenticated)};
  }else results.Asaas={configured:false,authenticated:false,error:'ASAAS_API_KEY ausente.'};
+ const picpayId=String(env.PICPAY_CLIENT_ID||'').trim(),picpaySecret=String(env.PICPAY_CLIENT_SECRET||'').trim();
+ if(picpayId&&picpaySecret){
+  const base=String(env.PICPAY_API_BASE||'https://ecommerce-api.svcp.picpay.com').trim().replace(/\/+$/,'').replace(/\/v1$/i,'');
+  try{
+   const auth=await fetchJson(base+'/oauth2/token',{method:'POST',headers:{Accept:'application/json','Content-Type':'application/json','User-Agent':'EDDU-Terapia-da-Beleza/1.0'},body:JSON.stringify({grant_type:'client_credentials',client_id:picpayId,client_secret:picpaySecret})});
+   let checkoutProbe={httpStatus:null,apiAccessConfirmed:false};
+   if(auth.response.ok&&auth.data?.access_token){
+    const probe=await fetchJson(base+'/v1/checkout',{method:'POST',headers:{Accept:'application/json','Content-Type':'application/json',Authorization:'Bearer '+auth.data.access_token,'User-Agent':'EDDU-Terapia-da-Beleza/1.0'},body:'{}'});
+    checkoutProbe={httpStatus:probe.response.status,apiAccessConfirmed:probe.response.status===400||probe.response.status===422,validationMessage:probe.data?.message||probe.data?.errors?.[0]?.message||null};
+   }
+   results.PicPay={configured:true,authenticated:auth.response.ok&&!!auth.data?.access_token,environment:base.includes('ppay.me')?'sandbox':'production',httpStatus:auth.response.status,tokenExpiresInSeconds:auth.data?.expires_in||300,checkoutProbe,error:auth.response.ok?null:(auth.data?.message||auth.data?.error_description||'PicPay recusou as credenciais Checkout.')};
+  }catch(error){results.PicPay={configured:true,authenticated:false,error:String(error?.message||'Falha de rede ao consultar PicPay.').slice(0,240)};}
+ }else results.PicPay={configured:false,authenticated:false,error:'PICPAY_CLIENT_ID ou PICPAY_CLIENT_SECRET ausente no Cloudflare.'};
  const pagToken=String(env.PAGBANK_TOKEN||'').trim().replace(/^Bearer\s+/i,'').trim();
  if(pagToken){
   const configuredBase=String(env.PAGBANK_API_BASE||'https://api.pagseguro.com').trim().replace(/\/$/,'');
@@ -168,7 +207,7 @@ export async function onRequestGet({request,env}){
  if(u.searchParams.get('mode')==='diagnose')return json({ok:true,...await providerDiagnostics(env)});
  const amount=money(u.searchParams.get('amount')),method=clean(u.searchParams.get('method')||'pix').toLowerCase(),installments=Math.max(1,Math.min(12,Number(u.searchParams.get('installments'))||1));
  if(!(amount>0)||!['pix','debit_card','card'].includes(method))return json({ok:false,error:'amount/method inválido'},400);
- const candidates=method==='debit_card'?[]:method==='pix'?['PagBank','Asaas']:installments>1?['PagBank','Asaas']:['PagBank','Asaas','Stripe'];
+ const candidates=method==='debit_card'?[]:method==='pix'?['PagBank','Asaas','PicPay']:installments>1?['PagBank','Asaas','PicPay']:['PagBank','Asaas','Stripe','PicPay'];
  const ranking=candidates.map(g=>({gateway:g,available:enabled(env,g),...estimate(amount,g,method,installments,env)})).filter(x=>x.available).sort((a,b)=>a.fee_known!==b.fee_known?(a.fee_known?-1:1):(b.net_amount??0)-(a.net_amount??0)).map((x,i)=>({...x,position:i+1}));
  return json({ok:true,method,installments,currency:'BRL',ranking,generated_at:new Date().toISOString()});
 }
@@ -183,10 +222,9 @@ export async function onRequestPost({request,env}){
  const commandId=clean(body.commandId||body.command_id),idem=clean(request.headers.get('Idempotency-Key')||'EDDU-'+commandId+'-'+gatewayName+'-'+method+'-'+installments);
  if(!(amount>0)||!provider||!['pix','debit_card','card','wallet'].includes(method)||!commandId||idem.length>200)return json({ok:false,error:'Dados de cobrança inválidos'},400);
  if(method==='debit_card')return json({ok:false,error:'Débito online não possui tarifa homologada nem rota de checkout validada.'},400);
- if(provider==='PicPay')return json({ok:false,error:'PicPay permanece desabilitado até a conclusão da tokenização e homologação do checkout.'},409);
  if(method==='card'&&![1,12].includes(installments))return json({ok:false,error:'O Smart Gateway só libera parcelamentos com taxa homologada: 1x ou 12x.'},400);
  if(method==='wallet')return json({ok:false,error:'Carteira digital ainda não está habilitada neste fluxo.'},400);
- if(method==='pix'&&!['PagBank','Asaas'].includes(provider))return json({ok:false,error:'Gateway sem PIX habilitado.'},400);
+ if(method==='pix'&&!['PagBank','Asaas','PicPay'].includes(provider))return json({ok:false,error:'Gateway sem PIX habilitado.'},400);
  const [existing]=await sql`SELECT * FROM public.payments WHERE idempotency_key=${idem} LIMIT 1`;
  if(existing)return json({ok:true,replayed:true,payment:existing,checkoutUrl:existing.metadata?.checkoutUrl||null,qrCode:existing.metadata?.qrCode||null});
  if(!UUID.test(commandId))return json({ok:false,error:'COMMAND_ID_INVALID'},400);
@@ -201,7 +239,7 @@ export async function onRequestPost({request,env}){
   if(provider==='PagBank')result=await createPagBank({env,origin,commandId,amount,method,installments,customer,reference});
   else if(provider==='Stripe'){if(method!=='card'||installments!==1)return json({ok:false,error:'Stripe aceita cartão de crédito em 1x neste fluxo.'},400);result=await createStripe({env,origin,commandId,amount,installments,description:clean(body.description||'Comanda ED & DU'),reference,customer});}
   else if(provider==='Asaas'){if(method==='wallet'||method==='debit_card')return json({ok:false,error:'Forma de pagamento não suportada pelo Asaas neste fluxo.'},400);result=await createAsaas({env,origin,commandId,amount,method,installments,customer,reference});}
-  else result=await createPicPay({env,commandId,amount,method,installments,customer,reference});
+  else result=await createPicPay({env,origin,commandId,amount,method,installments,customer,reference});
  }catch(error){console.error('EDDU_GATEWAY_CREATE_ERROR',{provider,error:String(error?.message||error)});return json({ok:false,error:String(error?.message||'Falha ao criar cobrança no gateway')},502);}
  const est=estimate(amount,provider,method,installments,env);
  const metadata={checkoutUrl:result.checkoutUrl||null,qrCode:result.qrCode||null,qrCodeBase64:result.qrCodeBase64||null,reference,referenceLong,providerData:result.providerData||null,feeEstimate:est};
