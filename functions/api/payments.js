@@ -110,8 +110,12 @@ async function providerDiagnostics(env){
  if(String(env.STRIPE_SECRET_KEY||'').trim()){
   try{
    const key=String(env.STRIPE_SECRET_KEY||'').trim();
-   const {response,data,requestId}=await fetchJson('https://api.stripe.com/v1/account',{headers:{Authorization:'Bearer '+key,'User-Agent':'EDDU-Terapia-da-Beleza/1.0'}});
-   results.Stripe={configured:true,authenticated:response.ok,httpStatus:response.status,accountId:response.ok?data.id:null,livemode:response.ok?!!data.livemode:null,chargesEnabled:response.ok?!!data.charges_enabled:null,payoutsEnabled:response.ok?!!data.payouts_enabled:null,requestId,error:response.ok?null:(data?.error?.message||'A Stripe não aceitou a credencial.')};
+   const headers={Authorization:'Bearer '+key,'User-Agent':'EDDU-Terapia-da-Beleza/1.0'};
+   const [{response:accountResponse,data:accountData,requestId},{response:checkoutResponse,data:checkoutData,requestId:checkoutRequestId}]=await Promise.all([
+    fetchJson('https://api.stripe.com/v1/account',{headers}),
+    fetchJson('https://api.stripe.com/v1/checkout/sessions',{method:'POST',headers:{...headers,'Content-Type':'application/x-www-form-urlencoded'},body:''})
+   ]);
+   results.Stripe={configured:true,authenticated:accountResponse.ok,httpStatus:accountResponse.status,accountId:accountResponse.ok?accountData.id:null,livemode:accountResponse.ok?!!accountData.livemode:null,chargesEnabled:accountResponse.ok?!!accountData.charges_enabled:null,payoutsEnabled:accountResponse.ok?!!accountData.payouts_enabled:null,requestId,checkoutProbe:{httpStatus:checkoutResponse.status,apiAccessConfirmed:checkoutResponse.status===400&&checkoutData?.error?.type==='invalid_request_error',requestId:checkoutRequestId,errorType:checkoutData?.error?.type||null,errorCode:checkoutData?.error?.code||null,message:checkoutData?.error?.message||null}};
   }catch(error){results.Stripe={configured:true,authenticated:false,error:String(error?.message||'Falha de rede ao consultar Stripe.').slice(0,240)};}
  }else results.Stripe={configured:false,authenticated:false,error:'STRIPE_SECRET_KEY ausente.'};
  if(String(env.ASAAS_API_KEY||'').trim()){
@@ -120,8 +124,12 @@ async function providerDiagnostics(env){
   const key=String(env.ASAAS_API_KEY||'').trim();
   const checks=await Promise.all(bases.map(async base=>{
    try{
-    const {response,data}=await fetchJson(base+'/myAccount/status/',{headers:{accept:'application/json',access_token:key,'user-agent':'EDDU-Terapia-da-Beleza/1.0'}});
-    return {base:base.includes('sandbox')?'sandbox':base.includes('api.asaas.com')?'production':'custom',authenticated:response.ok,httpStatus:response.status,accountStatus:response.ok?(data?.status?.general||data?.general||null):null,commercialInfo:response.ok?(data?.status?.commercialInfo||data?.commercialInfo||null):null,error:response.ok?null:(data?.errors?.[0]?.description||data?.message||'Asaas não aceitou a credencial neste ambiente.')};
+    const headers={accept:'application/json',access_token:key,'user-agent':'EDDU-Terapia-da-Beleza/1.0'};
+    const [{response,data},{response:checkoutResponse,data:checkoutData}]=await Promise.all([
+     fetchJson(base+'/myAccount/status/',{headers}),
+     fetchJson(base+'/checkouts',{method:'POST',headers:{...headers,'content-type':'application/json'},body:'{}'})
+    ]);
+    return {base:base.includes('sandbox')?'sandbox':base.includes('api.asaas.com')?'production':'custom',authenticated:response.ok,httpStatus:response.status,accountStatus:response.ok?(data?.status?.general||data?.general||null):null,commercialInfo:response.ok?(data?.status?.commercialInfo||data?.commercialInfo||null):null,checkoutProbe:{httpStatus:checkoutResponse.status,apiAccessConfirmed:checkoutResponse.status===400,errors:checkoutData?.errors?.slice?.(0,2)||[],message:checkoutData?.message||null},error:response.ok?null:(data?.errors?.[0]?.description||data?.message||'Asaas não aceitou a credencial neste ambiente.')};
    }catch(error){return {base:base.includes('sandbox')?'sandbox':base.includes('api.asaas.com')?'production':'custom',authenticated:false,error:String(error?.message||'Falha de rede ao consultar Asaas.').slice(0,240)};}
   }));
   results.Asaas={configured:true,environmentChecks:checks,authenticatedInAnyEnvironment:checks.some(x=>x.authenticated)};
@@ -132,9 +140,16 @@ async function providerDiagnostics(env){
   const bases=[...new Set([configuredBase,'https://api.pagseguro.com','https://sandbox.api.pagseguro.com'])];
   const probes=await Promise.all(bases.map(async base=>{
    try{
-    const {response,data}=await fetchJson(base+'/public-keys?type=webhook',{headers:{Authorization:'Bearer '+pagToken,Accept:'application/json','User-Agent':'EDDU-Terapia-da-Beleza/1.0'}});
-    const errorCode=data?.error_messages?.[0]?.error||data?.error_messages?.[0]?.code||null;
-    return {base:base.includes('sandbox')?'sandbox':base.includes('api.pagseguro.com')?'production':'custom',authenticated:response.ok,credentialRejected:errorCode==='invalid_authorization_header',errorCode,httpStatus:response.status,keyExists:!!data?.public_key,error:response.ok?null:(data?.error_messages?.[0]?.description||data?.message||'PagBank não confirmou a chave pública neste ambiente.')};
+    const headers={Authorization:'Bearer '+pagToken,Accept:'application/json','User-Agent':'EDDU-Terapia-da-Beleza/1.0'};
+    const [{response,data},{response:checkoutResponse,data:checkoutData},{response:keyResponse,data:keyData}]=await Promise.all([
+     fetchJson(base+'/public-keys?type=webhook',{headers}),
+     fetchJson(base+'/checkouts',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:'{}'}),
+     fetchJson(base+'/public-keys?type=webhook',{headers})
+    ]);
+    const errorCode=checkoutData?.error_messages?.[0]?.error||checkoutData?.error_messages?.[0]?.code||null;
+    const authHeaderRejected=errorCode==='invalid_authorization_header';
+    const allowlistBlocked=errorCode==='allowlist_access_required';
+    return {base:base.includes('sandbox')?'sandbox':base.includes('api.pagseguro.com')?'production':'custom',authenticated:response.ok||(!authHeaderRejected&&checkoutResponse.status!==401),credentialRejected:authHeaderRejected,errorCode,httpStatus:response.status,keyExists:!!keyData?.public_key,keyHttpStatus:keyResponse.status,checkoutProbe:{httpStatus:checkoutResponse.status,apiAccessConfirmed:checkoutResponse.status===400&&!authHeaderRejected&&!allowlistBlocked,allowlistBlocked,errorCode,message:checkoutData?.error_messages?.[0]?.description||checkoutData?.message||null},error:authHeaderRejected?(checkoutData?.error_messages?.[0]?.description||'Authorization header inválido.'):allowlistBlocked?'A conta precisa de homologação/liberação para usar o Checkout em produção.':response.ok?null:(data?.error_messages?.[0]?.description||data?.message||'PagBank não confirmou a chave pública neste ambiente.')};
    }catch(error){return {base:base.includes('sandbox')?'sandbox':base.includes('api.pagseguro.com')?'production':'custom',authenticated:false,credentialRejected:false,error:String(error?.message||'Falha de rede ao consultar PagBank.').slice(0,240)};}
   }));
   results.PagBank={configured:true,tokenPrefixNormalized:true,environmentChecks:probes,authenticatedInAnyEnvironment:probes.some(x=>x.authenticated)};
