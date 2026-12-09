@@ -260,5 +260,37 @@ document.addEventListener('click',function(event){
  });
 })();
 
+// No-charge gateway credential test is also available from Smart Gateway settings;
+// this route does not require opening or saving a command.
+window.__edduRunGatewayDiagnostics=async function(){
+ const button=document.getElementById('edduGatewayDiagnosticsRun'),node=document.getElementById('edduGatewayDiagnosticsResult');
+ if(!node)return;
+ if(button){button.disabled=true;button.textContent='Verificando credenciais…';}
+ node.textContent='Consulta autenticada, sem criar Checkout ou cobrança.';
+ try{
+  const response=await fetch('/api/payments?mode=diagnose',{credentials:'include',cache:'no-store',headers:await sessionHeaders()});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok||!data.ok)throw new Error(data.error||'Falha ao verificar credenciais.');
+  node.innerHTML=Object.entries(data.providers||{}).map(([name,p])=>{
+   const checks=(name==='PagBank'||name==='Asaas')?(p.environmentChecks||[]).map(x=>x.base+': credencial '+(x.authenticated?'aceita':'não confirmada')+' · checkout HTTP '+(x.checkoutProbe?.httpStatus||'—')+(x.checkoutProbe?.apiAccessConfirmed?' · endpoint acessível':x.checkoutProbe?.allowlistBlocked?' · requer homologação':'')+(x.credentialRejected?' · Authorization recusado':'')+(x.keyExists?' · chave webhook obtida':'')).join(' | '):'conta HTTP '+(p.httpStatus||'—')+(p.authenticated?' · autenticada':' · não autenticada')+' · checkout HTTP '+(p.checkoutProbe?.httpStatus||'—')+(p.checkoutProbe?.apiAccessConfirmed?' · endpoint acessível':'')+(p.chargesEnabled?' · cobranças ativas':'')+(p.payoutsEnabled?' · repasses ativos':'')+(p.accountId?' · conta '+esc(p.accountId):'');
+   const ok=!!(p.authenticated||p.authenticatedInAnyEnvironment||p.checkoutProbe?.apiAccessConfirmed||(p.environmentChecks||[]).some(x=>x.authenticated||x.checkoutProbe?.apiAccessConfirmed));
+   return '<p><b>'+esc(name)+'</b> — '+(ok?'✅':'⚠️')+' '+esc(checks||p.error||'sem resposta')+(p.error&&!ok?' · '+esc(p.error):'')+'</p>';
+  }).join('')+'<small>Diagnóstico executado. Cobranças e sessões criadas: 0.</small>';
+ }catch(error){node.textContent='Não foi possível verificar: '+String(error?.message||error);}
+ finally{if(button){button.disabled=false;button.textContent='Verificar credenciais sem gerar cobrança';}}
+};
+const __gatewaySettingsOriginal=window.views?.gatewaySettings;
+if(typeof __gatewaySettingsOriginal==='function'){
+ window.views.gatewaySettings=function(){
+  const html=String(__gatewaySettingsOriginal());
+  const at=html.lastIndexOf('</div>');
+  const section='<section class="card" style="margin-top:14px"><h3>Diagnóstico dos gateways</h3><p class="sub">Verifique a autenticação de Stripe, Asaas e PagBank sem abrir uma comanda e sem gerar cobrança.</p><button class="btn primary full" id="edduGatewayDiagnosticsRun" type="button">Verificar credenciais sem gerar cobrança</button><div id="edduGatewayDiagnosticsResult" class="sub" role="status" style="margin-top:10px"></div></section>';
+  return at>=0?html.slice(0,at)+section+html.slice(at):html+section;
+ };
+}
+document.addEventListener('click',event=>{
+ const button=event.target?.closest?.('#edduGatewayDiagnosticsRun');if(!button)return;
+ event.preventDefault();window.__edduRunGatewayDiagnostics?.();
+},true);
 window.EDDU_MASTER_V53_UNIFIED_GATEWAYS=true;
 })();
