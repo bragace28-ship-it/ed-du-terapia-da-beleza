@@ -383,7 +383,7 @@ if (!manualPaymentApiSource.includes("action==='create_link'") ||
     !manualPaymentApiSource.includes("AWAITING_MANUAL_CONFIRMATION") ||
     !manualPaymentApiSource.includes("PAID_MANUAL") ||
     !manualPaymentApiSource.includes("manualLink") ||
-    !manualPaymentApiSource.includes("created_by,$7"))
+    !manualPaymentApiSource.includes(",$7\n    FROM pay p WHERE $6>0"))
   throw new Error('Nubank manual Link/Tap flow must persist pending receipts and require an audited manual confirmation against the Neon command amount.');
 if (!manualPaymentApiSource.includes('GROSS_AMOUNT_MISMATCH') ||
     !manualPaymentApiSource.includes("'fee','out'") ||
@@ -420,3 +420,16 @@ if (!paymentApiSource.includes("const url=String(data?.link||'').trim()") ||
     paymentApiSource.includes("'/checkoutSession/show?id='"))
   throw new Error('Asaas Checkout must use the URL returned by Asaas rather than synthesize a checkout URL.');
 console.log('PagBank/Asaas/Stripe webhook readiness and hosted Checkout QA: PASS');
+
+
+// Stripe endpoint receives all configured Checkout state transitions without false settlement.
+if (!stripeWebhookSource.includes("checkout.session.async_payment_failed") ||
+    !stripeWebhookSource.includes("checkout.session.expired") ||
+    !stripeWebhookSource.includes("status=paid?'PAID':eventType==='checkout.session.expired'?'EXPIRED':'FAILED'") ||
+    !stripeWebhookSource.includes("session.payment_status!=='paid'"))
+  throw new Error('Stripe webhook must settle only paid Checkout Sessions and close failed/expired sessions as unpaid states.');
+if (!paymentApiSource.includes("STRIPE_WEBHOOK_SECRET_ENDPOINT_ID") ||
+    !paymentApiSource.includes("ASAAS_WEBHOOK_ID") ||
+    !paymentApiSource.includes("webhookIdMatches"))
+  throw new Error('Stripe and Asaas readiness must be tied to the current provider-side webhook endpoint IDs.');
+console.log('Stripe completed/failed/expired Checkout webhook QA: PASS');
