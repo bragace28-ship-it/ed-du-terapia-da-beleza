@@ -141,16 +141,18 @@ async function providerDiagnostics(env){
   const probes=await Promise.all(bases.map(async base=>{
    try{
     const headers={Authorization:'Bearer '+pagToken,Accept:'application/json','User-Agent':'EDDU-Terapia-da-Beleza/1.0'};
-    const [{response,data},{response:checkoutResponse,data:checkoutData},{response:keyResponse,data:keyData}]=await Promise.all([
-     fetchJson(base+'/public-keys?type=webhook',{headers}),
+    const [{response:checkoutResponse,data:checkoutData},{response:keyResponse,data:keyData}]=await Promise.all([
      fetchJson(base+'/checkouts',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:'{}'}),
      fetchJson(base+'/public-keys?type=webhook',{headers})
     ]);
-    const errorCode=checkoutData?.error_messages?.[0]?.error||checkoutData?.error_messages?.[0]?.code||null;
-    const authHeaderRejected=errorCode==='invalid_authorization_header';
+    const firstError=checkoutData?.error_messages?.[0]||{};
+    const errorCode=firstError.error||firstError.code||null;
+    const authHeaderRejected=errorCode==='invalid_authorization_header'||checkoutResponse.status===401;
     const allowlistBlocked=errorCode==='allowlist_access_required';
-    return {base:base.includes('sandbox')?'sandbox':base.includes('api.pagseguro.com')?'production':'custom',authenticated:response.ok||(!authHeaderRejected&&checkoutResponse.status!==401),credentialRejected:authHeaderRejected,errorCode,httpStatus:response.status,keyExists:!!keyData?.public_key,keyHttpStatus:keyResponse.status,checkoutProbe:{httpStatus:checkoutResponse.status,apiAccessConfirmed:checkoutResponse.status===400&&!authHeaderRejected&&!allowlistBlocked,allowlistBlocked,errorCode,message:checkoutData?.error_messages?.[0]?.description||checkoutData?.message||null},error:authHeaderRejected?(checkoutData?.error_messages?.[0]?.description||'Authorization header inválido.'):allowlistBlocked?'A conta precisa de homologação/liberação para usar o Checkout em produção.':response.ok?null:(data?.error_messages?.[0]?.description||data?.message||'PagBank não confirmou a chave pública neste ambiente.')};
-   }catch(error){return {base:base.includes('sandbox')?'sandbox':base.includes('api.pagseguro.com')?'production':'custom',authenticated:false,credentialRejected:false,error:String(error?.message||'Falha de rede ao consultar PagBank.').slice(0,240)};}
+    const credentialAccepted=!authHeaderRejected&&(checkoutResponse.status===400||checkoutResponse.status===403||keyResponse.ok);
+    const publicKeys=Array.isArray(keyData?.public_keys)?keyData.public_keys:[];
+    const hasPublicKey=!!(keyData?.public_key||publicKeys.some(x=>x?.public_key));
+    return {base:base.includes('sandbox')?'sandbox':base.includes('api.pagseguro.com')?'production':'custom',authenticated:credentialAccepted,credentialRejected:authHeaderRejected,errorCode,httpStatus:checkoutResponse.status,keyExists:hasPublicKey,keyHttpStatus:keyResponse.status,checkoutProbe:{httpStatus:checkoutResponse.status,apiAccessConfirmed:credentialAccepted&&!allowlistBlocked,allowlistBlocked,errorCode,message:firstError.description||checkoutData?.message||null},error:authHeaderRejected?(firstError.description||'Authorization header inválido.'):allowlistBlocked?'A conta precisa de homologação/liberação para usar o Checkout em produção.':credentialAccepted?null:(firstError.description||keyData?.error_messages?.[0]?.description||checkoutData?.message||'PagBank não confirmou a credencial neste ambiente.')};
   }));
   results.PagBank={configured:true,tokenPrefixNormalized:true,environmentChecks:probes,authenticatedInAnyEnvironment:probes.some(x=>x.authenticated)};
  }else results.PagBank={configured:false,authenticated:false,error:'PAGBANK_TOKEN ausente.'};
