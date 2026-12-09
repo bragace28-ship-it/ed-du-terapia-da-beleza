@@ -306,6 +306,12 @@ if (!paymentApiSource.includes("u.searchParams.get('mode')==='diagnose'") ||
   throw new Error('Payment diagnostics must authenticate each provider without creating charges.');
 if (!paymentApiSource.includes(".replace(/^Bearer\\s+/i,'')"))
   throw new Error('PagBank token normalization must remove an accidentally copied Bearer prefix.');
+if (!paymentApiSource.includes("base+'/checkouts'") ||
+    !paymentApiSource.includes("body:'{}'") ||
+    !paymentApiSource.includes("body:''") ||
+    !paymentApiSource.includes("checkoutProbe") ||
+    !paymentApiSource.includes("chargesCreated:0"))
+  throw new Error('Gateway diagnostics must probe authenticated checkout API access with invalid non-creating payloads only.');
 if (!commandCheckoutSource.includes('v52Diagnose') ||
     !commandCheckoutSource.includes('Gerando cobrança') ||
     !commandCheckoutSource.includes('Falha ao criar cobrança') ||
