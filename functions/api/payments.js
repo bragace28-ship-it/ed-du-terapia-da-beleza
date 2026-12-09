@@ -143,7 +143,7 @@ async function providerDiagnostics(env){
     const headers={Authorization:'Bearer '+pagToken,Accept:'application/json','User-Agent':'EDDU-Terapia-da-Beleza/1.0'};
     const [{response:checkoutResponse,data:checkoutData},{response:keyResponse,data:keyData}]=await Promise.all([
      fetchJson(base+'/checkouts',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:'{}'}),
-     fetchJson(base+'/public-keys?type=webhook',{headers})
+     fetchJson(base+'/public-keys/webhook',{headers})
     ]);
     const firstError=checkoutData?.error_messages?.[0]||{};
     const errorCode=firstError.error||firstError.code||null;
