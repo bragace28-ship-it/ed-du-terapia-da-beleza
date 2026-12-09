@@ -132,13 +132,30 @@
       dispatch('eddu-neon-ready',{authenticated:false,error:window.__EDDU_NEON_LAST_ERROR});
       console.error('[EDDU] Neon Auth initialization failed:',error);
       try{
-        await waitForBody();showLogin();
-        const errorNode=document.getElementById('eddu-neon-auth-error');
-        if(errorNode)errorNode.textContent=window.__EDDU_NEON_LAST_ERROR;
+        await waitForBody();showLogin(window.__EDDU_NEON_LAST_ERROR);
       }catch(_){}
     }
   }
-  function showLogin(){
+  let loginPending=false;
+  function waitPortalDone(){
+    if(window.__EDDU_PORTAL_DONE)return Promise.resolve();
+    return new Promise(function(resolve){
+      let done=false;
+      const finish=function(){if(done)return;done=true;resolve();};
+      window.addEventListener('eddu-portal-done',finish,{once:true});
+      setTimeout(finish,10000);
+    });
+  }
+  function showLogin(errorMessage){
+    if(document.getElementById('eddu-neon-auth-overlay')||loginPending)return;
+    loginPending=true;
+    waitPortalDone().then(function(){
+      loginPending=false;
+      if(document.getElementById('eddu-neon-auth-overlay'))return;
+      showLoginNow(errorMessage);
+    });
+  }
+  function showLoginNow(errorMessage){
     if(document.getElementById('eddu-neon-auth-overlay'))return;
     const style=document.createElement('style');style.id='eddu-neon-auth-style';
     style.textContent='#eddu-neon-auth-overlay{position:fixed;inset:0;z-index:2147483000;background:rgba(20,15,24,.72);display:flex;align-items:center;justify-content:center;padding:18px}#eddu-neon-auth-card{width:min(440px,100%);max-height:92vh;overflow:auto;background:#fff;color:#242027;border-radius:20px;padding:24px;box-shadow:0 20px 70px rgba(0,0,0,.3);font-family:inherit}#eddu-neon-auth-card h2{margin:0 0 8px;color:#64229c}#eddu-neon-auth-card p{margin:0 0 16px;color:#6d6870;font-size:13px}.eddu-auth-field{display:grid;gap:6px;margin:10px 0}.eddu-auth-field label{font-size:12px;font-weight:700}.eddu-auth-field input{box-sizing:border-box;width:100%;padding:12px;border:1px solid #d9d4dc;border-radius:10px;min-height:44px}.eddu-auth-actions{display:grid;gap:9px;margin-top:16px}.eddu-auth-actions button{padding:13px;border:0;border-radius:10px;background:#6d3a86;color:white;font-weight:700;cursor:pointer;min-height:44px}.eddu-auth-actions button.secondary{background:#f2ebf6;color:#64229c;border:1px solid #dfd2e8}.eddu-auth-actions button:disabled{opacity:.6;cursor:wait}.eddu-auth-error{min-height:20px;color:#b42318;font-size:13px}.eddu-auth-hidden{display:none!important}';
@@ -161,6 +178,7 @@
       '<button id="eddu-neon-back" class="secondary eddu-auth-hidden" type="button">Voltar ao login</button>'+
       '<button id="eddu-neon-dismiss" class="secondary" type="button">Ver a tela inicial sem entrar</button></div></form></section>';
     document.body.appendChild(overlay);
+    if(errorMessage){const errorNode=overlay.querySelector('#eddu-neon-auth-error');if(errorNode)errorNode.textContent=String(errorMessage);}
     const $=id=>overlay.querySelector('#'+id);
     const toggle=(id,on)=>$(id).classList.toggle('eddu-auth-hidden',!on);
     let mode='login',pendingEmail='',pendingPassword='';
