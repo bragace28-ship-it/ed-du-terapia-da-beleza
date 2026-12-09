@@ -433,3 +433,11 @@ if (!paymentApiSource.includes("STRIPE_WEBHOOK_SECRET_ENDPOINT_ID") ||
     !paymentApiSource.includes("webhookIdMatches"))
   throw new Error('Stripe and Asaas readiness must be tied to the current provider-side webhook endpoint IDs.');
 console.log('Stripe completed/failed/expired Checkout webhook QA: PASS');
+
+
+// Approved gateway policy: Asaas PIX stays disabled; only PagBank and PicPay rank for online PIX.
+if (!paymentApiSource.includes("method==='pix'?['PagBank','PicPay']") ||
+    !paymentApiSource.includes("method==='pix'&&!['PagBank','PicPay'].includes(provider)") ||
+    paymentApiSource.includes("method==='pix'?['PagBank','Asaas','PicPay']"))
+  throw new Error('Asaas PIX must remain disabled under the approved payment-gateway policy.');
+console.log('Approved PIX provider allow-list QA: PASS');
