@@ -6,6 +6,7 @@ const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]
 const clean=v=>String(v??'').trim();
 const digits=v=>clean(v).replace(/\D/g,'');
 const money=v=>Math.round(Number(v||0)*100)/100;
+const validEmail=v=>/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(clean(v));
 async function validateSession(request,env){
  return getNeonAuthUser(request,env);
 }
@@ -51,30 +52,36 @@ function estimate(amount,gateway,method,installments,env){
  return {fee_known:true,fee_percent:pct,fee_amount:fee,net_amount:money(amount-fee),fixed_fee_amount:fixed,fee_source:configured!==undefined&&String(configured).trim()!==''?'cloudflare_environment':'historically_verified_rate'};
 }
 async function createPagBank({env,origin,commandId,amount,method,installments,customer,reference}){
-  const token=String(env.PAGBANK_TOKEN||'').trim(),base=String(env.PAGBANK_API_BASE||'https://api.pagseguro.com').trim().replace(/\/$/,'');
+  const token=String(env.PAGBANK_TOKEN||'').trim().replace(/^Bearer\\s+/i,'').trim(),base=String(env.PAGBANK_API_BASE||'https://api.pagseguro.com').trim().replace(/\/$/,'');
   if(!token||!base)throw new Error('PagBank não configurado no servidor.');
   const notificationUrl=origin+'/api/webhooks/pagbank';
   const payload={reference_id:reference,expiration_date:new Date(Date.now()+60*60*1000).toISOString(),customer_modifiable:true,items:[{reference_id:commandId||reference,name:'ED & DU | Terapia da Beleza',quantity:1,unit_amount:Math.round(amount*100)}],payment_methods:[{type:method==='pix'?'PIX':method==='debit_card'?'DEBIT_CARD':'CREDIT_CARD'}],payment_methods_configs:method==='card'?[{type:'CREDIT_CARD',config_options:[{option:'INSTALLMENTS_LIMIT',value:String(Math.max(1,Math.min(12,installments||1)))}]}]:[],soft_descriptor:'EDDU BELEZA',redirect_url:origin+'/?payment=return&command='+encodeURIComponent(commandId),return_url:origin+'/?payment=return&command='+encodeURIComponent(commandId),notification_urls:[notificationUrl],payment_notification_urls:[notificationUrl]};
   const r=await fetch(base+'/checkouts',{method:'POST',headers:{Authorization:'Bearer '+token,Accept:'application/json','Content-Type':'application/json','User-Agent':'EDDU-Terapia-da-Beleza/1.0','x-idempotency-key':reference},body:JSON.stringify(payload)});
-  const data=await r.json().catch(()=>({}));if(!r.ok){const detail=Array.isArray(data?.error_messages)&&data.error_messages.length?data.error_messages.map(e=>e?.description).filter(Boolean).join(' '):null;throw new Error(detail||data?.error_message||data?.message||'PagBank recusou o Checkout.');}
+  const data=await r.json().catch(()=>({}));if(!r.ok){const detail=Array.isArray(data?.error_messages)&&data.error_messages.length?data.error_messages.map(e=>e?.description).filter(Boolean).join(' '):null;const code=Array.isArray(data?.error_messages)?data.error_messages.map(e=>e?.code).filter(Boolean).join(', '):'';throw new Error('PagBank HTTP '+r.status+(code?' ['+code+']':'')+': '+(detail||data?.error_message||data?.message||'Checkout recusado.'));}
   const url=data?.links?.find(x=>x.rel==='PAY')?.href||'';if(!url)throw new Error('PagBank não retornou o link de pagamento.');
   return {checkoutUrl:url,externalId:String(data.id||''),providerData:data};
 }
-async function createStripe({env,origin,commandId,amount,installments,description,reference}){
+async function createStripe({env,origin,commandId,amount,installments,description,reference,customer}){
   const key=String(env.STRIPE_SECRET_KEY||'').trim();if(!key)throw new Error('Stripe não configurado no servidor.');
-  const p=new URLSearchParams();p.set('mode','payment');p.set('success_url',origin+'/?payment=success&command='+encodeURIComponent(commandId));p.set('cancel_url',origin+'/?payment=cancelled&command='+encodeURIComponent(commandId));p.set('client_reference_id',commandId||reference);p.set('line_items[0][price_data][currency]','brl');p.set('line_items[0][price_data][product_data][name]','ED & DU | Comanda');p.set('line_items[0][price_data][product_data][description]',description);p.set('line_items[0][price_data][unit_amount]',String(Math.round(amount*100)));p.set('line_items[0][quantity]','1');p.set('payment_method_types[0]','card');p.set('metadata[command_id]',commandId||'');
-  const r=await fetch('https://api.stripe.com/v1/checkout/sessions',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/x-www-form-urlencoded','User-Agent':'EDDU-Terapia-da-Beleza/1.0','Stripe-Version':'2024-09-30.acacia','Idempotency-Key':reference},body:p.toString()});
-  const data=await r.json().catch(()=>({}));if(!r.ok)throw new Error(data?.error?.message||'Stripe recusou o Checkout.');if(!data?.url)throw new Error('Stripe não retornou o Checkout URL.');
-  return {checkoutUrl:data.url,externalId:String(data.id||''),providerData:data};
+  const p=new URLSearchParams();p.set('mode','payment');p.set('success_url',origin+'/?payment=success&command='+encodeURIComponent(commandId));p.set('cancel_url',origin+'/?payment=cancelled&command='+encodeURIComponent(commandId));p.set('client_reference_id',commandId||reference);p.set('line_items[0][price_data][currency]','brl');p.set('line_items[0][price_data][product_data][name]','ED & DU | Terapia da Beleza');p.set('line_items[0][price_data][product_data][description]',description);p.set('line_items[0][price_data][unit_amount]',String(Math.round(amount*100)));p.set('line_items[0][quantity]','1');p.set('metadata[command_id]',commandId||'');
+  if(validEmail(customer?.email))p.set('customer_email',clean(customer.email));
+  // Checkout Sessions now relies on Dashboard-managed dynamic payment methods.
+  // Do not send the removed payment_method_types parameter or pin an old API version.
+  const r=await fetch('https://api.stripe.com/v1/checkout/sessions',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/x-www-form-urlencoded','User-Agent':'EDDU-Terapia-da-Beleza/1.0','Idempotency-Key':reference},body:p.toString()});
+  const data=await r.json().catch(()=>({}));if(!r.ok){const e=data?.error||{};const requestId=r.headers.get('request-id')||r.headers.get('Request-Id')||'';throw new Error('Stripe HTTP '+r.status+(e.code?' ['+e.code+']':'')+(requestId?' · request-id '+requestId:'')+': '+(e.message||'Checkout recusado.'));}
+  if(!data?.url)throw new Error('Stripe criou a sessão, mas não retornou a URL do checkout.');
+  return {checkoutUrl:data.url,externalId:String(data.id||''),providerData:{id:data.id,livemode:data.livemode,status:data.status}};
 }
 async function createAsaas({env,origin,commandId,amount,method,installments,customer,reference}){
   const key=String(env.ASAAS_API_KEY||'').trim();if(!key)throw new Error('Asaas não configurado no servidor.');
   const base=String(env.ASAAS_BASE_URL||'https://api.asaas.com/v3').trim().replace(/\/$/,'');
   const payload={billingTypes:[method==='pix'?'PIX':method==='wallet'?'WALLET':'CREDIT_CARD'],chargeTypes:[method==='card'&&installments>1?'INSTALLMENT':'DETACHED'],minutesToExpire:60,externalReference:reference,callback:{successUrl:origin+'/?payment=success&command='+encodeURIComponent(commandId),cancelUrl:origin+'/?payment=cancelled&command='+encodeURIComponent(commandId),expiredUrl:origin+'/?payment=expired&command='+encodeURIComponent(commandId)},items:[{externalReference:commandId||reference,name:'ED & DU | Terapia da Beleza',description:'Comanda '+commandId,quantity:1,value:amount}]};
   if(method==='card'&&installments>1)payload.installment={maxInstallmentCount:installments};
-  if(customer.name||customer.email||customer.phone||customer.document)payload.customerData={...(customer.name?{name:customer.name}:{}),...(customer.email?{email:customer.email}:{}),...(customer.phone?{phone:customer.phone}:{}),...(customer.document?{cpfCnpj:digits(customer.document)}:{})};
+  // Asaas requires email when customerData is supplied. Without a valid email,
+  // omit customerData entirely and let the hosted Checkout collect payer details.
+  if(validEmail(customer.email))payload.customerData={...(customer.name?{name:customer.name}:{}),email:clean(customer.email),...(customer.phone?{phone:customer.phone}:{}),...(customer.document?{cpfCnpj:digits(customer.document)}:{})};
   const r=await fetch(base+'/checkouts',{method:'POST',headers:{accept:'application/json','content-type':'application/json',access_token:key,'Idempotency-Key':reference,'user-agent':'EDDU-Terapia-da-Beleza/1.0'},body:JSON.stringify(payload)});
-  const data=await r.json().catch(()=>({}));if(!r.ok)throw new Error(data?.errors?.[0]?.description||'Asaas recusou o Checkout.');
+  const data=await r.json().catch(()=>({}));if(!r.ok)throw new Error('Asaas HTTP '+r.status+': '+(data?.errors?.[0]?.description||data?.message||'Checkout recusado.'));
   const url=String(data?.link||((base.includes('sandbox')?'https://sandbox.asaas.com':'https://asaas.com')+'/checkoutSession/show?id='+encodeURIComponent(data.id||'')));if(!data?.id)throw new Error('Asaas não retornou o checkout.');
   return {checkoutUrl:url,externalId:String(data.id),providerData:data};
 }
@@ -93,11 +100,48 @@ async function createPicPay({env,commandId,amount,method,installments,customer,r
   const first=Array.isArray(data?.transactions)?data.transactions[0]:null;return {checkoutUrl:null,externalId:String(data?.id||first?.transactionId||merchantChargeId),providerData:data,qrCode:first?.pix?.qrCode||first?.wallet?.qrCode||null,qrCodeBase64:first?.pix?.qrCodeBase64||first?.wallet?.qrCodeBase64||null};
 }
 
+async function providerDiagnostics(env){
+ const results={};
+ const fetchJson=async(url,init={})=>{
+  const response=await fetch(url,{...init,signal:AbortSignal.timeout(12000)});
+  const data=await response.json().catch(()=>({}));
+  return {response,data,requestId:response.headers.get('request-id')||response.headers.get('x-request-id')||null};
+ };
+ if(String(env.STRIPE_SECRET_KEY||'').trim()){
+  try{
+   const key=String(env.STRIPE_SECRET_KEY||'').trim();
+   const {response,data,requestId}=await fetchJson('https://api.stripe.com/v1/account',{headers:{Authorization:'Bearer '+key,'User-Agent':'EDDU-Terapia-da-Beleza/1.0'}});
+   results.Stripe={configured:true,authenticated:response.ok,httpStatus:response.status,accountId:response.ok?data.id:null,livemode:response.ok?!!data.livemode:null,chargesEnabled:response.ok?!!data.charges_enabled:null,payoutsEnabled:response.ok?!!data.payouts_enabled:null,requestId,error:response.ok?null:(data?.error?.message||'A Stripe não aceitou a credencial.')};
+  }catch(error){results.Stripe={configured:true,authenticated:false,error:String(error?.message||'Falha de rede ao consultar Stripe.').slice(0,240)};}
+ }else results.Stripe={configured:false,authenticated:false,error:'STRIPE_SECRET_KEY ausente.'};
+ if(String(env.ASAAS_API_KEY||'').trim()){
+  try{
+   const base=String(env.ASAAS_BASE_URL||'https://api.asaas.com/v3').trim().replace(/\/$/,'');
+   const key=String(env.ASAAS_API_KEY||'').trim();
+   const {response,data}=await fetchJson(base+'/myAccount/status/',{headers:{accept:'application/json',access_token:key,'user-agent':'EDDU-Terapia-da-Beleza/1.0'}});
+   results.Asaas={configured:true,authenticated:response.ok,httpStatus:response.status,accountStatus:response.ok?(data?.status?.general||data?.general||null):null,commercialInfo:response.ok?(data?.status?.commercialInfo||data?.commercialInfo||null):null,error:response.ok?null:(data?.errors?.[0]?.description||data?.message||'Asaas não aceitou a credencial neste ambiente.')};
+  }catch(error){results.Asaas={configured:true,authenticated:false,error:String(error?.message||'Falha de rede ao consultar Asaas.').slice(0,240)};}
+ }else results.Asaas={configured:false,authenticated:false,error:'ASAAS_API_KEY ausente.'};
+ const pagToken=String(env.PAGBANK_TOKEN||'').trim().replace(/^Bearer\\s+/i,'').trim();
+ if(pagToken){
+  const configuredBase=String(env.PAGBANK_API_BASE||'https://api.pagseguro.com').trim().replace(/\/$/,'');
+  const bases=[...new Set([configuredBase,'https://api.pagseguro.com','https://sandbox.api.pagseguro.com'])];
+  const probes=await Promise.all(bases.map(async base=>{
+   try{
+    const {response,data}=await fetchJson(base+'/public-keys/webhook',{headers:{Authorization:'Bearer '+pagToken,Accept:'application/json','User-Agent':'EDDU-Terapia-da-Beleza/1.0'}});
+    return {base:base.includes('sandbox')?'sandbox':base.includes('api.pagseguro.com')?'production':'custom',authenticated:response.ok,httpStatus:response.status,keyExists:!!data?.public_key,error:response.ok?null:(data?.error_messages?.[0]?.description||data?.message||'PagBank não confirmou a chave pública neste ambiente.')};
+   }catch(error){return {base:base.includes('sandbox')?'sandbox':base.includes('api.pagseguro.com')?'production':'custom',authenticated:false,error:String(error?.message||'Falha de rede ao consultar PagBank.').slice(0,240)};}
+  }));
+  results.PagBank={configured:true,tokenPrefixNormalized:true,environmentChecks:probes,authenticatedInAnyEnvironment:probes.some(x=>x.authenticated)};
+ }else results.PagBank={configured:false,authenticated:false,error:'PAGBANK_TOKEN ausente.'};
+ return {generatedAt:new Date().toISOString(),chargesCreated:0,providers:results};
+}
 export async function onRequestGet({request,env}){
- const u=new URL(request.url);if(u.searchParams.get('mode')!=='rank')return json({ok:false,error:'mode=rank required'},400);
+ const u=new URL(request.url);if(!['rank','diagnose'].includes(u.searchParams.get('mode')))return json({ok:false,error:'mode=rank or mode=diagnose required'},400);
  if(!env.NEON_DATABASE_URL)return json({ok:false,error:'NEON_DATABASE_URL não configurada'},503);
  const auth=await validateSession(request,env);if(!auth)return json({ok:false,error:'UNAUTHORIZED'},401);
  const sql=neon(env.NEON_DATABASE_URL),user=await applicationUser(sql,auth);if(!user||!canCharge(user))return json({ok:false,error:'FORBIDDEN'},403);
+ if(u.searchParams.get('mode')==='diagnose')return json({ok:true,...await providerDiagnostics(env)});
  const amount=money(u.searchParams.get('amount')),method=clean(u.searchParams.get('method')||'pix').toLowerCase(),installments=Math.max(1,Math.min(12,Number(u.searchParams.get('installments'))||1));
  if(!(amount>0)||!['pix','debit_card','card'].includes(method))return json({ok:false,error:'amount/method inválido'},400);
  const candidates=method==='debit_card'?[]:method==='pix'?['PagBank','Asaas']:installments>1?['PagBank','Asaas']:['PagBank','Asaas','Stripe'];
@@ -122,16 +166,16 @@ export async function onRequestPost({request,env}){
  const [existing]=await sql`SELECT * FROM public.payments WHERE idempotency_key=${idem} LIMIT 1`;
  if(existing)return json({ok:true,replayed:true,payment:existing,checkoutUrl:existing.metadata?.checkoutUrl||null,qrCode:existing.metadata?.qrCode||null});
  if(!UUID.test(commandId))return json({ok:false,error:'COMMAND_ID_INVALID'},400);
- const [command]=await sql`SELECT id,client_id,professional_id,total,status FROM public.commands WHERE id=${commandId} LIMIT 1`;
+ const [command]=await sql`SELECT c.id,c.client_id,c.professional_id,c.total,c.status,cl.name AS client_name,cl.email AS client_email,cl.phone AS client_phone,cl.cpf AS client_document FROM public.commands c LEFT JOIN public.clients cl ON cl.id=c.client_id WHERE c.id=${commandId} LIMIT 1`;
  if(!command)return json({ok:false,error:'COMMAND_NOT_FOUND'},404);
  if(['paid','closed','cancelled','refunded'].includes(String(command.status).toLowerCase()))return json({ok:false,error:'COMMAND_NOT_PAYABLE'},409);
  if(Math.abs(Number(command.total)-amount)>0.009)return json({ok:false,error:'AMOUNT_MISMATCH'},409);
  const origin=new URL(request.url).origin,reference=gatewayReference(commandId,gatewayName,method,installments),referenceLong=gatewayReferenceLong(commandId,gatewayName,method,installments);
- const customer={name:clean(body.customerName||body.customer?.name||'Cliente ED & DU'),email:clean(body.customerEmail||body.customer?.email),phone:clean(body.customerPhone||body.customer?.phone),document:clean(body.customerDocument||body.customer?.document),temporary_card_token:clean(body.temporary_card_token)};
+ const customer={name:clean(command.client_name||body.customerName||body.customer?.name||'Cliente ED & DU'),email:clean(command.client_email||body.customerEmail||body.customer?.email),phone:clean(command.client_phone||body.customerPhone||body.customer?.phone),document:clean(command.client_document||body.customerDocument||body.customer?.document),temporary_card_token:clean(body.temporary_card_token)};
  let result;
  try{
   if(provider==='PagBank')result=await createPagBank({env,origin,commandId,amount,method,installments,customer,reference});
-  else if(provider==='Stripe'){if(method!=='card'||installments!==1)return json({ok:false,error:'Stripe aceita cartão de crédito em 1x neste fluxo.'},400);result=await createStripe({env,origin,commandId,amount,installments,description:clean(body.description||'Comanda ED & DU'),reference});}
+  else if(provider==='Stripe'){if(method!=='card'||installments!==1)return json({ok:false,error:'Stripe aceita cartão de crédito em 1x neste fluxo.'},400);result=await createStripe({env,origin,commandId,amount,installments,description:clean(body.description||'Comanda ED & DU'),reference,customer});}
   else if(provider==='Asaas'){if(method==='wallet'||method==='debit_card')return json({ok:false,error:'Forma de pagamento não suportada pelo Asaas neste fluxo.'},400);result=await createAsaas({env,origin,commandId,amount,method,installments,customer,reference});}
   else result=await createPicPay({env,commandId,amount,method,installments,customer,reference});
  }catch(error){console.error('EDDU_GATEWAY_CREATE_ERROR',{provider,error:String(error?.message||error)});return json({ok:false,error:String(error?.message||'Falha ao criar cobrança no gateway')},502);}
