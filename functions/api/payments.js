@@ -204,7 +204,9 @@ export async function onRequestPost({request,env}){
  }catch(error){console.error('EDDU_GATEWAY_CREATE_ERROR',{provider,error:String(error?.message||error)});return json({ok:false,error:String(error?.message||'Falha ao criar cobrança no gateway')},502);}
  const est=estimate(amount,provider,method,installments,env);
  const metadata={checkoutUrl:result.checkoutUrl||null,qrCode:result.qrCode||null,qrCodeBase64:result.qrCodeBase64||null,reference,referenceLong,providerData:result.providerData||null,feeEstimate:est};
- const rows=await sql.query(`WITH ins AS (
+ let rows;
+ try{
+  rows=await sql.query(`WITH ins AS (
   INSERT INTO public.payments(command_id,client_id,amount,method,gateway,installments,status,external_id,idempotency_key,metadata)
   VALUES ($1,$2,$3,$4,$5,$6,'CHECKOUT_PENDING',$7,$8,$9::jsonb)
   ON CONFLICT(idempotency_key) DO NOTHING RETURNING *
@@ -228,6 +230,10 @@ export async function onRequestPost({request,env}){
     AND NOT EXISTS(SELECT 1 FROM public.notifications n WHERE n.user_id=cl.user_id AND n.metadata->>'payment_id'=i.id::text)
   RETURNING id
  ) SELECT * FROM ins`,[commandId,command.client_id,amount,method==='pix'?'PIX':method==='debit_card'?'DEBIT_CARD':'CREDIT_CARD',provider,installments,result.externalId||null,idem,JSON.stringify(metadata),est.fee_amount,est.net_amount,result.checkoutUrl||null,auth.id]);
+ }catch(error){
+  console.error('EDDU_PAYMENT_PERSISTENCE_ERROR',{provider,commandId,externalId:result.externalId||null,error:String(error?.message||error)});
+  return json({ok:false,code:'CHECKOUT_PERSISTENCE_FAILED',provider,checkoutCreated:true,error:'O gateway criou a sessão, mas o ED & DU não conseguiu registrar o pagamento no Neon. Não conclua o pagamento e não repita a tentativa até verificarmos a conciliação.'},502);
+ }
  if(!rows.length){const [replay]=await sql`SELECT * FROM public.payments WHERE idempotency_key=${idem} LIMIT 1`;if(replay)return json({ok:true,replayed:true,payment:replay,checkoutUrl:replay.metadata?.checkoutUrl||null,qrCode:replay.metadata?.qrCode||null});return json({ok:false,error:'IDEMPOTENCY_CONFLICT'},409);}
  return json({ok:true,payment:rows[0],checkoutUrl:result.checkoutUrl||null,qrCode:result.qrCode||null,qrCodeBase64:result.qrCodeBase64||null,provider},201);
 }
