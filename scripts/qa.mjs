@@ -22,6 +22,7 @@ const payablesApiSource = await readFile('functions/api/payables.js','utf8');
 const clientSessionApiSource = await readFile('functions/api/client/session.js','utf8');
 const clientLinkApiSource = await readFile('functions/api/client/link.js','utf8');
 const clientDashboardApiSource = await readFile('functions/api/client/dashboard.js','utf8');
+const picpayGatewayMigrationSource = await readFile('db/006_picpay_gateway_config.sql','utf8');
 
 const commandApiSourceForQA = await readFile('functions/api/commands.js','utf8');
 
@@ -289,3 +290,155 @@ if (!agendaSyncSource.includes('post-appointment verify failed'))
 if (!html.includes('edduAgendaError'))
   throw new Error('Agenda screen must carry the visible lifecycle error element.');
 console.log('Fix round (Asaas reference, PagBank trim, agenda re-sync, visible errors) QA: PASS');
+
+
+// Payment recovery: current Stripe Checkout contract, trustworthy customer data,
+// provider credential probes without creating charges, and truthful UI state.
+if (paymentApiSource.includes("payment_method_types[0]") || paymentApiSource.includes("'Stripe-Version'"))
+  throw new Error('Stripe Checkout must use Dashboard-managed dynamic payment methods and must not pin the legacy API version.');
+if (!paymentApiSource.includes("if(validEmail(customer.email))payload.customerData=") ||
+    !paymentApiSource.includes("LEFT JOIN public.clients cl ON cl.id=c.client_id"))
+  throw new Error('Asaas Checkout must use persisted client data and omit customerData when there is no valid email.');
+if (!paymentApiSource.includes("u.searchParams.get('mode')==='diagnose'") ||
+    !paymentApiSource.includes("chargesCreated:0") ||
+    !paymentApiSource.includes("https://api.stripe.com/v1/account") ||
+    !paymentApiSource.includes("/myAccount/status/") ||
+    !paymentApiSource.includes("/public-keys/webhook"))
+  throw new Error('Payment diagnostics must authenticate each provider without creating charges.');
+if (!paymentApiSource.includes("const checkoutAccess=checkoutResponse.status===400&&checkoutData?.error?.type==='invalid_request_error'") ||
+    !paymentApiSource.includes("const apiAuthenticated=accountResponse.ok||checkoutAccess") ||
+    !paymentApiSource.includes("authenticated:apiAuthenticated"))
+  throw new Error('Stripe diagnostic must validate restricted keys with the Checkout endpoint when account-read scope is unavailable.');
+if (!paymentApiSource.includes(".replace(/^Bearer\\s+/i,'')"))
+  throw new Error('PagBank token normalization must remove an accidentally copied Bearer prefix.');
+if (!paymentApiSource.includes("base+'/checkouts'") ||
+    !paymentApiSource.includes("body:'{}'") ||
+    !paymentApiSource.includes("body:''") ||
+    !paymentApiSource.includes("checkoutProbe") ||
+    !paymentApiSource.includes("chargesCreated:0"))
+  throw new Error('Gateway diagnostics must probe authenticated checkout API access with invalid non-creating payloads only.');
+if (!commandCheckoutSource.includes('v52Diagnose') ||
+    !commandCheckoutSource.includes('Gerando cobrança') ||
+    !commandCheckoutSource.includes('Falha ao criar cobrança') ||
+    !commandCheckoutSource.includes('Resposta do gateway não confirmada'))
+  throw new Error('Checkout UI must offer no-charge provider diagnostics and must never announce success before confirmation.');
+if (!commandCheckoutSource.includes("__edduRunGatewayDiagnostics") ||
+    !commandCheckoutSource.includes("window.views.gatewaySettings=function()") ||
+    !commandCheckoutSource.includes("Verificar credenciais sem gerar cobrança"))
+  throw new Error('Smart Gateway settings must expose no-charge provider diagnostics without requiring a command.');
+if (!paymentApiSource.includes("EDDU_PAYMENT_PERSISTENCE_ERROR") ||
+    !paymentApiSource.includes("CHECKOUT_PERSISTENCE_FAILED") ||
+    !paymentApiSource.includes("checkoutCreated:true"))
+  throw new Error('A gateway session created before a Neon failure must be reported explicitly, never as a generic checkout failure.');
+if (!pagbankWebhookSource.includes("env.PAGBANK_API_BASE||'https://api.pagseguro.com'") ||
+    !pagbankWebhookSource.includes("function pagbankToken(env)") ||
+    !pagbankWebhookSource.includes("base+'/public-keys/webhook'"))
+  throw new Error('PagBank webhook must retrieve its verification key from the same live/sandbox API environment as checkout creation.');
+console.log('Payment recovery, credential diagnostics, PagBank webhook environment and checkout state QA: PASS');
+
+
+// PicPay Checkout Padrão — OAuth, endpoint /v1/checkout, id de conciliação e webhook.
+if (!paymentApiSource.includes("base+'/v1/checkout'") ||
+    !paymentApiSource.includes('merchantChargeId') ||
+    !paymentApiSource.includes('maxInstallmentNumber') ||
+    !paymentApiSource.includes('billingUrlAddress:origin') ||
+    !paymentApiSource.includes('checkoutUrl,externalId:merchantChargeId'))
+  throw new Error('PicPay must create a hosted Standard Checkout and return the checkout URL with a webhook correlation ID.');
+if (paymentApiSource.includes("'/v1/charge/authorization'") ||
+    paymentApiSource.includes("'/v1/charge/pix'") ||
+    paymentApiSource.includes("PicPay permanece desabilitado"))
+  throw new Error('ED & DU PicPay flow must use Checkout Standard, not direct charge/tokenization endpoints or the old disabled state.');
+if (!paymentApiSource.includes("g==='PicPay'") ||
+    !paymentApiSource.includes("PICPAY_WEBHOOK_TOKEN||env.PICPAY_NOTIFICATION_TOKEN") ||
+    !paymentApiSource.includes("readyForRealCheckout") ||
+    !paymentApiSource.includes("Checkout PicPay ainda não liberado") ||
+    !paymentApiSource.includes("['PagBank','Asaas','PicPay']") ||
+    !paymentApiSource.includes("['PagBank','Asaas','Stripe','PicPay']"))
+  throw new Error('PicPay must appear in the Pix and card gateway ranking when its OAuth credentials exist.');
+if (!paymentApiSource.includes('results.PicPay={configured:true,authenticated:auth.response.ok') ||
+    !paymentApiSource.includes('chargesCreated:0'))
+  throw new Error('PicPay diagnostics must test OAuth without creating a charge or exposing the access token.');
+if (!picpayWebhookSource.includes('event_type') ||
+    !picpayWebhookSource.includes("['PAID','PAYED','CAPTURED']") ||
+    !picpayWebhookSource.includes('paidAmount') ||
+    !picpayWebhookSource.includes('merchantChargeId'))
+  throw new Error('PicPay webhook must authenticate Checkout notifications, handle captured/paid status and validate the paid amount.');
+if (!commandCheckoutSource.includes("g==='PicPay'") ||
+    !commandCheckoutSource.includes('PicPay Checkout'))
+  throw new Error('Gateway checkout UI must show the PicPay hosted Checkout option.');
+console.log('PicPay Checkout Standard + Neon settlement QA: PASS');
+
+
+if (!picpayGatewayMigrationSource.includes("gateway IN ('stripe', 'pagbank', 'asaas', 'picpay')") ||
+    !picpayGatewayMigrationSource.includes("('picpay', true, true, true, false, '{}'::jsonb)") ||
+    !picpayGatewayMigrationSource.includes('ON CONFLICT (gateway) DO NOTHING'))
+  throw new Error('Neon gateway configuration migration must allow PicPay and register its verified checkout methods without inventing fee rates.');
+console.log('PicPay Neon gateway catalog migration QA: PASS');
+
+
+// Nubank manual settlement — never pretend to integrate with NuTap APIs.
+const manualPaymentApiSource = await readFile('functions/api/payments/manual.js','utf8');
+if (!manualPaymentApiSource.includes("action==='create_link'") ||
+    !manualPaymentApiSource.includes("action==='create_tap'") ||
+    !manualPaymentApiSource.includes("action==='confirm_receipt'") ||
+    !manualPaymentApiSource.includes("AWAITING_MANUAL_CONFIRMATION") ||
+    !manualPaymentApiSource.includes("PAID_MANUAL") ||
+    !manualPaymentApiSource.includes("manualLink") ||
+    !manualPaymentApiSource.includes(",$7\n    FROM pay p WHERE $6>0"))
+  throw new Error('Nubank manual Link/Tap flow must persist pending receipts and require an audited manual confirmation against the Neon command amount.');
+if (!manualPaymentApiSource.includes('GROSS_AMOUNT_MISMATCH') ||
+    !manualPaymentApiSource.includes("'fee','out'") ||
+    !manualPaymentApiSource.includes('confirmedBy') ||
+    !manualPaymentApiSource.includes('netAmount'))
+  throw new Error('Nubank manual settlement must validate gross value, record the effective fee and audit the operator.');
+if (!clientCommandApiSource.includes("COALESCE(p.metadata->>'checkoutUrl',p.metadata->>'manualLink')") ||
+    !clientCommandApiSource.includes('AWAITING_MANUAL_CONFIRMATION') ||
+    !clientCommandApiSource.includes("pay.method='TAP_TO_PAY'"))
+  throw new Error('Client payment inbox must show Nubank payment links but not in-person Tap requests.');
+if (!commandCheckoutSource.includes("gateway==='Nubank'") ||
+    !commandCheckoutSource.includes('Tap to Pay') ||
+    !commandCheckoutSource.includes('Nu Empresas') ||
+    !commandCheckoutSource.includes('/api/payments/manual') ||
+    !commandCheckoutSource.includes('https://wa.me/') ||
+    !commandCheckoutSource.includes('confirm_receipt'))
+  throw new Error('Nubank checkout UI must offer manual link sharing, in-person Tap recording and audited receipt confirmation.');
+console.log('Nubank manual Link/Tap, customer inbox and Neon receipt QA: PASS');
+
+// No automatic provider may create a charge if its webhook receiver is not configured.
+if (!paymentApiSource.includes("String(env.STRIPE_WEBHOOK_SECRET||'').trim()") ||
+    !paymentApiSource.includes("String(env.STRIPE_WEBHOOK_ENDPOINT_ID||'').trim()") ||
+    !paymentApiSource.includes("String(env.STRIPE_WEBHOOK_SECRET_ENDPOINT_ID||'').trim()") ||
+    !paymentApiSource.includes("String(env.ASAAS_WEBHOOK_TOKEN||'').trim()") ||
+    !paymentApiSource.includes("String(env.ASAAS_WEBHOOK_ID||'').trim()") ||
+    !paymentApiSource.includes("provider+' não está liberado"))
+  throw new Error('Stripe and Asaas checkout creation must fail closed when webhook secrets are missing.');
+if (!paymentApiSource.includes("base+'/webhooks?offset=0&limit=100'") ||
+    !paymentApiSource.includes("'/api/webhooks/asaas'") ||
+    !paymentApiSource.includes("'/api/webhooks/stripe'") ||
+    !paymentApiSource.includes('readyForRealCheckout'))
+  throw new Error('Gateway diagnostics must check provider-side webhook registrations and the Cloudflare callback configuration.');
+if (!paymentApiSource.includes("const url=String(data?.link||'').trim()") ||
+    paymentApiSource.includes("'/checkoutSession/show?id='"))
+  throw new Error('Asaas Checkout must use the URL returned by Asaas rather than synthesize a checkout URL.');
+console.log('PagBank/Asaas/Stripe webhook readiness and hosted Checkout QA: PASS');
+
+
+// Stripe endpoint receives all configured Checkout state transitions without false settlement.
+if (!stripeWebhookSource.includes("checkout.session.async_payment_failed") ||
+    !stripeWebhookSource.includes("checkout.session.expired") ||
+    !stripeWebhookSource.includes("status=paid?'PAID':eventType==='checkout.session.expired'?'EXPIRED':'FAILED'") ||
+    !stripeWebhookSource.includes("session.payment_status!=='paid'"))
+  throw new Error('Stripe webhook must settle only paid Checkout Sessions and close failed/expired sessions as unpaid states.');
+if (!paymentApiSource.includes("STRIPE_WEBHOOK_SECRET_ENDPOINT_ID") ||
+    !paymentApiSource.includes("ASAAS_WEBHOOK_ID") ||
+    !paymentApiSource.includes("webhookIdMatches"))
+  throw new Error('Stripe and Asaas readiness must be tied to the current provider-side webhook endpoint IDs.');
+console.log('Stripe completed/failed/expired Checkout webhook QA: PASS');
+
+
+// Approved gateway policy: Asaas PIX stays disabled; only PagBank and PicPay rank for online PIX.
+if (!paymentApiSource.includes("method==='pix'?['PagBank','PicPay']") ||
+    !paymentApiSource.includes("method==='pix'&&!['PagBank','PicPay'].includes(provider)") ||
+    paymentApiSource.includes("method==='pix'?['PagBank','Asaas','PicPay']"))
+  throw new Error('Asaas PIX must remain disabled under the approved payment-gateway policy.');
+console.log('Approved PIX provider allow-list QA: PASS');

@@ -1,5 +1,51 @@
 import { settlePayment } from '../_lib/payment-settlement.js';
-const json=(x,s=200)=>Response.json(x,{status:s});
-const enc=new TextEncoder();function hex(b){return [...b].map(x=>x.toString(16).padStart(2,'0')).join('')}function eq(a,b){if(a.length!==b.length)return false;let x=0;for(let i=0;i<a.length;i++)x|=a.charCodeAt(i)^b.charCodeAt(i);return x===0}
-async function verify(body,header,secret){const parts=header.split(',');const t=parts.find(x=>x.startsWith('t='))?.slice(2);const vs=parts.filter(x=>x.startsWith('v1=')).map(x=>x.slice(3));if(!t||!vs.length||Math.abs(Date.now()/1000-Number(t))>300)return false;const key=await crypto.subtle.importKey('raw',enc.encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign']);const sig=hex(new Uint8Array(await crypto.subtle.sign('HMAC',key,enc.encode(t+'.'+body))));return vs.some(x=>eq(x,sig))}
-export async function onRequestPost({request,env}){const secret=env.STRIPE_WEBHOOK_SECRET;if(!secret)return json({ok:false,error:'STRIPE_WEBHOOK_SECRET não configurado'},503);const body=await request.text();if(!(await verify(body,request.headers.get('stripe-signature')||'',secret)))return json({ok:false,error:'Assinatura Stripe inválida'},400);let e;try{e=JSON.parse(body)}catch{return json({ok:false,error:'JSON inválido'},400)};if(!['checkout.session.completed','checkout.session.async_payment_succeeded'].includes(e?.type))return json({received:true});const s=e?.data?.object;if(s?.payment_status!=='paid')return json({received:true,pending:true});const paidAmount=Number.isFinite(Number(s?.amount_total))?Number(s.amount_total)/100:undefined;const result=await settlePayment({env,provider:'Stripe',eventId:e.id,eventType:e.type,payload:e,externalIds:[s.id],reference:s.client_reference_id||s.metadata?.command_id||'',paid:true,paidAmount,status:'PAID'});return json({received:true,settled:true,...result})}
+
+const json=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store'}});
+const encoder=new TextEncoder();
+function hex(bytes){return [...bytes].map(x=>x.toString(16).padStart(2,'0')).join('');}
+function constantTimeEqual(a,b){if(!a||!b||a.length!==b.length)return false;let diff=0;for(let i=0;i<a.length;i++)diff|=a.charCodeAt(i)^b.charCodeAt(i);return diff===0;}
+
+async function verify(raw,header,secret){
+ const parts=String(header||'').split(',');
+ const timestamp=parts.find(x=>x.startsWith('t='))?.slice(2);
+ const signatures=parts.filter(x=>x.startsWith('v1=')).map(x=>x.slice(3));
+ if(!timestamp||!signatures.length||Math.abs(Date.now()/1000-Number(timestamp))>300)return false;
+ const key=await crypto.subtle.importKey('raw',encoder.encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+ const signature=hex(new Uint8Array(await crypto.subtle.sign('HMAC',key,encoder.encode(timestamp+'.'+raw))));
+ return signatures.some(value=>constantTimeEqual(value,signature));
+}
+
+export async function onRequestPost({request,env}){
+ const secret=String(env.STRIPE_WEBHOOK_SECRET||'').trim();
+ if(!secret)return json({ok:false,error:'STRIPE_WEBHOOK_SECRET não configurado'},503);
+ const raw=await request.text();
+ if(!(await verify(raw,request.headers.get('stripe-signature'),secret)))return json({ok:false,error:'Assinatura Stripe inválida'},400);
+ let event;
+ try{event=JSON.parse(raw)}catch{return json({ok:false,error:'JSON inválido'},400)}
+ const session=event?.data?.object;
+ const eventType=String(event?.type||'');
+ const supported=['checkout.session.completed','checkout.session.async_payment_succeeded','checkout.session.async_payment_failed','checkout.session.expired'];
+ if(!supported.includes(eventType))return json({received:true,ignored:true});
+ if(!session?.id)return json({ok:false,error:'Checkout Session sem identificador'},400);
+
+ if(eventType==='checkout.session.completed'&&session.payment_status!=='paid'){
+  return json({received:true,pending:true,eventType});
+ }
+ const paid=['checkout.session.completed','checkout.session.async_payment_succeeded'].includes(eventType)&&session.payment_status==='paid';
+ const paidAmount=paid&&Number.isFinite(Number(session.amount_total))?Number(session.amount_total)/100:null;
+ if(paid&&!(paidAmount>0))return json({ok:false,error:'Pagamento Stripe sem amount_total válido; baixa bloqueada.'},422);
+ const status=paid?'PAID':eventType==='checkout.session.expired'?'EXPIRED':'FAILED';
+ const result=await settlePayment({
+  env,
+  provider:'Stripe',
+  eventId:String(event.id||session.id+'-'+eventType),
+  eventType,
+  payload:event,
+  externalIds:[session.id],
+  reference:String(session.client_reference_id||session.metadata?.command_id||''),
+  paid,
+  paidAmount,
+  status
+ });
+ return json({received:true,settled:paid,status,...result});
+}

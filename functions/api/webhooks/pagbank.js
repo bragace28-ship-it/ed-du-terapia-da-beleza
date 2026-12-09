@@ -18,6 +18,9 @@ function pemFromBase64(base64){
   if(!normalized)return '';
   return '-----BEGIN PUBLIC KEY-----\n'+normalized.match(/.{1,64}/g).join('\n')+'\n-----END PUBLIC KEY-----';
 }
+function pagbankToken(env){
+  return String(env.PAGBANK_TOKEN||'').trim().replace(/^Bearer\s+/i,'').trim();
+}
 
 async function verifyEcdsa(raw,signatureHeader,publicKeyBase64){
   if(!signatureHeader||!publicKeyBase64)return false;
@@ -36,10 +39,11 @@ async function verifyEcdsa(raw,signatureHeader,publicKeyBase64){
 
 async function resolvePublicKey(env){
   if(env.PAGBANK_WEBHOOK_PUBLIC_KEY)return String(env.PAGBANK_WEBHOOK_PUBLIC_KEY);
-  if(!env.PAGBANK_TOKEN)return '';
-  const base=String(env.PAGBANK_API_BASE||'https://sandbox.api.pagseguro.com').replace(/\/$/,'');
+  const token=pagbankToken(env);if(!token)return '';
+  // Use the same API environment as checkout creation (production by default).
+  const base=String(env.PAGBANK_API_BASE||'https://api.pagseguro.com').trim().replace(/\/$/,'');
   try{
-    const r=await fetch(base+'/public-keys?type=webhook',{headers:{Authorization:'Bearer '+env.PAGBANK_TOKEN,Accept:'application/json','User-Agent':'EDDU-Terapia-da-Beleza/1.0'}});
+    const r=await fetch(base+'/public-keys/webhook',{headers:{Authorization:'Bearer '+token,Accept:'application/json','User-Agent':'EDDU-Terapia-da-Beleza/1.0'}});
     const data=await r.json().catch(()=>({}));
     const list=Array.isArray(data?.public_keys)?data.public_keys:Array.isArray(data)?data:[];
     return String(data?.public_key||list[0]?.public_key||'');
@@ -54,8 +58,9 @@ async function verifyWebhook(raw,request,env){
     return verifyEcdsa(raw,modern,publicKey);
   }
   const legacy=request.headers.get('x-authenticity-token')||'';
-  if(legacy&&env.PAGBANK_TOKEN){
-    return eq(await legacySignature(env.PAGBANK_TOKEN,raw),legacy.toLowerCase());
+  const token=pagbankToken(env);
+  if(legacy&&token){
+    return eq(await legacySignature(token,raw),legacy.toLowerCase());
   }
   return false;
 }
