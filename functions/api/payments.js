@@ -6,7 +6,7 @@ const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]
 const clean=v=>String(v??'').trim();
 const digits=v=>clean(v).replace(/\D/g,'');
 const money=v=>Math.round(Number(v||0)*100)/100;
-const validEmail=v=>/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(clean(v));
+const validEmail=v=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean(v));
 async function validateSession(request,env){
  return getNeonAuthUser(request,env);
 }
@@ -52,7 +52,7 @@ function estimate(amount,gateway,method,installments,env){
  return {fee_known:true,fee_percent:pct,fee_amount:fee,net_amount:money(amount-fee),fixed_fee_amount:fixed,fee_source:configured!==undefined&&String(configured).trim()!==''?'cloudflare_environment':'historically_verified_rate'};
 }
 async function createPagBank({env,origin,commandId,amount,method,installments,customer,reference}){
-  const token=String(env.PAGBANK_TOKEN||'').trim().replace(/^Bearer\\s+/i,'').trim(),base=String(env.PAGBANK_API_BASE||'https://api.pagseguro.com').trim().replace(/\/$/,'');
+  const token=String(env.PAGBANK_TOKEN||'').trim().replace(/^Bearer\s+/i,'').trim(),base=String(env.PAGBANK_API_BASE||'https://api.pagseguro.com').trim().replace(/\/$/,'');
   if(!token||!base)throw new Error('PagBank não configurado no servidor.');
   const notificationUrl=origin+'/api/webhooks/pagbank';
   const payload={reference_id:reference,expiration_date:new Date(Date.now()+60*60*1000).toISOString(),customer_modifiable:true,items:[{reference_id:commandId||reference,name:'ED & DU | Terapia da Beleza',quantity:1,unit_amount:Math.round(amount*100)}],payment_methods:[{type:method==='pix'?'PIX':method==='debit_card'?'DEBIT_CARD':'CREDIT_CARD'}],payment_methods_configs:method==='card'?[{type:'CREDIT_CARD',config_options:[{option:'INSTALLMENTS_LIMIT',value:String(Math.max(1,Math.min(12,installments||1)))}]}]:[],soft_descriptor:'EDDU BELEZA',redirect_url:origin+'/?payment=return&command='+encodeURIComponent(commandId),return_url:origin+'/?payment=return&command='+encodeURIComponent(commandId),notification_urls:[notificationUrl],payment_notification_urls:[notificationUrl]};
@@ -122,7 +122,7 @@ async function providerDiagnostics(env){
    results.Asaas={configured:true,authenticated:response.ok,httpStatus:response.status,accountStatus:response.ok?(data?.status?.general||data?.general||null):null,commercialInfo:response.ok?(data?.status?.commercialInfo||data?.commercialInfo||null):null,error:response.ok?null:(data?.errors?.[0]?.description||data?.message||'Asaas não aceitou a credencial neste ambiente.')};
   }catch(error){results.Asaas={configured:true,authenticated:false,error:String(error?.message||'Falha de rede ao consultar Asaas.').slice(0,240)};}
  }else results.Asaas={configured:false,authenticated:false,error:'ASAAS_API_KEY ausente.'};
- const pagToken=String(env.PAGBANK_TOKEN||'').trim().replace(/^Bearer\\s+/i,'').trim();
+ const pagToken=String(env.PAGBANK_TOKEN||'').trim().replace(/^Bearer\s+/i,'').trim();
  if(pagToken){
   const configuredBase=String(env.PAGBANK_API_BASE||'https://api.pagseguro.com').trim().replace(/\/$/,'');
   const bases=[...new Set([configuredBase,'https://api.pagseguro.com','https://sandbox.api.pagseguro.com'])];
