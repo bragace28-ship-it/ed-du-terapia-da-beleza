@@ -10,10 +10,16 @@ async function authorize(request,env){
  const auth=await getNeonAuthUser(request,env);
  if(!auth)return {response:json({ok:false,error:'UNAUTHORIZED'},401)};
  const sql=neon(env.NEON_DATABASE_URL);
- const rows=await sql`SELECT id,role,status,permissions FROM public.app_users WHERE auth_user_id=${auth.id} LIMIT 2`;
+ const email=String(auth.email||'').trim().toLowerCase();
+ const rows=await sql`SELECT id,auth_user_id,role,status,permissions FROM public.app_users WHERE auth_user_id=${auth.id} OR (email IS NOT NULL AND lower(email)=${email}) ORDER BY CASE WHEN auth_user_id=${auth.id} THEN 0 ELSE 1 END LIMIT 2`;
  if(rows.length!==1)return {response:json({ok:false,error:'FORBIDDEN'},403)};
- const user=rows[0];
- if(!['active','ativo'].includes(String(user.status||'').toLowerCase()))return {response:json({ok:false,error:'FORBIDDEN'},403)};
+ let user=rows[0];
+ if(!['active','ativo'].includes(String(user.status||'').toLowerCase())||(user.auth_user_id&&String(user.auth_user_id)!==String(auth.id)))return {response:json({ok:false,error:'FORBIDDEN'},403)};
+ if(!user.auth_user_id){
+  const linked=await sql`UPDATE public.app_users SET auth_user_id=${auth.id},updated_at=now() WHERE id=${user.id} AND auth_user_id IS NULL RETURNING id,auth_user_id,role,status,permissions`;
+  if(linked.length!==1)return {response:json({ok:false,error:'FORBIDDEN'},403)};
+  user=linked[0];
+ }
  const role=String(user.role||'').toLowerCase(),permissions=user.permissions;
  const allowed=['admin','owner','super_admin','administrator'].includes(role)||
   (Array.isArray(permissions)?permissions.includes('*')||permissions.includes('commands')||permissions.includes('finance')||permissions.includes('commands.create')||permissions.includes('finance.create'):
