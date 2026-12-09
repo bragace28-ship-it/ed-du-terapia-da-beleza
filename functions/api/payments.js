@@ -151,8 +151,8 @@ async function providerDiagnostics(env,origin){
    ]);
    const checkoutAccess=checkoutResponse.status===400&&checkoutData?.error?.type==='invalid_request_error';
    const endpoints=Array.isArray(webhookData?.data)?webhookData.data:[];
-   const expectedUrl=String(origin||'').replace(/\\/+$/,'')+'/api/webhooks/stripe';
-   const endpoint=endpoints.find(x=>String(x?.url||'').replace(/\\/+$/,'')===expectedUrl)||null;
+   const expectedUrl=String(origin||'').replace(/\/+$/,'')+'/api/webhooks/stripe';
+   const endpoint=endpoints.find(x=>String(x?.url||'').replace(/\/+$/,'')===expectedUrl)||null;
    const enabledEvents=Array.isArray(endpoint?.enabled_events)?endpoint.enabled_events:[];
    const requiredEvents=['checkout.session.completed','checkout.session.async_payment_succeeded'];
    const missingEvents=requiredEvents.filter(x=>!enabledEvents.includes('*')&&!enabledEvents.includes(x));
@@ -179,8 +179,8 @@ async function providerDiagnostics(env,origin){
      fetchJson(base+'/webhooks?offset=0&limit=100',{headers})
     ]);
     const registered=Array.isArray(webhookData?.data)?webhookData.data:[];
-    const expectedUrl=String(origin||'').replace(/\\/+$/,'')+'/api/webhooks/asaas';
-    const webhook=registered.find(x=>String(x?.url||'').replace(/\\/+$/,'')===expectedUrl)||null;
+    const expectedUrl=String(origin||'').replace(/\/+$/,'')+'/api/webhooks/asaas';
+    const webhook=registered.find(x=>String(x?.url||'').replace(/\/+$/,'')===expectedUrl)||null;
     const events=Array.isArray(webhook?.events)?webhook.events:[];
     const requiredEvents=['CHECKOUT_PAID','CHECKOUT_CANCELED','CHECKOUT_EXPIRED'];
     const missingEvents=requiredEvents.filter(x=>!events.includes(x));
