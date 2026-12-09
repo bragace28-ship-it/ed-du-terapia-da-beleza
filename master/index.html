@@ -1413,7 +1413,7 @@ window.edduSendHomeCareGuide=async function(channel){
 views.payments=()=>`<h2>Pagamentos</h2><p class="sub">Suas cobranças aparecem abaixo, com o link do checkout do gateway. Toque em "Pagar agora" para pagar.</p>`;
  views.receipt=()=>`<h2>Comprovante de pagamento</h2><div class="card"><div class="row"><span>ED & DU | Terapia da Beleza</span><b>Comprovante</b></div><div class="row"><span>Serviço</span><b>Limpeza de Pele</b></div><div class="row"><span>Valor</span><b>R$ 120,00</b></div><div class="row"><span>Pagamento</span><b>Pix</b></div><div class="row"><span>Status</span><b class="badge-ok">Pago</b></div><div class="row"><span>Identificação</span><b>TESTE-EDDU-001</b></div></div><button class="btn primary full" onclick="toast('Comprovante pronto para impressão/PDF no modo de teste')">📄 Imprimir / PDF</button>`;
 
- views.booking=()=>`<h2>Agendar atendimento</h2><p class="sub">Escolha o serviço, profissional, data e horário. A seleção fica registrada até a confirmação.</p><h3>1. Escolha o serviço</h3><div class="option service-option" onclick="selectBooking('service','Limpeza de Pele')"><span><b>Limpeza de Pele</b><small>Revitalização · 60 min</small></span><b>R$ 180,00 ${state.booking?.service==='Limpeza de Pele'?'✓':'›'}</b></div><div class="option service-option" onclick="selectBooking('service','Spa Capilar')"><span><b>Spa Capilar</b><small>Nutrição · 90 min</small></span><b>R$ 220,00 ${state.booking?.service==='Spa Capilar'?'✓':'›'}</b></div><div class="option service-option" onclick="selectBooking('service','Terapia Facial')"><span><b>Terapia Facial</b><small>Rejuvenescimento · 60 min</small></span><b>R$ 200,00 ${state.booking?.service==='Terapia Facial'?'✓':'›'}</b></div><div class="option service-option" onclick="selectBooking('service','Massagem Relaxante')"><span><b>Massagem Relaxante</b><small>Bem-estar · 60 min</small></span><b>R$ 160,00 ${state.booking?.service==='Massagem Relaxante'?'✓':'›'}</b></div><h3>2. Profissional</h3><div class="option" onclick="selectBooking('professional','Profissional ED')"><span><b>Profissional ED</b><small>Disponível</small></span><b>${state.booking?.professional?'✓':'›'}</b></div><h3>3. Data e horário</h3><div class="option" onclick="selectBooking('date','Amanhã · 10:00')"><span><b>Amanhã · 10:00</b><small>Horário disponível</small></span><b>${state.booking?.date?'✓':'›'}</b></div><button class="btn primary full" onclick="confirmBooking()">✓ Confirmar agendamento</button>`;
+ views.booking=()=>`<h2>Agendar atendimento</h2><p class="sub">Escolha o serviço, profissional, data e horário. A seleção fica registrada até a confirmação.</p><h3>1. Escolha o serviço</h3><div class="option service-option" onclick="selectBooking('service','Limpeza de Pele')"><span><b>Limpeza de Pele</b><small>Revitalização · 60 min</small></span><b>R$ 180,00 ${state.booking?.service==='Limpeza de Pele'?'✓':'›'}</b></div><div class="option service-option" onclick="selectBooking('service','Spa Capilar')"><span><b>Spa Capilar</b><small>Nutrição · 90 min</small></span><b>R$ 220,00 ${state.booking?.service==='Spa Capilar'?'✓':'›'}</b></div><div class="option service-option" onclick="selectBooking('service','Terapia Facial')"><span><b>Terapia Facial</b><small>Rejuvenescimento · 60 min</small></span><b>R$ 200,00 ${state.booking?.service==='Terapia Facial'?'✓':'›'}</b></div><div class="option service-option" onclick="selectBooking('service','Massagem Relaxante')"><span><b>Massagem Relaxante</b><small>Bem-estar · 60 min</small></span><b>R$ 160,00 ${state.booking?.service==='Massagem Relaxante'?'✓':'›'}</b></div><h3>2. Profissional</h3><div class="option" onclick="selectBooking('professional','Profissional ED')"><span><b>Profissional ED</b><small>Disponível</small></span><b>${state.booking?.professional?'✓':'›'}</b></div><h3>3. Data e horário</h3><p class="sub">Data e horário são escolhidos na tela de agendamento.</p><button class="btn primary full" onclick="confirmBooking()">✓ Confirmar agendamento</button>`;
  state.booking=state.booking||{};
  window.selectBooking=function(k,v){state.booking[k]=v;render('booking');toast(v+' selecionado')};
  window.confirmBooking=function(){if(!state.booking.service||!state.booking.professional||!state.booking.date){toast('Selecione serviço, profissional e horário');return}state.booking.confirmed=true;openSheet('bookingConfirmed')};
@@ -1599,11 +1599,79 @@ views.payables=()=>`<h2>Contas a pagar</h2><div class="option" onclick="openShee
      quando for refeito com dados reais do Neon. */
   views.serviceCatalog=()=>`<h2>Catálogo de serviços</h2><p class="sub">Tabela oficial do salão. <b>Curto e Médio</b> usam a coluna <b>BASE</b>. <b>Longo</b> usa a coluna <b>LONGO</b>.</p><div class="service-list">${SERVICE_CATALOG.map(s=>`<div class="option"><span><b>${s.name}</b><small>Base: ${money(s.base)} · Longo: ${money(s.long)}</small></span><b>${money(s.base)} / ${money(s.long)}</b></div>`).join('')}</div><div class="catalog-note">🔒 <b>Custo é interno.</b> O custo de cada serviço fica disponível somente para o profissional na análise financeira/simulação de venda. Nunca é exibido na comanda do cliente.</div>`;
 
-  views.booking=()=>`<h2>Agendar atendimento</h2><p class="sub">Escolha o serviço, tamanho do cabelo, profissional, data e horário.</p><h3>1. Serviço</h3><div class="service-list">${SERVICE_CATALOG.map(s=>`<div class="option service-option" onclick="selectBookingService('${s.name.replace(/'/g,"\\'")}')"><span><b>${s.name}</b><small>Base (Curto/Médio): ${money(s.base)} · Longo: ${money(s.long)}</small></span><b>${state.booking?.service===s.name?'✓':'›'}</b></div>`).join('')}</div><h3>2. Tamanho do cabelo</h3><div class="grid2"><button class="btn ${state.booking?.hairLength==='Curto'?'primary':''}" onclick="selectHairLength('Curto')">Curto</button><button class="btn ${state.booking?.hairLength==='Médio'?'primary':''}" onclick="selectHairLength('Médio')">Médio</button><button class="btn ${state.booking?.hairLength==='Longo'?'primary':''}" onclick="selectHairLength('Longo')">Longo</button></div><h3>3. Profissional</h3><div class="option" onclick="selectBooking('professional','Profissional ED')"><span><b>Profissional ED</b><small>Disponível</small></span><b>${state.booking?.professional?'✓':'›'}</b></div><h3>4. Data e horário</h3><div class="option" onclick="selectBooking('date','Amanhã · 10:00')"><span><b>Amanhã · 10:00</b><small>Horário disponível</small></span><b>${state.booking?.date?'✓':'›'}</b></div><div class="card"><div class="row"><span>Valor do serviço</span><b>${money(selectedBookingAmount())}</b></div></div><button class="btn primary full" onclick="confirmBooking()">✓ Confirmar agendamento</button>`;
+  views.booking=()=>`<h2>Agendar atendimento</h2><p class="sub">Escolha o serviço, tamanho do cabelo, profissional, data e horário — e, se quiser, anexe uma foto de referência do que você quer.</p><h3>1. Serviço</h3><div class="service-list">${SERVICE_CATALOG.map(s=>`<div class="option service-option" onclick="selectBookingService('${s.name.replace(/'/g,"\\'")}')"><span><b>${s.name}</b><small>Base (Curto/Médio): ${money(s.base)} · Longo: ${money(s.long)}</small></span><b>${state.booking?.service===s.name?'✓':'›'}</b></div>`).join('')}</div><h3>2. Tamanho do cabelo</h3><div class="grid2"><button class="btn ${state.booking?.hairLength==='Curto'?'primary':''}" onclick="selectHairLength('Curto')">Curto</button><button class="btn ${state.booking?.hairLength==='Médio'?'primary':''}" onclick="selectHairLength('Médio')">Médio</button><button class="btn ${state.booking?.hairLength==='Longo'?'primary':''}" onclick="selectHairLength('Longo')">Longo</button></div><h3>3. Profissional</h3><div class="option" onclick="selectBooking('professional','Profissional ED')"><span><b>Profissional ED</b><small>Disponível</small></span><b>${state.booking?.professional?'✓':'›'}</b></div><h3>4. Data e horário</h3><div class="card"><div class="grid2"><label>Data<input id="bookingDate" type="date" value="${(state.booking&&state.booking.dateInput)||new Date(Date.now()+86400000).toISOString().slice(0,10)}" onchange="state.booking.dateInput=this.value"></label><label>Horário<input id="bookingTime" type="time" value="${(state.booking&&state.booking.timeInput)||'10:00'}" onchange="state.booking.timeInput=this.value"></label></div><p class="sub">O agendamento fica como pendente até o salão confirmar.</p></div><h3>5. Foto de referência (opcional)</h3><div class="card"><p class="sub">Tem uma foto do que você quer (ex.: corte + mechas)? Anexe aqui — o profissional vê a foto e a sua descrição no agendamento.</p><input id="bookingRefPhoto" type="file" accept="image/*" onchange="edduBookingRefPhotoChange(this)"><p class="sub" id="bookingRefPhotoName">${(state.booking&&state.booking.refPhotoName)?('Foto escolhida: '+String(state.booking.refPhotoName).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')):'Nenhuma foto escolhida.'}</p><label>Descreva o que você quer</label><textarea id="bookingRefDesc" style="width:100%;min-height:80px;margin-top:5px;border:1px solid #dcd0e3;border-radius:11px;padding:12px;font:inherit" placeholder="Ex.: corte + mechas como na foto, com a cor mais clara nas pontas..." oninput="state.booking.refDesc=this.value">${String((state.booking&&state.booking.refDesc)||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}</textarea><p class="sub" id="bookingRefStatus"></p></div><div class="card"><div class="row"><span>Valor do serviço</span><b>${money(selectedBookingAmount())}</b></div></div><button class="btn primary full" onclick="confirmBooking()">✓ Confirmar agendamento</button>`;
   window.selectBookingService=function(name){state.booking=state.booking||{};state.booking.service=name;state.booking.hairLength=state.booking.hairLength||'Médio';render('booking');toast(name+' selecionado')};
   window.selectHairLength=function(len){state.booking=state.booking||{};state.booking.hairLength=len;render('booking');toast('Cabelo '+len+' selecionado')};
   window.selectedBookingAmount=function(){const s=serviceByName(state.booking?.service);return s?priceFor(s,state.booking?.hairLength):0};
-  window.confirmBooking=function(){if(!state.booking?.service||!state.booking?.hairLength||!state.booking?.professional||!state.booking?.date){toast('Selecione serviço, tamanho, profissional e horário');return}const s=serviceByName(state.booking.service);state.command.service=s.name;state.command.hairLength=state.booking.hairLength;state.command.grossAmount=priceFor(s,state.booking.hairLength);state.command.cost=s.cost;state.command.amount=state.command.grossAmount;state.command.discount=0;state.command.netAmount=state.command.grossAmount;state.booking.confirmed=true;openSheet('bookingConfirmed')};
+  window.edduBookingRefPhotoChange=function(input){
+    state.booking=state.booking||{};
+    var f=input&&input.files?input.files[0]:null;
+    state.booking.refPhotoFile=f||null;
+    state.booking.refPhotoName=f?f.name:'';
+    var el=document.getElementById('bookingRefPhotoName');
+    if(el)el.textContent=f?('Foto escolhida: '+f.name):'Nenhuma foto escolhida.';
+  };
+  /* Frente 7 (dez/2026): o agendamento do visitante agora é real — cria o
+     appointment no Neon (status 'requested', pendente de confirmação do
+     salão) com a descrição e o marcador da foto de referência em notes.
+     Antes só marcava o estado local e mostrava "confirmado" sem gravar nada. */
+  window.confirmBooking=async function(){
+    var b=state.booking||{};
+    if(!b.service||!b.hairLength||!b.professional){toast('Selecione serviço, tamanho e profissional');return;}
+    var date=(document.getElementById('bookingDate')||{}).value||(document.getElementById('v26date')||{}).value||b.dateInput||b.date||'';
+    var time=(document.getElementById('bookingTime')||{}).value||(document.getElementById('v26time')||{}).value||b.timeInput||b.time||'10:00';
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(date)){toast('Escolha a data do atendimento');return;}
+    var start=new Date(date+'T'+time+':00');
+    if(!Number.isFinite(start.getTime())){toast('Data ou horário inválido');return;}
+    if(start<new Date()){toast('Escolha uma data e horário futuros');return;}
+    var end=new Date(start.getTime()+60*60000);
+    var clientId=(window.__EDDU_CLIENT_DATA&&window.__EDDU_CLIENT_DATA.client&&window.__EDDU_CLIENT_DATA.client.id)||(window.__EDDU_CLIENT_PROFILE&&window.__EDDU_CLIENT_PROFILE.id)||null;
+    if(!clientId){toast('Entre com a sua conta de cliente para agendar.');return;}
+    var pros=Array.isArray(window.data&&window.data.professionals)?window.data.professionals:[];
+    var pro=pros.find(function(x){var n=String(x.name||'').trim().toLowerCase();return n==='ed'||n==='edgard'||n.indexOf('edgard')===0;})||null;
+    var appts=Array.isArray(window.data&&window.data.appointments)?window.data.appointments:[];
+    var clash=appts.some(function(a){return a&&String(a.professional_id||'')===String(pro?pro.id:'')&&!['cancelled','canceled','cancelado'].includes(String(a.status||'').toLowerCase())&&String(a.starts_at||'')<end.toISOString()&&String(a.ends_at||'')>start.toISOString();});
+    if(clash){toast('Esse horário já está ocupado. Escolha outro horário.');return;}
+    var desc=((document.getElementById('bookingRefDesc')||{}).value||b.refDesc||'').trim();
+    var file=(document.getElementById('bookingRefPhoto')||{}).files?.[0]||b.refPhotoFile||null;
+    var setRefStatus=function(t){var el=document.getElementById('bookingRefStatus');if(el)el.textContent=t;};
+    var photoRef=null,photoPending=false;
+    if(file){
+      try{
+        setRefStatus('Enviando foto de referência…');
+        if(!file.type||file.type.indexOf('image/')!==0){toast('A foto de referência precisa ser uma imagem.');return;}
+        var dataUrl=await window.edduCompressVisitorPhoto(file);
+        var up=await window.edduUploadVisitorPhoto(dataUrl,file.name);
+        if(up&&up.fileId)photoRef='drive:'+up.fileId;
+      }catch(e){
+        var msg=String((e&&e.message)||e||'');
+        if(msg.indexOf('DRIVE_NOT_CONFIGURED')>=0){photoPending=true;setRefStatus('Drive não configurado — o agendamento será salvo com a descrição e a foto marcada como pendente.');}
+        else{toast('Foto de referência não enviada: '+msg+'. O agendamento será salvo sem a foto.');}
+      }
+    }
+    var notesParts=[];
+    if(desc)notesParts.push(desc);
+    if(b.notes)notesParts.push(String(b.notes).trim());
+    if(photoRef)notesParts.push('[foto-ref:'+photoRef+']');
+    else if(photoPending)notesParts.push('[foto-pendente]');
+    try{
+      if(!window.EDDU_NEON_API)throw new Error('Neon indisponível.');
+      var saved=await window.EDDU_NEON_API.insert('appointments',{client_id:clientId,professional_id:pro?pro.id:null,starts_at:start.toISOString(),ends_at:end.toISOString(),status:'requested',notes:notesParts.length?notesParts.join('\n'):null});
+      if(!saved||!saved.id)throw new Error('O Neon não retornou o identificador do agendamento.');
+      var svc=(window.data&&window.data.services||[]).find(function(s){return String(s.name||'').trim().toLowerCase()===String(b.service||'').trim().toLowerCase();});
+      if(svc){try{await window.EDDU_NEON_API.insert('appointment_services',{appointment_id:saved.id,service_id:svc.id,price:Number(priceFor(serviceByName(b.service),b.hairLength)||0),duration_minutes:60});}catch(_){/* vínculo acessório; o agendamento já existe */}}
+      await window.EDDU_NEON_SYNC?.();
+      var s=serviceByName(b.service);
+      state.command.service=s.name;state.command.hairLength=b.hairLength;state.command.grossAmount=priceFor(s,b.hairLength);state.command.cost=s.cost;state.command.amount=state.command.grossAmount;state.command.discount=0;state.command.netAmount=state.command.grossAmount;state.command.notes=b.notes||'';
+      /* Correção dez/2026 — mantém b.date em ISO (AAAA-MM-DD): a tela ativa de
+         confirmação usa v26DateLabel(b.date) e quebraria com o texto
+         '10/12/2026 · 10:00'. A versão legível fica em b.dateLabel. */
+      state.booking.confirmed=true;state.booking.date=date;state.booking.time=time;state.booking.dateLabel=start.toLocaleDateString('pt-BR')+' · '+time;state.booking.appointmentId=saved.id;
+      state.booking.refPhotoFile=null;state.booking.refPhotoName='';state.booking.refDesc='';
+      setRefStatus(photoRef?'Foto de referência enviada — o profissional vê a foto no agendamento.':(photoPending?'Foto marcada como pendente (Drive não configurado).':''));
+      openSheet('bookingConfirmed');
+    }catch(e){toast('Não foi possível criar o agendamento: '+String((e&&e.message)||e));}
+  };
   views.bookingConfirmed=()=>`<h2>Agendamento confirmado</h2><div class="card"><span class="badge-ok">✓ CONFIRMADO</span><h3>${state.booking.service}</h3><p class="sub">${state.booking.hairLength} · ${state.booking.date} · ${state.booking.professional}</p><div class="row"><span>Valor</span><b>${money(selectedBookingAmount())}</b></div></div><button class="btn primary full" onclick="openSheet('appointments')">Ver meus agendamentos</button>`;
 
   views.saleSimulation=()=>`<h2>Simulação de Venda — uso profissional</h2><p class="sub">Ferramenta <b>estritamente interna</b>. O custo não é compartilhado com o cliente nem aparece na comanda.</p><label>Serviço</label><select id="sv">${SERVICE_CATALOG.map(s=>`<option value="${s.name}">${s.name}</option>`).join('')}</select><label>Tamanho do cabelo</label><select id="sl"><option>Curto</option><option selected>Médio</option><option>Longo</option></select><label>Comissão profissional (%)</label><input id="comm" type="number" value="30"><label>Forma de pagamento</label><select id="spay"><option value="cash">À vista / Pix</option><option value="card">Cartão</option></select><label>Parcelas</label><select id="sinst"><option>1</option><option>2</option><option>3</option><option>6</option><option>12</option></select><button class="btn primary full" onclick="calcSaleV25()">Calcular margem</button><div id="saleResult"></div>`;
@@ -1677,6 +1745,9 @@ views.payments=()=>`<h2>Pagamentos</h2><p class="sub">Suas cobranças aparecem a
   };
   window.v26DateChanged=function(v){
     state.booking=state.booking||{}; state.booking.date=v; state.booking.time='';
+    /* Correção dez/2026 — o seletor aceitava ano 0020 digitado e o pedido era
+       registrado. Datas passadas são rejeitadas na hora, com mensagem clara. */
+    if(v && /^\d{4}-\d{2}-\d{2}$/.test(v) && v < new Date().toISOString().slice(0,10)){toast('Escolha uma data a partir de hoje.');state.booking.date='';render('booking');return;}
     if(v26IsClosedDay(v)){
       openSheet('closedDayNotice');
       render('booking');
@@ -1689,6 +1760,8 @@ views.payments=()=>`<h2>Pagamentos</h2><p class="sub">Suas cobranças aparecem a
   window.v26SelectProfessional=function(p){state.booking=state.booking||{};state.booking.professional=p;render('booking')};
   window.v26Confirm=function(){
     const b=state.booking||{}; if(!b.service||!b.professional||!b.date||!b.time){toast('Selecione serviço, profissional, data e horário');return}
+    /* Correção dez/2026 — rejeita data passada/absurda também neste caminho. */
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(b.date||'')||b.date<new Date().toISOString().slice(0,10)){toast('Escolha uma data a partir de hoje.');return}
     state.booking.confirmed=true;
     const s=byName(b.service); state.command=state.command||{}; state.command.service=b.service; state.command.hairLength=b.hairLength||''; state.command.grossAmount=s?.quote?0:(b.hairLength==='Longo'?s.long:s.base); state.command.amount=state.command.grossAmount; state.command.cost=s?.cost||0; state.command.netAmount=state.command.grossAmount; state.command.client=state.command.client||'Mariana'; state.command.notes=b.notes||'';
     openSheet('bookingConfirmed');
@@ -1715,8 +1788,9 @@ views.payments=()=>`<h2>Pagamentos</h2><p class="sub">Suas cobranças aparecem a
       <div class="catalog-note"><b>Horário normal:</b> 08:00 às 18:00. Para procedimentos com duração de 2 horas ou mais, o último horário normal é 17:00. Se você precisar de 18:00, solicite abaixo; o profissional avaliará a possibilidade.</div>
       <button class="btn full" onclick="v26Request18()">Solicitar último horário · 18:00</button>
       <h3>6. Informações ao profissional</h3><label>Observações</label><textarea id="v26notes" rows="4" placeholder="Escreva aqui informações importantes para o profissional..." oninput="v26NotesChanged(this.value)">${esc(b.notes||'')}</textarea>
+      <h3>7. Foto de referência (opcional)</h3><div class="card"><p class="sub">Tem uma foto do que você quer (ex.: corte + mechas)? Anexe aqui — o profissional vê a foto e a sua descrição no agendamento.</p><input id="bookingRefPhoto" type="file" accept="image/*" onchange="edduBookingRefPhotoChange(this)"><p class="sub" id="bookingRefPhotoName">${(b.refPhotoName)?('Foto escolhida: '+esc(b.refPhotoName)):'Nenhuma foto escolhida.'}</p><label>Descreva o que você quer</label><textarea id="bookingRefDesc" style="width:100%;min-height:80px;margin-top:5px;border:1px solid #dcd0e3;border-radius:11px;padding:12px;font:inherit" placeholder="Ex.: corte + mechas como na foto, com a cor mais clara nas pontas..." oninput="state.booking.refDesc=this.value">${esc(b.refDesc||'')}</textarea><p class="sub" id="bookingRefStatus"></p></div>
       <div class="card"><div class="row"><span>Serviço</span><b>${esc(b.service||'—')}</b></div><div class="row"><span>Valor do serviço</span><b>${s?.quote?'Orçamento após avaliação':money2(amount)}</b></div><div class="row"><span>Duração estimada</span><b>${duration} min</b></div></div>
-      <button class="btn primary full" onclick="v26Confirm()">✓ Confirmar agendamento</button>`;
+      <button class="btn primary full" onclick="confirmBooking()">✓ Confirmar agendamento</button>`;
   };
   views.bookingConfirmed=()=>{const b=state.booking||{},s=byName(b.service),amount=s?.quote?0:(b.hairLength==='Longo'?s?.long:s?.base);return `<h2>Solicitação de agendamento</h2><div class="card"><span class="badge-ok">✓ REGISTRADO</span><h3>${esc(b.service)}</h3><p class="sub">${esc(b.hairLength||'')} · ${esc(b.date? v26DateLabel(b.date):'')} · ${esc(b.time||'')} · ${esc(b.professional)}</p><div class="row"><span>Valor</span><b>${s?.quote?'A definir após avaliação':money2(amount)}</b></div>${b.notes?`<div class="row"><span>Observações</span><b>${esc(b.notes)}</b></div>`:''}${b.request18?`<div class="catalog-note">Pedido especial de 18:00: aguardando avaliação do profissional.</div>`:''}</div><p class="sub">Seu pedido foi registrado. Em dias não atendidos normalmente ou em horário excepcional, o profissional entrará em contato para confirmar.</p><button class="btn primary full" onclick="openSheet('appointments')">Ver meus agendamentos</button>`};
 
@@ -2720,8 +2794,9 @@ views.payments=()=>`<h2>Pagamentos</h2><p class="sub">Suas cobranças aparecem a
       '<label>Serviço</label><select id="aptService">'+serviceOptionsM(a.service)+'</select>'+ 
       '<div class="row"><div><label>Data</label><input id="aptDate" type="date" value="'+a.date+'"></div><div><label>Início</label><input id="aptStart" type="time" value="'+a.start+'"></div></div>'+ 
       '<div class="row"><div><label>Término</label><input id="aptEnd" type="time" value="'+a.end+'"></div><div><label>Status</label><select id="aptStatus"><option '+(a.status==='Confirmado'?'selected':'')+'>Confirmado</option><option '+(a.status==='Pendente'?'selected':'')+'>Pendente</option><option '+(a.status==='Cancelado'?'selected':'')+'>Cancelado</option></select></div></div>'+ 
-      '<div class="action-row"><button class="btn primary full" onclick="saveAgendaEditM(\''+id+'\')">Salvar alterações</button><button class="btn full" onclick="openSheet(\'agenda\')">Cancelar</button></div></div>';
+      '<div class="action-row"><button class="btn primary full" onclick="saveAgendaEditM(\''+id+'\')">Salvar alterações</button><button class="btn full" onclick="openSheet(\'agenda\')">Cancelar</button></div>'+(window.edduAgendaReferenceHtml?window.edduAgendaReferenceHtml(a):'')+'</div>';
     openSheet('agendaEdit');
+    setTimeout(function(){if(window.edduFillPhotoImgs)window.edduFillPhotoImgs();},80);
   };
   window.saveAgendaEditM=function(id){
     const a=data.appointments.find(x=>x.id===id);if(!a)return;
@@ -2762,7 +2837,7 @@ views.payments=()=>`<h2>Pagamentos</h2><p class="sub">Suas cobranças aparecem a
     for(let i=0;i<start;i++)h+='<button class="cal-day muted" disabled></button>';
     for(let d0=1;d0<=days;d0++){const dt=new Date(y,mn,d0),k=agendaKeyM(dt.toISOString().slice(0,10)),busy=!!agendaDataM[k],sel=k===selectedDayM;h+='<button class="cal-day '+(busy?'busy':'clean')+' '+(sel?'selected':'')+'" onclick="masterAgendaSelectDay(\''+k+'\')"><span>'+d0+'</span><i>'+(busy?'● agenda':'livre')+'</i></button>'}
     h+='</div><div class="calendar-legend"><span class="legend-dot busy">Dia com agendamento</span><span class="legend-dot">Dia sem cliente</span></div></div><div class="day-list"><h3>'+d.toLocaleDateString('pt-BR',{weekday:'long',day:'2-digit',month:'long'}).replace(/^./,c=>c.toUpperCase())+'</h3>';
-    h+=arr.length?arr.map(x=>'<div class="option"><span><b>'+escM(x.start)+' · '+escM(x.client)+'</b><small>'+escM(x.service)+' · '+escM(x.professional)+' · '+escM(x.status)+'</small></span><button class="btn" onclick="openAgendaEditM(\''+x.id+'\')">Editar agendamento</button></div>').join(''):'<div class="card"><b>Nenhum cliente agendado.</b><p class="sub">Este dia está livre na agenda.</p></div>';
+    h+=arr.length?arr.map(x=>'<div class="option"><span><b>'+escM(x.start)+' · '+escM(x.client)+'</b><small>'+escM(x.service)+' · '+escM(x.professional)+' · '+escM(x.status)+((window.edduAppointmentHasReference&&window.edduAppointmentHasReference(x))?' · 📷 referência':'')+'</small></span><button class="btn" onclick="openAgendaEditM(\''+x.id+'\')">Editar agendamento</button></div>').join(''):'<div class="card"><b>Nenhum cliente agendado.</b><p class="sub">Este dia está livre na agenda.</p></div>';
     if(blocks.length)h+=blocks.map(b=>'<div class="option"><span><b>⏱ '+escM(b.start)+'–'+escM(b.end)+'</b><small>Bloqueio · '+escM(b.reason)+'</small></span></div>').join('');
     h+='</div>';
     const editId=arr.length?arr[0].id:'';
@@ -4565,6 +4640,10 @@ function lastUserKey(){try{var raw=window.localStorage&&localStorage.getItem(LAS
    Sem usuário conhecido, offset 0 = mensagem do dia, como antes. */
 var userKey=lastUserKey();
 var today=todayKey();
+/* Fluxo de visitante (dez/2026): quem chega pelo link de agendamento
+   (?entry=agendar) ou pelo link de confirmação de e-mail (?entry=confirmar-email)
+   vai direto para o acesso, sem a vinheta do portal. */
+try{var _entry=new URLSearchParams(window.location.search).get('entry');if(_entry==='agendar'||_entry==='confirmar-email')return;}catch(e){}
 try{
   if(window.localStorage&&today){
     var seen=JSON.parse(localStorage.getItem(FLAG)||'null');

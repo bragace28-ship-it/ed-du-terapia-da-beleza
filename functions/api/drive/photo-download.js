@@ -61,6 +61,10 @@ async function referencingClientIds(sql, fileId) {
     const g = await sql`SELECT client_id FROM public.before_after_gallery WHERE before_ref = ${ref} OR after_ref = ${ref} OR collage_ref = ${ref}`;
     for (const r of g) if (r.client_id) ids.add(String(r.client_id));
   }
+  // Frente 7 (dez/2026): foto de referência do agendamento — o marcador
+  // [foto-ref:drive:<id>] vive em appointments.notes.
+  const ap = await sql`SELECT client_id FROM public.appointments WHERE notes LIKE ${'%[foto-ref:drive:' + fileId + ']%'}`;
+  for (const r of ap) if (r.client_id) ids.add(String(r.client_id));
   return [...ids];
 }
 

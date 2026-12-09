@@ -39,7 +39,8 @@ const runtimeFiles=[
   'master/runtime-payables-dashboard.js',
   'master/runtime-invoice-ocr.js',
   'master/runtime-portal-quick-access.js',
-  'master/runtime-assistant.js'
+  'master/runtime-assistant.js',
+  'master/runtime-visitor-reference.js'
 ];
 
 const apiFiles=[
