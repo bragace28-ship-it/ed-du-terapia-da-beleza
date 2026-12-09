@@ -41,6 +41,7 @@ const validationFiles=[
   'functions/api/drive/photo-upload.js',
   'functions/api/drive/photo-download.js',
   'master/runtime-invoice-ocr.js',
+  'functions/api/assistant.js',
   'functions/api/webhooks/asaas.js',
   'functions/api/webhooks/pagbank.js',
   'functions/api/webhooks/picpay.js',
@@ -99,7 +100,9 @@ const runtimeFiles=[
   'master/runtime-agenda-workflow.js',
   'master/runtime-client-portal.js',
   'master/runtime-payables-dashboard.js',
-  'master/runtime-invoice-ocr.js'
+  'master/runtime-invoice-ocr.js',
+  'master/runtime-portal-quick-access.js',
+  'master/runtime-assistant.js'
 ];
 const runtimeBlocks=[];
 for(const file of runtimeFiles){
