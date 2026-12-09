@@ -207,6 +207,7 @@ if (authRuntimeSource.includes('QA_VISUAL_ONLY') || authRuntimeSource.includes('
 console.log('Agenda and Command atomic save, checkout handoff and responsive QA: PASS');
 
 
+
 // Adequações dez/2026 (frentes 1–6): OCR da fatura, anamnese por atendimento,
 // cores do ranking, P0 (valor pago × cobrado), ver-como-cliente e VIP colorido.
 const invoiceOcrSource = await readFile('master/runtime-invoice-ocr.js','utf8');
@@ -322,3 +323,30 @@ if (assistantRuntimeSource.includes('limite diário gratuito') || assistantRunti
   throw new Error('Assistant cannot claim an obsolete free usage tier or cost behavior.');
 }
 console.log('Portal first paint, quick-access restoration and Workers AI wiring QA: PASS');
+// Frente 7 (dez/2026): foto de referência no agendamento do visitante.
+const visitorRefSource = await readFile('master/runtime-visitor-reference.js','utf8');
+// (photoUploadSource / photoDownloadSource já declarados no bloco das frentes 1–6 acima.)
+if (!html.includes('EDDU_VISITOR_REFERENCE_RUNTIME_READY') || !html.includes('edduCompressVisitorPhoto') || !html.includes('edduUploadVisitorPhoto') || !html.includes('edduParseAppointmentReference'))
+  throw new Error('Visitor reference-photo runtime is missing from the built MASTER artifact.');
+if (!html.includes('bookingRefPhoto') || !html.includes('bookingRefDesc') || !html.includes('bookingDate') || !html.includes('bookingTime'))
+  throw new Error('Visitor booking must offer a reference photo, a description, and a real date/time.');
+if (!html.includes("insert('appointments'") || !html.includes("status:'requested'"))
+  throw new Error('Visitor booking must create a real Neon appointment (requested, pending confirmation).');
+const activeBookingStart = html.lastIndexOf('views.booking=');
+const activeBookingView = activeBookingStart >= 0 ? html.slice(activeBookingStart, activeBookingStart + 5000) : '';
+if (!activeBookingView || activeBookingView.includes("Amanhã · 10:00"))
+  throw new Error('Visitor booking must not keep the fake fixed "tomorrow 10:00" slot.');
+// Correção dez/2026 — a seção de foto estava só na definição sombreada; tem que estar na ativa.
+const activeBookingEnd = html.indexOf('views.bookingConfirmed=', activeBookingStart);
+const activeBookingFull = activeBookingStart >= 0 && activeBookingEnd > activeBookingStart ? html.slice(activeBookingStart, activeBookingEnd) : '';
+if (!activeBookingFull || !activeBookingFull.includes('bookingRefPhoto') || !activeBookingFull.includes('Foto de referência') || !activeBookingFull.includes('bookingRefDesc') || !activeBookingFull.includes('Descreva o que você quer') || !activeBookingFull.includes('confirmBooking()'))
+  throw new Error('Reference-photo section must live in the ACTIVE booking view and confirm through confirmBooking.');
+if (!activeBookingFull.includes('min="${minDate}"') || !html.includes('Escolha uma data a partir de hoje.'))
+  throw new Error('Active booking date must start today and reject past dates with a clear message.');
+if (!html.includes('edduAgendaReferenceHtml') || !html.includes('📷 referência'))
+  throw new Error('Professional appointment view must show the client reference photo and description.');
+if (!photoDownloadSource.includes('[foto-ref:drive:') || !photoDownloadSource.includes('appointments WHERE notes LIKE'))
+  throw new Error('Drive photo download must also serve appointment reference photos.');
+if (!photoUploadSource.includes('DRIVE_NOT_CONFIGURED'))
+  throw new Error('Drive photo upload must report the unconfigured state honestly.');
+console.log('Visitor booking reference photo QA: PASS');
