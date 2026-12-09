@@ -317,6 +317,10 @@ if (!commandCheckoutSource.includes('v52Diagnose') ||
     !commandCheckoutSource.includes('Falha ao criar cobrança') ||
     !commandCheckoutSource.includes('Resposta do gateway não confirmada'))
   throw new Error('Checkout UI must offer no-charge provider diagnostics and must never announce success before confirmation.');
+if (!paymentApiSource.includes("EDDU_PAYMENT_PERSISTENCE_ERROR") ||
+    !paymentApiSource.includes("CHECKOUT_PERSISTENCE_FAILED") ||
+    !paymentApiSource.includes("checkoutCreated:true"))
+  throw new Error('A gateway session created before a Neon failure must be reported explicitly, never as a generic checkout failure.');
 if (!pagbankWebhookSource.includes("env.PAGBANK_API_BASE||'https://api.pagseguro.com'") ||
     !pagbankWebhookSource.includes("function pagbankToken(env)") ||
     !pagbankWebhookSource.includes("base+'/public-keys/webhook'"))
