@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "node scripts/build.mjs",
+    "build": "npm run master:check && node scripts/build.mjs && node scripts/qa.mjs",
     "test": "node scripts/build.mjs --check",
     "cloud:preflight": "node scripts/cloud-preflight.mjs",
     "master:check": "node scripts/master-check.mjs",
