@@ -153,6 +153,7 @@ async function providerDiagnostics(env){
     const publicKeys=Array.isArray(keyData?.public_keys)?keyData.public_keys:[];
     const hasPublicKey=!!(keyData?.public_key||publicKeys.some(x=>x?.public_key));
     return {base:base.includes('sandbox')?'sandbox':base.includes('api.pagseguro.com')?'production':'custom',authenticated:credentialAccepted,credentialRejected:authHeaderRejected,errorCode,httpStatus:checkoutResponse.status,keyExists:hasPublicKey,keyHttpStatus:keyResponse.status,checkoutProbe:{httpStatus:checkoutResponse.status,apiAccessConfirmed:credentialAccepted&&!allowlistBlocked,allowlistBlocked,errorCode,message:firstError.description||checkoutData?.message||null},error:authHeaderRejected?(firstError.description||'Authorization header inválido.'):allowlistBlocked?'A conta precisa de homologação/liberação para usar o Checkout em produção.':credentialAccepted?null:(firstError.description||keyData?.error_messages?.[0]?.description||checkoutData?.message||'PagBank não confirmou a credencial neste ambiente.')};
+   }catch(error){return {base:base.includes('sandbox')?'sandbox':base.includes('api.pagseguro.com')?'production':'custom',authenticated:false,credentialRejected:false,error:String(error?.message||'Falha de rede ao consultar PagBank.').slice(0,240)};}
   }));
   results.PagBank={configured:true,tokenPrefixNormalized:true,environmentChecks:probes,authenticatedInAnyEnvironment:probes.some(x=>x.authenticated)};
  }else results.PagBank={configured:false,authenticated:false,error:'PAGBANK_TOKEN ausente.'};
