@@ -302,7 +302,7 @@ if (!paymentApiSource.includes("u.searchParams.get('mode')==='diagnose'") ||
     !paymentApiSource.includes("chargesCreated:0") ||
     !paymentApiSource.includes("https://api.stripe.com/v1/account") ||
     !paymentApiSource.includes("/myAccount/status/") ||
-    !paymentApiSource.includes("/public-keys/webhook"))
+    !paymentApiSource.includes("/public-keys?type=webhook"))
   throw new Error('Payment diagnostics must authenticate each provider without creating charges.');
 if (!paymentApiSource.includes(".replace(/^Bearer\\s+/i,'')"))
   throw new Error('PagBank token normalization must remove an accidentally copied Bearer prefix.');
