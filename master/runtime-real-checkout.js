@@ -119,7 +119,8 @@ window.__edduOpenGatewayRanking=async function(command){
     if(!response.ok||!data.ok)throw new Error(data.error||'Falha ao verificar credenciais.');
     diagResult.innerHTML=Object.entries(data.providers||{}).map(([name,p])=>{
      const lines=(name==='PagBank'||name==='Asaas')?(p.environmentChecks||[]).map(x=>x.base+': credencial '+(x.authenticated?'aceita':'não confirmada')+' · checkout HTTP '+(x.checkoutProbe?.httpStatus||'—')+(x.checkoutProbe?.apiAccessConfirmed?' · endpoint acessível':x.checkoutProbe?.allowlistBlocked?' · requer homologação':'')+(x.credentialRejected?' · Authorization recusado':'')+(x.keyExists?' · chave webhook obtida':'')).join(' | '):'conta HTTP '+(p.httpStatus||'—')+(p.authenticated?' · autenticada':' · não autenticada')+' · checkout HTTP '+(p.checkoutProbe?.httpStatus||'—')+(p.checkoutProbe?.apiAccessConfirmed?' · endpoint acessível':'')+(p.chargesEnabled?' · cobranças ativas':'')+(p.payoutsEnabled?' · repasses ativos':'')+(p.accountId?' · conta '+esc(p.accountId):'');
-     return '<p><b>'+esc(name)+'</b> — '+(p.authenticated||p.authenticatedInAnyEnvironment?'✅':'⚠️')+' '+esc(lines||p.error||'sem resposta')+(p.error&&!p.authenticated?' · '+esc(p.error):'')+'</p>';
+     const accessOk=!!(p.authenticated||p.authenticatedInAnyEnvironment||p.checkoutProbe?.apiAccessConfirmed||(p.environmentChecks||[]).some(x=>x.authenticated||x.checkoutProbe?.apiAccessConfirmed));
+     return '<p><b>'+esc(name)+'</b> — '+(accessOk?'✅':'⚠️')+' '+esc(lines||p.error||'sem resposta')+(p.error&&!accessOk?' · '+esc(p.error):'')+'</p>';
     }).join('')+'<small>Verificação de autenticação; nenhuma cobrança foi criada.</small>';
    }catch(error){diagResult.textContent='Não foi possível verificar: '+String(error?.message||error);}
    finally{diagButton.disabled=false;diagButton.textContent='Verificar credenciais sem gerar cobrança';}
