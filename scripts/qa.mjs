@@ -373,3 +373,48 @@ if (!picpayGatewayMigrationSource.includes("gateway IN ('stripe', 'pagbank', 'as
     !picpayGatewayMigrationSource.includes('ON CONFLICT (gateway) DO NOTHING'))
   throw new Error('Neon gateway configuration migration must allow PicPay and register its verified checkout methods without inventing fee rates.');
 console.log('PicPay Neon gateway catalog migration QA: PASS');
+
+
+// Nubank manual settlement — never pretend to integrate with NuTap APIs.
+const manualPaymentApiSource = await readFile('functions/api/payments/manual.js','utf8');
+if (!manualPaymentApiSource.includes("action==='create_link'") ||
+    !manualPaymentApiSource.includes("action==='create_tap'") ||
+    !manualPaymentApiSource.includes("action==='confirm_receipt'") ||
+    !manualPaymentApiSource.includes("AWAITING_MANUAL_CONFIRMATION") ||
+    !manualPaymentApiSource.includes("PAID_MANUAL") ||
+    !manualPaymentApiSource.includes("manualLink") ||
+    !manualPaymentApiSource.includes("created_by,$7"))
+  throw new Error('Nubank manual Link/Tap flow must persist pending receipts and require an audited manual confirmation against the Neon command amount.');
+if (!manualPaymentApiSource.includes('GROSS_AMOUNT_MISMATCH') ||
+    !manualPaymentApiSource.includes("'fee','out'") ||
+    !manualPaymentApiSource.includes('confirmedBy') ||
+    !manualPaymentApiSource.includes('netAmount'))
+  throw new Error('Nubank manual settlement must validate gross value, record the effective fee and audit the operator.');
+if (!clientCommandApiSource.includes("COALESCE(p.metadata->>'checkoutUrl',p.metadata->>'manualLink')") ||
+    !clientCommandApiSource.includes('AWAITING_MANUAL_CONFIRMATION') ||
+    !clientCommandApiSource.includes("pay.method='TAP_TO_PAY'"))
+  throw new Error('Client payment inbox must show Nubank payment links but not in-person Tap requests.');
+if (!commandCheckoutSource.includes("gateway==='Nubank'") ||
+    !commandCheckoutSource.includes('Tap to Pay') ||
+    !commandCheckoutSource.includes('Nu Empresas') ||
+    !commandCheckoutSource.includes('/api/payments/manual') ||
+    !commandCheckoutSource.includes('https://wa.me/') ||
+    !commandCheckoutSource.includes('confirm_receipt'))
+  throw new Error('Nubank checkout UI must offer manual link sharing, in-person Tap recording and audited receipt confirmation.');
+console.log('Nubank manual Link/Tap, customer inbox and Neon receipt QA: PASS');
+
+// No automatic provider may create a charge if its webhook receiver is not configured.
+if (!paymentApiSource.includes("String(env.STRIPE_WEBHOOK_SECRET||'').trim()") ||
+    !paymentApiSource.includes("String(env.STRIPE_WEBHOOK_ENDPOINT_ID||'').trim()") ||
+    !paymentApiSource.includes("String(env.ASAAS_WEBHOOK_TOKEN||'').trim()") ||
+    !paymentApiSource.includes("provider+' não está liberado"))
+  throw new Error('Stripe and Asaas checkout creation must fail closed when webhook secrets are missing.');
+if (!paymentApiSource.includes("base+'/webhooks?offset=0&limit=100'") ||
+    !paymentApiSource.includes("'/api/webhooks/asaas'") ||
+    !paymentApiSource.includes("'/api/webhooks/stripe'") ||
+    !paymentApiSource.includes('readyForRealCheckout'))
+  throw new Error('Gateway diagnostics must check provider-side webhook registrations and the Cloudflare callback configuration.');
+if (!paymentApiSource.includes("const url=String(data?.link||'').trim()") ||
+    paymentApiSource.includes("'/checkoutSession/show?id='"))
+  throw new Error('Asaas Checkout must use the URL returned by Asaas rather than synthesize a checkout URL.');
+console.log('PagBank/Asaas/Stripe webhook readiness and hosted Checkout QA: PASS');
