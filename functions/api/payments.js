@@ -33,8 +33,11 @@ const VERIFIED_GATEWAY_RATES={
 };
 function enabled(env,g){
  if(g==='PagBank')return !!String(env.PAGBANK_TOKEN||'').trim();
- if(g==='Stripe')return !!String(env.STRIPE_SECRET_KEY||'').trim()&&!!String(env.STRIPE_WEBHOOK_SECRET||'').trim()&&!!String(env.STRIPE_WEBHOOK_ENDPOINT_ID||'').trim();
- if(g==='Asaas')return !!String(env.ASAAS_API_KEY||'').trim()&&!!String(env.ASAAS_WEBHOOK_TOKEN||'').trim();
+ if(g==='Stripe'){
+  const endpoint=String(env.STRIPE_WEBHOOK_ENDPOINT_ID||'').trim();
+  return !!String(env.STRIPE_SECRET_KEY||'').trim()&&!!String(env.STRIPE_WEBHOOK_SECRET||'').trim()&&!!endpoint&&String(env.STRIPE_WEBHOOK_SECRET_ENDPOINT_ID||'').trim()===endpoint;
+ }
+ if(g==='Asaas')return !!String(env.ASAAS_API_KEY||'').trim()&&!!String(env.ASAAS_WEBHOOK_TOKEN||'').trim()&&!!String(env.ASAAS_WEBHOOK_ID||'').trim();
  if(g==='PicPay')return !!String(env.PICPAY_CLIENT_ID||'').trim()&&!!String(env.PICPAY_CLIENT_SECRET||'').trim()&&!!String(env.PICPAY_WEBHOOK_TOKEN||env.PICPAY_NOTIFICATION_TOKEN||'').trim();
  return false;
 }
@@ -64,7 +67,8 @@ async function createPagBank({env,origin,commandId,amount,method,installments,cu
 }
 async function createStripe({env,origin,commandId,amount,installments,description,reference,customer}){
   const key=String(env.STRIPE_SECRET_KEY||'').trim();if(!key)throw new Error('Stripe não configurado no servidor.');
-  if(!String(env.STRIPE_WEBHOOK_SECRET||'').trim()||!String(env.STRIPE_WEBHOOK_ENDPOINT_ID||'').trim())throw new Error('Stripe Checkout bloqueado: configure o endpoint e o segredo do webhook no Cloudflare antes de cobrar.');
+  const stripeEndpointId=String(env.STRIPE_WEBHOOK_ENDPOINT_ID||'').trim();
+  if(!String(env.STRIPE_WEBHOOK_SECRET||'').trim()||!stripeEndpointId||String(env.STRIPE_WEBHOOK_SECRET_ENDPOINT_ID||'').trim()!==stripeEndpointId)throw new Error('Stripe Checkout bloqueado: atualize STRIPE_WEBHOOK_SECRET e confirme STRIPE_WEBHOOK_SECRET_ENDPOINT_ID com o mesmo ID do endpoint no Cloudflare.');
   const p=new URLSearchParams();p.set('mode','payment');p.set('success_url',origin+'/?payment=success&command='+encodeURIComponent(commandId));p.set('cancel_url',origin+'/?payment=cancelled&command='+encodeURIComponent(commandId));p.set('client_reference_id',commandId||reference);p.set('line_items[0][price_data][currency]','brl');p.set('line_items[0][price_data][product_data][name]','ED & DU | Terapia da Beleza');p.set('line_items[0][price_data][product_data][description]',description);p.set('line_items[0][price_data][unit_amount]',String(Math.round(amount*100)));p.set('line_items[0][quantity]','1');p.set('metadata[command_id]',commandId||'');
   if(validEmail(customer?.email))p.set('customer_email',clean(customer.email));
   // Checkout Sessions now relies on Dashboard-managed dynamic payment methods.
@@ -76,7 +80,7 @@ async function createStripe({env,origin,commandId,amount,installments,descriptio
 }
 async function createAsaas({env,origin,commandId,amount,method,installments,customer,reference}){
   const key=String(env.ASAAS_API_KEY||'').trim();if(!key)throw new Error('Asaas não configurado no servidor.');
-  if(!String(env.ASAAS_WEBHOOK_TOKEN||'').trim())throw new Error('Asaas Checkout bloqueado: ASAAS_WEBHOOK_TOKEN não está configurado no Cloudflare.');
+  if(!String(env.ASAAS_WEBHOOK_TOKEN||'').trim()||!String(env.ASAAS_WEBHOOK_ID||'').trim())throw new Error('Asaas Checkout bloqueado: configure o token e o ID do webhook ativo no Cloudflare.');
   const base=String(env.ASAAS_BASE_URL||'https://api.asaas.com/v3').trim().replace(/\/$/,'');
   const payload={billingTypes:[method==='pix'?'PIX':method==='wallet'?'WALLET':'CREDIT_CARD'],chargeTypes:[method==='card'&&installments>1?'INSTALLMENT':'DETACHED'],minutesToExpire:60,externalReference:reference,callback:{successUrl:origin+'/?payment=success&command='+encodeURIComponent(commandId),cancelUrl:origin+'/?payment=cancelled&command='+encodeURIComponent(commandId),expiredUrl:origin+'/?payment=expired&command='+encodeURIComponent(commandId)},items:[{externalReference:commandId||reference,name:'ED & DU | Terapia da Beleza',description:'Comanda '+commandId,quantity:1,value:amount}]};
   if(method==='card'&&installments>1)payload.installment={maxInstallmentCount:installments};
@@ -154,10 +158,11 @@ async function providerDiagnostics(env,origin){
    const missingEvents=requiredEvents.filter(x=>!enabledEvents.includes('*')&&!enabledEvents.includes(x));
    const webhookSecretConfigured=!!String(env.STRIPE_WEBHOOK_SECRET||'').trim();
    const webhookEndpointIdConfigured=!!String(env.STRIPE_WEBHOOK_ENDPOINT_ID||'').trim();
+   const webhookSecretEndpointConfirmed=!!webhookEndpointIdConfigured&&String(env.STRIPE_WEBHOOK_SECRET_ENDPOINT_ID||'').trim()===String(env.STRIPE_WEBHOOK_ENDPOINT_ID||'').trim();
    const webhookEndpointFound=!!endpoint&&(!webhookEndpointIdConfigured||String(endpoint.id)===String(env.STRIPE_WEBHOOK_ENDPOINT_ID));
    const webhookEndpointActive=webhookEndpointFound&&endpoint.status==='enabled'&&missingEvents.length===0;
    const apiAuthenticated=accountResponse.ok||checkoutAccess;
-   results.Stripe={configured:true,authenticated:apiAuthenticated,accountInfoAvailable:accountResponse.ok,httpStatus:accountResponse.status,accountId:accountResponse.ok?accountData.id:null,livemode:accountResponse.ok?!!accountData.livemode:null,chargesEnabled:accountResponse.ok?!!accountData.charges_enabled:null,payoutsEnabled:accountResponse.ok?!!accountData.payouts_enabled:null,requestId,webhookSecretConfigured,webhookEndpointIdConfigured,webhookRegistryAccessible:webhookResponse.ok,webhookEndpointFound,webhookEndpointActive,webhookEventsMissing:missingEvents,webhookEndpointUrl:expectedUrl,readyForRealCheckout:apiAuthenticated&&webhookSecretConfigured&&webhookEndpointIdConfigured&&webhookEndpointActive,checkoutProbe:{httpStatus:checkoutResponse.status,apiAccessConfirmed:checkoutAccess,requestId:checkoutRequestId,errorType:checkoutData?.error?.type||null,errorCode:checkoutData?.error?.code||null,message:checkoutData?.error?.message||null},webhookProbe:{httpStatus:webhookResponse.status,endpointCount:endpoints.length,endpointFound:webhookEndpointFound,endpointActive:webhookEndpointActive,permissionRequired:webhookResponse.status===403?'webhook_read':null}};
+   results.Stripe={configured:true,authenticated:apiAuthenticated,accountInfoAvailable:accountResponse.ok,httpStatus:accountResponse.status,accountId:accountResponse.ok?accountData.id:null,livemode:accountResponse.ok?!!accountData.livemode:null,chargesEnabled:accountResponse.ok?!!accountData.charges_enabled:null,payoutsEnabled:accountResponse.ok?!!accountData.payouts_enabled:null,requestId,webhookSecretConfigured,webhookEndpointIdConfigured,webhookRegistryAccessible:webhookResponse.ok,webhookEndpointFound,webhookEndpointActive,webhookEventsMissing:missingEvents,webhookEndpointUrl:expectedUrl,readyForRealCheckout:apiAuthenticated&&webhookSecretConfigured&&webhookEndpointIdConfigured&&webhookSecretEndpointConfirmed&&webhookEndpointActive,webhookSecretEndpointConfirmed,checkoutProbe:{httpStatus:checkoutResponse.status,apiAccessConfirmed:checkoutAccess,requestId:checkoutRequestId,errorType:checkoutData?.error?.type||null,errorCode:checkoutData?.error?.code||null,message:checkoutData?.error?.message||null},webhookProbe:{httpStatus:webhookResponse.status,endpointCount:endpoints.length,endpointFound:webhookEndpointFound,endpointActive:webhookEndpointActive,permissionRequired:webhookResponse.status===403?'webhook_read':null}};
 
   }catch(error){results.Stripe={configured:true,authenticated:false,error:String(error?.message||'Falha de rede ao consultar Stripe.').slice(0,240)};}
  }else results.Stripe={configured:false,authenticated:false,error:'STRIPE_SECRET_KEY ausente.'};
@@ -180,8 +185,11 @@ async function providerDiagnostics(env,origin){
     const requiredEvents=['CHECKOUT_PAID','CHECKOUT_CANCELED','CHECKOUT_EXPIRED'];
     const missingEvents=requiredEvents.filter(x=>!events.includes(x));
     const webhookTokenConfigured=!!String(env.ASAAS_WEBHOOK_TOKEN||'').trim();
+    const webhookIdConfigured=!!String(env.ASAAS_WEBHOOK_ID||'').trim();
+    const webhookId=webhook?.id||null;
     const webhookActive=!!webhook&&webhook.enabled===true&&webhook.interrupted!==true&&Number(webhook.apiVersion||3)===3&&missingEvents.length===0;
-    return {base:base.includes('sandbox')?'sandbox':base.includes('api.asaas.com')?'production':'custom',authenticated:response.ok,httpStatus:response.status,accountStatus:response.ok?(data?.status?.general||data?.general||null):null,commercialInfo:response.ok?(data?.status?.commercialInfo||data?.commercialInfo||null):null,webhookTokenConfigured,webhookRegistryAccessible:webhookResponse.ok,webhookFound:!!webhook,webhookActive,webhookEventsMissing:missingEvents,webhookUrl:expectedUrl,readyForRealCheckout:response.ok&&webhookTokenConfigured&&webhookActive,webhookTokenMatch:'not_exposed_by_list_api; verify with delivered webhook',checkoutProbe:{httpStatus:checkoutResponse.status,apiAccessConfirmed:checkoutResponse.status===400,errors:checkoutData?.errors?.slice?.(0,2)||[],message:checkoutData?.message||null},webhookProbe:{httpStatus:webhookResponse.status,webhookCount:registered.length,found:!!webhook,active:webhookActive,permissionRequired:webhookResponse.status===403?'webhook_read':null},error:response.ok?null:(data?.errors?.[0]?.description||data?.message||'Asaas não aceitou a credencial neste ambiente.')};
+    const webhookIdMatches=!!webhookIdConfigured&&!!webhookId&&String(webhookId)===String(env.ASAAS_WEBHOOK_ID);
+    return {base:base.includes('sandbox')?'sandbox':base.includes('api.asaas.com')?'production':'custom',authenticated:response.ok,httpStatus:response.status,accountStatus:response.ok?(data?.status?.general||data?.general||null):null,commercialInfo:response.ok?(data?.status?.commercialInfo||data?.commercialInfo||null):null,webhookTokenConfigured,webhookId,webhookIdConfigured,webhookIdMatches,webhookRegistryAccessible:webhookResponse.ok,webhookFound:!!webhook,webhookActive,webhookEventsMissing:missingEvents,webhookUrl:expectedUrl,readyForRealCheckout:response.ok&&webhookTokenConfigured&&webhookIdMatches&&webhookActive,webhookTokenMatch:'not_exposed_by_list_api; verify with delivered webhook',checkoutProbe:{httpStatus:checkoutResponse.status,apiAccessConfirmed:checkoutResponse.status===400,errors:checkoutData?.errors?.slice?.(0,2)||[],message:checkoutData?.message||null},webhookProbe:{httpStatus:webhookResponse.status,webhookCount:registered.length,found:!!webhook,active:webhookActive,permissionRequired:webhookResponse.status===403?'webhook_read':null},error:response.ok?null:(data?.errors?.[0]?.description||data?.message||'Asaas não aceitou a credencial neste ambiente.')};
    }catch(error){return {base:base.includes('sandbox')?'sandbox':base.includes('api.asaas.com')?'production':'custom',authenticated:false,error:String(error?.message||'Falha de rede ao consultar Asaas.').slice(0,240)};}
   }));
   results.Asaas={configured:true,environmentChecks:checks,authenticatedInAnyEnvironment:checks.some(x=>x.authenticated)};
