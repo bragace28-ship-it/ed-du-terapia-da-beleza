@@ -348,6 +348,9 @@ if (paymentApiSource.includes("'/v1/charge/authorization'") ||
     paymentApiSource.includes("PicPay permanece desabilitado"))
   throw new Error('ED & DU PicPay flow must use Checkout Standard, not direct charge/tokenization endpoints or the old disabled state.');
 if (!paymentApiSource.includes("g==='PicPay'") ||
+    !paymentApiSource.includes("PICPAY_WEBHOOK_TOKEN||env.PICPAY_NOTIFICATION_TOKEN") ||
+    !paymentApiSource.includes("readyForRealCheckout") ||
+    !paymentApiSource.includes("Checkout PicPay ainda não liberado") ||
     !paymentApiSource.includes("['PagBank','Asaas','PicPay']") ||
     !paymentApiSource.includes("['PagBank','Asaas','Stripe','PicPay']"))
   throw new Error('PicPay must appear in the Pix and card gateway ranking when its OAuth credentials exist.');
