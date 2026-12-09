@@ -43,7 +43,7 @@ async function resolvePublicKey(env){
   // Use the same API environment as checkout creation (production by default).
   const base=String(env.PAGBANK_API_BASE||'https://api.pagseguro.com').trim().replace(/\/$/,'');
   try{
-    const r=await fetch(base+'/public-keys?type=webhook',{headers:{Authorization:'Bearer '+token,Accept:'application/json','User-Agent':'EDDU-Terapia-da-Beleza/1.0'}});
+    const r=await fetch(base+'/public-keys/webhook',{headers:{Authorization:'Bearer '+token,Accept:'application/json','User-Agent':'EDDU-Terapia-da-Beleza/1.0'}});
     const data=await r.json().catch(()=>({}));
     const list=Array.isArray(data?.public_keys)?data.public_keys:Array.isArray(data)?data:[];
     return String(data?.public_key||list[0]?.public_key||'');
