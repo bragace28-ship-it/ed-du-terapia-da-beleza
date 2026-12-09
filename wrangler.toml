@@ -2,6 +2,9 @@ name = "ed-du-terapia-da-beleza"
 compatibility_date = "2026-09-18"
 compatibility_flags = ["nodejs_compat"]
 pages_build_output_dir = "./dist"
+
+[ai]
+binding = "AI"
 [vars]
 VITE_APP_VERSION = "46.0.0"
 
