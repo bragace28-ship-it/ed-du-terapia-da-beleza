@@ -143,7 +143,7 @@
       return;
     }
     var ctl = new AbortController();
-    // A faixa gratuita do Workers AI varia de 6 s a mais de 3 min por
+    // A inferência pode levar de alguns segundos a mais de 3 minutos; o consumo segue a tarifa Cloudflare vigente.
     // resposta (teste de fumaça 07/12); 90 s cobre a maioria sem travar a tela.
     var timer = setTimeout(function () { ctl.abort(); }, 90000);
     var data = null, status = 0, failed = null;
@@ -168,9 +168,9 @@
     } else if (!r || !r.ok || !data || !data.ok) {
       var code = (data && data.error) || ('HTTP_' + status);
       if (code === 'LIMIT_DAILY' || status === 429) {
-        push('err', 'O limite diário gratuito da IA acabou por hoje. Volta amanhã, depois da meia-noite. Nada foi cobrado.');
+        push('err', 'O limite de uso da IA foi atingido. Tente novamente mais tarde e confira o consumo no painel Cloudflare.');
       } else if (code === 'AI_NOT_CONFIGURED' || status === 503) {
-        push('err', 'A IA ainda não foi ligada no painel da Cloudflare (vínculo de Workers AI). Avise a Muse para ligar.');
+        push('err', 'A IA ainda não foi ligada no ambiente do aplicativo. O vínculo Workers AI precisa estar configurado no Cloudflare.');
       } else if (code === 'UNAUTHORIZED' || status === 401) {
         push('err', 'Sua sessão expirou. Entre novamente para usar o assistente.');
       } else if (code === 'FORBIDDEN' || status === 403) {
