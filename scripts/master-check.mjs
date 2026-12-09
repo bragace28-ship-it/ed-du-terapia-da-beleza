@@ -37,7 +37,9 @@ const runtimeFiles=[
   'master/neon-auth-sdk-entry.js',
   'master/runtime-client-portal.js',
   'master/runtime-payables-dashboard.js',
-  'master/runtime-invoice-ocr.js'
+  'master/runtime-invoice-ocr.js',
+  'master/runtime-portal-quick-access.js',
+  'master/runtime-assistant.js'
 ];
 
 const apiFiles=[
@@ -53,6 +55,7 @@ const apiFiles=[
   'functions/api/drive/photo-upload.js',
   'functions/api/drive/photo-download.js',
   'functions/api/_lib/gateway-reference.js',
+  'functions/api/assistant.js',
   'functions/api/webhooks/asaas.js'
 ];
 
