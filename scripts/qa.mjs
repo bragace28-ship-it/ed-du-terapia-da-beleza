@@ -406,7 +406,9 @@ console.log('Nubank manual Link/Tap, customer inbox and Neon receipt QA: PASS');
 // No automatic provider may create a charge if its webhook receiver is not configured.
 if (!paymentApiSource.includes("String(env.STRIPE_WEBHOOK_SECRET||'').trim()") ||
     !paymentApiSource.includes("String(env.STRIPE_WEBHOOK_ENDPOINT_ID||'').trim()") ||
+    !paymentApiSource.includes("String(env.STRIPE_WEBHOOK_SECRET_ENDPOINT_ID||'').trim()") ||
     !paymentApiSource.includes("String(env.ASAAS_WEBHOOK_TOKEN||'').trim()") ||
+    !paymentApiSource.includes("String(env.ASAAS_WEBHOOK_ID||'').trim()") ||
     !paymentApiSource.includes("provider+' não está liberado"))
   throw new Error('Stripe and Asaas checkout creation must fail closed when webhook secrets are missing.');
 if (!paymentApiSource.includes("base+'/webhooks?offset=0&limit=100'") ||
