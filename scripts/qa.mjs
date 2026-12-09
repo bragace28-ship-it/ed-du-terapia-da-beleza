@@ -311,4 +311,8 @@ if (!commandCheckoutSource.includes('v52Diagnose') ||
     !commandCheckoutSource.includes('Falha ao criar cobrança') ||
     !commandCheckoutSource.includes('Resposta do gateway não confirmada'))
   throw new Error('Checkout UI must offer no-charge provider diagnostics and must never announce success before confirmation.');
-console.log('Payment recovery, credential diagnostics and checkout state QA: PASS');
+if (!pagbankWebhookSource.includes("env.PAGBANK_API_BASE||'https://api.pagseguro.com'") ||
+    !pagbankWebhookSource.includes("function pagbankToken(env)") ||
+    !pagbankWebhookSource.includes("base+'/public-keys?type=webhook'"))
+  throw new Error('PagBank webhook must retrieve its verification key from the same live/sandbox API environment as checkout creation.');
+console.log('Payment recovery, credential diagnostics, PagBank webhook environment and checkout state QA: PASS');
