@@ -19,6 +19,9 @@ const commandCheckoutSource = await readFile('master/runtime-real-checkout.js','
 const payablesRuntimeSource = await readFile('master/runtime-payables-dashboard.js','utf8');
 const clientPortalRuntimeSource = await readFile('master/runtime-client-portal.js','utf8');
 const payablesApiSource = await readFile('functions/api/payables.js','utf8');
+const assistantApiSource = await readFile('functions/api/assistant.js','utf8');
+const assistantRuntimeSource = await readFile('master/runtime-assistant.js','utf8');
+const portalQuickAccessSource = await readFile('master/runtime-portal-quick-access.js','utf8');
 const clientSessionApiSource = await readFile('functions/api/client/session.js','utf8');
 const clientLinkApiSource = await readFile('functions/api/client/link.js','utf8');
 const clientDashboardApiSource = await readFile('functions/api/client/dashboard.js','utf8');
@@ -289,3 +292,30 @@ if (!agendaSyncSource.includes('post-appointment verify failed'))
 if (!html.includes('edduAgendaError'))
   throw new Error('Agenda screen must carry the visible lifecycle error element.');
 console.log('Fix round (Asaas reference, PagBank trim, agenda re-sync, visible errors) QA: PASS');
+
+// Portal, quick access and assistant release checks.
+if (!html.includes('eddu-booting') ||
+    !html.includes('eddu-portal-done') ||
+    !html.includes('eddu:portal-finished') ||
+    !authRuntimeSource.includes('waitPortalDone')) {
+  throw new Error('Portal must cover the first paint and release login only after the spiral ends.');
+}
+if (!portalQuickAccessSource.includes('EDDU_PORTAL_QUICK_ACCESS_READY') ||
+    !portalQuickAccessSource.includes('#eddu-old-home .eddu-gold-quick') ||
+    !portalQuickAccessSource.includes('hasStaffSession') ||
+    !html.includes('EDDU_PORTAL_QUICK_ACCESS_READY')) {
+  throw new Error('Portal completion must restore the authenticated professional quick-access menu.');
+}
+if (!assistantApiSource.includes("@cf/google/gemma-4-26b-a4b-it") ||
+    !assistantApiSource.includes('env.AI.run(MODEL') ||
+    !assistantApiSource.includes('if (!env.AI)') ||
+    !assistantRuntimeSource.includes('/api/assistant') ||
+    !assistantRuntimeSource.includes('EDDU_ASSISTANT_RUNTIME_READY') ||
+    !html.includes('EDDU_ASSISTANT_RUNTIME_READY')) {
+  throw new Error('Assistant API, current Cloudflare model, staff UI and deployed runtime must be present.');
+}
+if (!assistantRuntimeSource.includes('isStaffSession') ||
+    !assistantRuntimeSource.includes('b.hidden = !isStaffSession()')) {
+  throw new Error('Assistant entry point must stay hidden until a valid staff session exists.');
+}
+console.log('Portal first paint, quick-access restoration and Workers AI wiring QA: PASS');
