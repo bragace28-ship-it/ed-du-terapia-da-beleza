@@ -289,3 +289,26 @@ if (!agendaSyncSource.includes('post-appointment verify failed'))
 if (!html.includes('edduAgendaError'))
   throw new Error('Agenda screen must carry the visible lifecycle error element.');
 console.log('Fix round (Asaas reference, PagBank trim, agenda re-sync, visible errors) QA: PASS');
+
+
+// Payment recovery: current Stripe Checkout contract, trustworthy customer data,
+// provider credential probes without creating charges, and truthful UI state.
+if (paymentApiSource.includes("payment_method_types[0]") || paymentApiSource.includes("'Stripe-Version'"))
+  throw new Error('Stripe Checkout must use Dashboard-managed dynamic payment methods and must not pin the legacy API version.');
+if (!paymentApiSource.includes("if(validEmail(customer.email))payload.customerData=") ||
+    !paymentApiSource.includes("LEFT JOIN public.clients cl ON cl.id=c.client_id"))
+  throw new Error('Asaas Checkout must use persisted client data and omit customerData when there is no valid email.');
+if (!paymentApiSource.includes("u.searchParams.get('mode')==='diagnose'") ||
+    !paymentApiSource.includes("chargesCreated:0") ||
+    !paymentApiSource.includes("https://api.stripe.com/v1/account") ||
+    !paymentApiSource.includes("/myAccount/status/") ||
+    !paymentApiSource.includes("/public-keys/webhook"))
+  throw new Error('Payment diagnostics must authenticate each provider without creating charges.');
+if (!paymentApiSource.includes(".replace(/^Bearer\\s+/i,'')"))
+  throw new Error('PagBank token normalization must remove an accidentally copied Bearer prefix.');
+if (!commandCheckoutSource.includes('v52Diagnose') ||
+    !commandCheckoutSource.includes('Gerando cobrança') ||
+    !commandCheckoutSource.includes('Falha ao criar cobrança') ||
+    !commandCheckoutSource.includes('Resposta do gateway não confirmada'))
+  throw new Error('Checkout UI must offer no-charge provider diagnostics and must never announce success before confirmation.');
+console.log('Payment recovery, credential diagnostics and checkout state QA: PASS');
