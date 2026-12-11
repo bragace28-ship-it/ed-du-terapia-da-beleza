@@ -33,6 +33,7 @@ const runtimeFiles=[
   'master/runtime-real-checkout.js',
   'master/neon-live-bridge.js',
   'master/runtime-neon-persistence.js',
+  'master/runtime-varredura-86.js',
   'master/neon-auth-client.js',
   'master/neon-auth-sdk-entry.js',
   'master/runtime-client-portal.js',

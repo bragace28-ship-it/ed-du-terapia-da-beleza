@@ -23,6 +23,7 @@ const validationFiles=[
   'master/runtime-production-guard.js',
   'master/neon-live-bridge.js',
   'master/runtime-neon-persistence.js',
+  'master/runtime-varredura-86.js',
   'master/runtime-client-registration.js',
   'master/runtime-agenda-sync.js',
   'master/runtime-command-operations.js',
@@ -91,6 +92,7 @@ const injectBeforeClosingBody=(document,markup)=>{
 const runtimeFiles=[
   'master/neon-live-bridge.js',
   'master/runtime-neon-persistence.js',
+  'master/runtime-varredura-86.js',
   'master/runtime-real-checkout.js',
   'master/runtime-production-guard.js',
   'master/runtime-navigation-hardening.js',
