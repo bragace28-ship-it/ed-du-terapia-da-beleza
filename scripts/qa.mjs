@@ -261,6 +261,19 @@ if (!html.includes('eddu-rank-${pos}') || !html.includes('Maior líquido') || !c
   throw new Error('Simulation ranking must use the same net-value color scale as checkout.');
 console.log('Gateway ranking colors QA: PASS');
 
+// Taxas dez/2026 — registro único oficial (tabela consolidada do Carlos):
+// front e backend leem o mesmo cadastro; PIX Asaas fora; manual identificado.
+const gatewayRatesSource = await readFile('functions/api/_lib/gateway-rates.js','utf8');
+if (!html.includes('EDDU_GATEWAY_RATES_READY') || !html.includes('nubank-nutap-credit-10') || !html.includes('asaas-checkout-pix-nao-utilizar'))
+  throw new Error('Official gateway rates registry is missing from the built MASTER artifact.');
+if (!paymentApiSource.includes("from './_lib/gateway-rates.js'") || paymentApiSource.includes('VERIFIED_GATEWAY_RATES'))
+  throw new Error('Payments API must read rates from the single registry, not a local table.');
+if (!gatewayRatesSource.includes('PIX Asaas NÃO será utilizado') || !gatewayRatesSource.includes('manual_alternatives') && !paymentApiSource.includes('manual_alternatives'))
+  throw new Error('Rates registry must record the Asaas Pix decision and manual alternatives.');
+if (html.includes('defaultRules') || html.includes('gatewayRules'))
+  throw new Error('Invented simulator rate progressions must not remain in the artifact.');
+console.log('Official gateway rates registry QA: PASS');
+
 // Frente 5 — ver-como-cliente: seletor, botão de volta só na prévia da equipe.
 if (!html.includes('eddu-view-as-client') || !html.includes('edduSyncViewAsClient') || !html.includes('clientPreviewPicker') || !html.includes('previewClientApp'))
   throw new Error('View-as-client picker and staff-only back-button gate are missing.');

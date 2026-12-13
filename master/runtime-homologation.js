@@ -126,19 +126,24 @@ window.views.cardInvoices=function(){
  '<button class="btn full" onclick="openSheet(\'finance\')">← Financeiro</button>';
 };
 
-/* 6. Gateway: complete rate matrix, selectable exact installments. */
-const gatewayRates={
- PagBank:{1:.0099,2:.0299,3:.0399,4:.0499,5:.0599,6:.0699,7:.0799,8:.0849,9:.0899,10:.0949,11:.0999,12:.1049,18:.1249,24:.1449},
- Asaas:{1:.0089,2:.0299,3:.0399,4:.0499,5:.0549,6:.0599,7:.0629,8:.0629,9:.0629,10:.0629,11:.0629,12:.0629,18:.0799,24:.0989},
- Stripe:{1:.0299,2:.0399,3:.0499,4:.0549,5:.0599,6:.0649,7:.0699,8:.0699,9:.0699,10:.0699,11:.0699,12:.0699,18:.0899,24:.1099}
+/* 6. Gateway: registro único oficial de taxas (dez/2026). A matriz antiga
+   (chave 1 = Pix, fallback silencioso para 12x) foi removida; sem taxa
+   verificada o resultado é pendente, nunca outra parcela como substituta. */
+window.v46GatewayRate=(g,n)=>{
+ const reg=window.EDDU_GATEWAY_RATES;if(!reg)return null;
+ const entry=reg.registry.find(e=>e.gateway===g&&e.modality==='checkout'&&e.type==='credit'&&e.operative&&reg.installmentsMatch(e,n));
+ return entry&&typeof entry.percent==='number'?entry.percent/100:null;
 };
-window.v46GatewayRate=(g,n)=>gatewayRates[g]?.[n]??gatewayRates[g]?.[12]??0;
 window.v46CalcGateway=function(){
- const a=Number(document.getElementById('gwAmount')?.value||0),n=Number(document.getElementById('gwInstallments')?.value||1),g=document.getElementById('gwProvider')?.value||'Asaas',rate=window.v46GatewayRate(g,n),fee=a*rate,net=a-fee;
- const out=document.getElementById('gwResult');if(out)out.innerHTML='<div class="card"><div class="row"><span>Taxa '+esc(g)+' · '+n+'x</span><b>'+((rate*100).toFixed(2)).replace('.',',')+'%</b></div><div class="row"><span>Taxa estimada</span><b>'+money(fee)+'</b></div><div class="row"><span>Líquido estimado</span><b>'+money(net)+'</b></div></div>';
+ const reg=window.EDDU_GATEWAY_RATES,out=document.getElementById('gwResult');if(!out)return;
+ if(!reg){out.innerHTML='<div class="card"><p class="sub">Registro de taxas não carregado.</p></div>';return;}
+ const a=Number(document.getElementById('gwAmount')?.value||0),n=Number(document.getElementById('gwInstallments')?.value||1),method=document.getElementById('gwMethod')?.value||'card';
+ const opts=reg.simulationOptions(a,method,method==='card'?n:1);
+ const row=x=>'<div class="row"><span>'+esc(x.gateway)+' · '+esc(reg.modalityLabel(x))+(x.brand?' · '+esc(x.brand):'')+(x.manual?' · manual':'')+(x.status==='pendente'?' · pendente de validação':'')+'</span><b>'+esc(reg.percentLabel(x))+(x.fee_known?' · líquido '+money(x.net_amount):'')+'</b></div>';
+ out.innerHTML='<div class="card">'+(opts.ranked.length?opts.ranked.map(row).join(''):'<p class="sub">Nenhuma opção com taxa verificada.</p>')+(opts.pending.length?'<h3>Pendentes de validação</h3>'+opts.pending.map(row).join(''):'')+'</div>';
 };
 window.views.gatewaySettings=function(){
- return '<h2>Smart Gateway</h2><p class="sub">Tabela completa por gateway e número exato de parcelas.</p><div class="card"><label>Valor</label><input id="gwAmount" type="number" step="0.01" value="120"><label>Gateway</label><select id="gwProvider" onchange="v46CalcGateway()"><option>PagBank</option><option>Asaas</option><option>Stripe</option></select><label>Parcelas</label><select id="gwInstallments" onchange="v46CalcGateway">'+[1,2,3,4,5,6,7,8,9,10,11,12,18,24].map(n=>'<option value="'+n+'">'+n+'x</option>').join('')+'</select><div id="gwResult"></div></div><div class="card"><table class="master-section-table"><thead><tr><th>Parcelas</th><th>PagBank</th><th>Asaas</th><th>Stripe</th></tr></thead><tbody>'+[1,2,3,4,5,6,7,8,9,10,11,12,18,24].map(n=>'<tr><td>'+n+'x</td><td>'+((gatewayRates.PagBank[n]*100).toFixed(2))+'%</td><td>'+((gatewayRates.Asaas[n]*100).toFixed(2))+'%</td><td>'+((gatewayRates.Stripe[n]*100).toFixed(2))+'%</td></tr>').join('')+'</tbody></table></div><button class="btn full" onclick="openSheet(\'finance\')">← Financeiro</button>';
+ return '<h2>Smart Gateway</h2><p class="sub">Cadastro oficial de taxas por gateway e modalidade. PIX Asaas fora do app; PIX Nubank 0% (manual).</p><div class="card"><label>Valor</label><input id="gwAmount" type="number" step="0.01" value="120"><label>Método</label><select id="gwMethod" onchange="v46CalcGateway()"><option value="card">Cartão de crédito</option><option value="debit">Débito</option><option value="pix">Pix</option></select><label>Parcelas</label><select id="gwInstallments" onchange="v46CalcGateway()">'+[1,2,3,4,5,6,7,8,9,10,11,12,18,24].map(n=>'<option value="'+n+'">'+n+'x</option>').join('')+'</select><div id="gwResult"></div></div><button class="btn full" onclick="openSheet(\'finance\')">← Financeiro</button>';
 };
 
 /* 7. Financial report: real rows + readable HTML print, plus direct PDF download fallback. */

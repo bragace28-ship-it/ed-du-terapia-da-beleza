@@ -30,6 +30,7 @@ const runtimeFiles=[
   'master/runtime-navigation-hardening.js',
   'master/runtime-command-operations.js',
   'master/runtime-agenda-workflow.js',
+  'master/runtime-gateway-rates.js',
   'master/runtime-real-checkout.js',
   'master/neon-live-bridge.js',
   'master/runtime-neon-persistence.js',
@@ -55,6 +56,7 @@ const apiFiles=[
   'functions/api/drive/photo-upload.js',
   'functions/api/drive/photo-download.js',
   'functions/api/_lib/gateway-reference.js',
+  'functions/api/_lib/gateway-rates.js',
   'functions/api/assistant.js',
   'functions/api/webhooks/asaas.js'
 ];

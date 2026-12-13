@@ -19,6 +19,8 @@ if(/@supabase|VITE_SUPABASE|supabase\.co/i.test(legacyFree)) throw new Error('Le
 
 const validationFiles=[
   'master/runtime-navigation-hardening.js',
+  'master/runtime-gateway-rates.js',
+  'functions/api/_lib/gateway-rates.js',
   'master/runtime-real-checkout.js',
   'master/runtime-production-guard.js',
   'master/neon-live-bridge.js',
@@ -91,6 +93,7 @@ const injectBeforeClosingBody=(document,markup)=>{
 const runtimeFiles=[
   'master/neon-live-bridge.js',
   'master/runtime-neon-persistence.js',
+  'master/runtime-gateway-rates.js',
   'master/runtime-real-checkout.js',
   'master/runtime-production-guard.js',
   'master/runtime-navigation-hardening.js',

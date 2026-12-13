@@ -3443,18 +3443,19 @@ views.payments=()=>`<h2>Pagamentos</h2><p class="sub">Suas cobranças aparecem a
     {name:'Corte Fem',base:110,long:140,cost:49},{name:'Corte Masc',base:89,long:89,cost:31},
     {name:'Corte + Secagem',base:136,long:166,cost:56},{name:'Bio Nutrição',base:89,long:99,cost:41}
   ];
-  const defaultRules={
-    PagBank:{pix:0.0099,card:{1:0.0299,2:0.0349,3:0.0399,4:0.0449,5:0.0499,6:0.0549,7:0.0599,8:0.0649,9:0.0699,10:0.0749,11:0.0799,12:0.0849,13:0.0899,14:0.0949,15:0.0999,16:0.1049,17:0.1099,18:0.1149,19:0.1199,20:0.1249,21:0.1299,22:0.1349,23:0.1399,24:0.1449}},
-    Asaas:{pix:0.0089,card:{1:0.0299,2:0.0329,3:0.0359,4:0.0389,5:0.0419,6:0.0449,7:0.0479,8:0.0509,9:0.0539,10:0.0569,11:0.0599,12:0.0629,13:0.0659,14:0.0689,15:0.0719,16:0.0749,17:0.0779,18:0.0809,19:0.0839,20:0.0869,21:0.0899,22:0.0929,23:0.0959,24:0.0989}},
-    Stripe:{pix:0.0129,card:{1:0.0399,2:0.0429,3:0.0459,4:0.0489,5:0.0519,6:0.0549,7:0.0579,8:0.0609,9:0.0639,10:0.0669,11:0.0699,12:0.0729,13:0.0759,14:0.0789,15:0.0819,16:0.0849,17:0.0879,18:0.0909,19:0.0939,20:0.0969,21:0.0999,22:0.1029,23:0.1059,24:0.1089}},
-    Nubank:{pix:0.0109,card:{1:0.0359,2:0.0389,3:0.0419,4:0.0449,5:0.0479,6:0.0509,7:0.0539,8:0.0569,9:0.0599,10:0.0629,11:0.0659,12:0.0689,13:0.0719,14:0.0749,15:0.0779,16:0.0809,17:0.0839,18:0.0869,19:0.0899,20:0.0929,21:0.0959,22:0.0989,23:0.1019,24:0.1049}}
-  };
-  function rules(){const x=read(); x.gatewayRules=x.gatewayRules||defaultRules; save(x); return x.gatewayRules;}
+  /* Taxas dez/2026 — registro único oficial (tabela consolidada do Carlos,
+     13/12/2026): a Simulação lê window.EDDU_GATEWAY_RATES, o mesmo registro
+     do backend. Sem progressões inventadas e sem regras salvas no aparelho:
+     conflito/lacuna aparece como pendente de validação, nunca estimado.
+     PIX Asaas fora do app; PIX Nubank 0% (manual). */
+  function gatewayRegistry(){return window.EDDU_GATEWAY_RATES||null;}
   function serviceByName(n){return serviceList().find(x=>x.name.toLowerCase()===String(n||'').toLowerCase())||serviceList()[0];}
   function price(s,len){return len==='Longo'?Number(s.long||0):Number(s.base||0);}
-  function gatewayFee(gateway,method,inst){const r=rules()[gateway]||defaultRules.PagBank; return method==='pix'?Number(r.pix):Number(r.card[Math.min(24,Math.max(1,inst))]||r.card[24]);}
-  function calc(amount,gateway,method,inst){const rate=gatewayFee(gateway,method,inst);const fee=amount*rate;return {rate,fee,net:amount-fee};}
-  function ranking(amount,method,inst){return Object.keys(rules()).map(g=>{const x=calc(amount,g,method,inst);return {gateway:g,...x}}).sort((a,b)=>b.net-a.net);}
+  function simulationRows(amount,method,inst){
+    const reg=gatewayRegistry();
+    if(!reg)return {ranked:[],pending:[]};
+    return reg.simulationOptions(amount,method,inst);
+  }
   function quoteData(){
     const d=read(); d.quotes=Array.isArray(d.quotes)?d.quotes:[]; return d;
   }
@@ -3463,16 +3464,24 @@ views.payments=()=>`<h2>Pagamentos</h2><p class="sub">Suas cobranças aparecem a
     return `Olá, seja bem-vindo ao ED & DU Terapia da Beleza${who}!\n\nNão somos apenas um salão, somos um espaço de transformação.\n\nSeu orçamento:\nServiço: ${q.service}\nTamanho: ${q.length}\nValor: ${brl(q.finalValue)}\nValidade: ${q.validUntil}\n${q.notes?`Observações: ${q.notes}\n`:''}\nSerá um prazer receber você.`;
   }
   function lotusSvg(){return `<svg viewBox="0 0 260 150" xmlns="http://www.w3.org/2000/svg" aria-label="Flor de lótus ED & DU"><defs><linearGradient id="lg" x1="0" x2="1"><stop stop-color="#6f2dbd"/><stop offset="1" stop-color="#b43cff"/></linearGradient></defs><rect width="260" height="150" rx="24" fill="#faf6ff"/><path d="M130 122 C90 122 54 105 42 80 C72 84 96 96 110 105 C94 81 92 55 101 38 C119 57 127 72 130 94 C133 72 141 57 159 38 C168 55 166 81 150 105 C164 96 188 84 218 80 C206 105 170 122 130 122Z" fill="url(#lg)"/><path d="M130 122 C110 112 95 99 87 82 C104 85 118 94 130 105 C142 94 156 85 173 82 C165 99 150 112 130 122Z" fill="#8f4de0"/></svg>`}
-  window.v17CalcGateway=window.v17CalcGateway||function(){
-    const amount=Number(document.getElementById('gAmount')?.value||0),method=document.getElementById('gMethod')?.value||'card',inst=Number(document.getElementById('gInst')?.value||1);
-    const rows=ranking(amount,method,inst); const el=document.getElementById('gRanking'); if(!el)return;
-    /* Correção dez/2026 — Simulação com a mesma escala de cores do ranking do
-       checkout (frente 3): verde = maior líquido, laranja, amarelo, vermelho =
-       menor líquido, com selo "Maior líquido" no 1º lugar. Só visual — nenhuma
-       taxa muda aqui. */
+  window.v17CalcGateway=function(){
+    const amount=Number(document.getElementById('gAmount')?.value||0),method=document.getElementById('gMethod')?.value||'card',inst=method==='card'?Number(document.getElementById('gInst')?.value||1):1;
+    const el=document.getElementById('gRanking'); if(!el)return;
+    const reg=gatewayRegistry();
+    if(!reg){el.innerHTML='<p class="sub">Registro de taxas não carregado. Recarregue o aplicativo.</p>';return;}
+    const opts=simulationRows(amount,method,inst);
+    /* Cores do ranking (frente 3): verde = maior líquido, laranja, amarelo,
+       vermelho = menor líquido, com selo "Maior líquido" no 1º lugar. */
     if(typeof window.__edduEnsureGatewayRankStyles==='function')window.__edduEnsureGatewayRankStyles();
     const dots={1:'#2e7d32',2:'#ef6c00',3:'#f9a825',4:'#c62828'};
-    el.innerHTML='<p class="sub"><b>Verde</b> = maior líquido · <b>laranja</b> · <b>amarelo</b> · <b style="color:#c62828">vermelho</b> = menor líquido.</p>'+rows.map((x,i)=>{const pos=Math.min(i+1,4);return `<div class="option gateway-choice eddu-rank-${pos}"><span><b><span class="eddu-rank-dot" style="background:${dots[pos]}"></span>${i===0?'🥇 ':i===1?'🥈 ':i===2?'🥉 ':''}${esc(x.gateway)}${i===0?' <span class="eddu-rank-tag">· Maior líquido</span>':''}</b><small>${(x.rate*100).toFixed(2)}% · ${inst}x · líquido ${brl(x.net)}</small></span><b>${brl(x.fee)} taxa</b></div>`}).join('');
+    const label=x=>esc(x.gateway)+' · '+esc(reg.modalityLabel(x))+(x.brand?' · '+esc(x.brand):'');
+    const detail=x=>esc(reg.percentLabel(x))+' · '+(method==='card'?inst+'x · ':'')+'recebimento: '+esc(x.settlement)+(x.manual?' · <b>manual — confirmação na mão</b>':' · online')+(x.status==='pendente'?' · <b>taxa pendente de validação</b>':'');
+    let out='<p class="sub"><b>Verde</b> = maior líquido · <b>laranja</b> · <b>amarelo</b> · <b style="color:#c62828">vermelho</b> = menor líquido.</p>';
+    out+=opts.ranked.length?opts.ranked.map((x,i)=>{const pos=Math.min(i+1,4);return `<div class="option gateway-choice eddu-rank-${pos}"><span><b><span class="eddu-rank-dot" style="background:${dots[pos]}"></span>${i===0?'🥇 ':i===1?'🥈 ':i===2?'🥉 ':''}${label(x)}${i===0?' <span class="eddu-rank-tag">· Maior líquido</span>':''}</b><small>${detail(x)} · líquido ${brl(x.net_amount)}</small></span><b>${brl(x.fee_amount)} taxa</b></div>`}).join(''):'<p class="sub">Nenhuma opção com taxa verificada para esta forma/parcelas.</p>';
+    if(opts.pending.length){
+      out+='<h3>Taxas pendentes de validação</h3><p class="sub">Faixas, conflitos e lacunas do cadastro oficial — exibidos sem líquido estimado para não inventar número.</p>'+opts.pending.map(x=>`<div class="option"><span><b>${label(x)}</b><small>${detail(x)}${x.note?' · '+esc(x.note):''}</small></span><b>pendente</b></div>`).join('');
+    }
+    el.innerHTML=out;
   };
   window.v17CreateQuote=function(){
     const service=document.getElementById('qService')?.value||serviceList()[0].name; const length=document.getElementById('qLength')?.value||'Médio'; const client=document.getElementById('qClient')?.value?.trim()||''; const obs=document.getElementById('qNotes')?.value?.trim()||''; const valid=document.getElementById('qValid')?.value||new Date().toISOString().slice(0,10);
@@ -3535,8 +3544,8 @@ views.payments=()=>`<h2>Pagamentos</h2><p class="sub">Suas cobranças aparecem a
 
   // Item 56-65: camada funcional do módulo de Simulação/Orçamento sem alterar a Agenda.
   views.saleSimulation=function(){
-    const sv=serviceList(); const d=read(); const defaults=d.gatewayRules||rules();
-    return `<div class="masterFinance"><h2>Simulação Smart Gateway / Orçamento</h2><p class="sub">Simule lucro líquido real com taxas dinâmicas e, depois, gere o orçamento oficial.</p><h3>1. Simulação de Gateway</h3><label>Valor da venda</label><input id="gAmount" type="number" value="${Number(sv[0].base||0)}" min="0" step="0.01"><label>Método</label><select id="gMethod" onchange="v17CalcGateway()"><option value="card">Cartão</option><option value="pix">Pix</option></select><label>Parcelas</label><select id="gInst" onchange="v17CalcGateway()">${Array.from({length:24},(_,i)=>`<option value="${i+1}">${i+1}x</option>`).join('')}</select><button class="btn primary full" onclick="v17CalcGateway()">Calcular ranking líquido</button><div id="gRanking"></div><h3>2. Orçamento</h3><label>Cliente</label><input id="qClient" placeholder="Nome do cliente"><label>Serviço</label><select id="qService">${sv.filter(x=>!x.quote).map(s=>`<option value="${esc(s.name)}">${esc(s.name)}</option>`).join('')}</select><label>Tamanho</label><select id="qLength"><option>Curto</option><option selected>Médio</option><option>Longo</option></select><label>Observações</label><textarea id="qNotes" rows="3" placeholder="Observações do orçamento"></textarea><label>Validade do orçamento</label><input id="qValid" type="date" value="${new Date(Date.now()+7*86400000).toISOString().slice(0,10)}"><label>Desconto</label><select id="qDiscountType"><option value="none">Sem desconto</option><option value="welcome-percent">Boas-vindas · %</option><option value="welcome-fixed">Boas-vindas · R$</option><option value="loyalty-percent">Fidelidade · %</option><option value="loyalty-fixed">Fidelidade · R$</option></select><input id="qDiscountValue" type="number" min="0" step="0.01" placeholder="Valor do desconto"><button class="btn primary full" onclick="v17CreateQuote()">✓ Criar orçamento oficial</button><div class="card"><b>Mensagens</b><p class="sub">Após criar o orçamento: mensagem institucional, mensagem de fidelidade e mensagem para cliente novo.</p></div><button class="btn full" onclick="v17ApplyQuoteMessage('loyalty')">💜 Mensagem de fidelidade</button><button class="btn full" onclick="v17ApplyQuoteMessage('new')">👋 Mensagem de cliente novo</button><button class="btn full" onclick="openSheet('gatewaySettings')">⚙️ Regras dos gateways</button><button class="btn full" onclick="openSheet('more')">← Voltar</button></div>`;
+    const sv=serviceList();
+    return `<div class="masterFinance"><h2>Simulação Smart Gateway / Orçamento</h2><p class="sub">Simule lucro líquido real com taxas dinâmicas e, depois, gere o orçamento oficial.</p><h3>1. Simulação de Gateway</h3><label>Valor da venda</label><input id="gAmount" type="number" value="${Number(sv[0].base||0)}" min="0" step="0.01"><label>Método</label><select id="gMethod" onchange="v17CalcGateway()"><option value="card">Cartão de crédito</option><option value="debit">Débito</option><option value="pix">Pix</option></select><label>Parcelas</label><select id="gInst" onchange="v17CalcGateway()">${Array.from({length:24},(_,i)=>`<option value="${i+1}">${i+1}x</option>`).join('')}</select><button class="btn primary full" onclick="v17CalcGateway()">Calcular ranking líquido</button><div id="gRanking"></div><h3>2. Orçamento</h3><label>Cliente</label><input id="qClient" placeholder="Nome do cliente"><label>Serviço</label><select id="qService">${sv.filter(x=>!x.quote).map(s=>`<option value="${esc(s.name)}">${esc(s.name)}</option>`).join('')}</select><label>Tamanho</label><select id="qLength"><option>Curto</option><option selected>Médio</option><option>Longo</option></select><label>Observações</label><textarea id="qNotes" rows="3" placeholder="Observações do orçamento"></textarea><label>Validade do orçamento</label><input id="qValid" type="date" value="${new Date(Date.now()+7*86400000).toISOString().slice(0,10)}"><label>Desconto</label><select id="qDiscountType"><option value="none">Sem desconto</option><option value="welcome-percent">Boas-vindas · %</option><option value="welcome-fixed">Boas-vindas · R$</option><option value="loyalty-percent">Fidelidade · %</option><option value="loyalty-fixed">Fidelidade · R$</option></select><input id="qDiscountValue" type="number" min="0" step="0.01" placeholder="Valor do desconto"><button class="btn primary full" onclick="v17CreateQuote()">✓ Criar orçamento oficial</button><div class="card"><b>Mensagens</b><p class="sub">Após criar o orçamento: mensagem institucional, mensagem de fidelidade e mensagem para cliente novo.</p></div><button class="btn full" onclick="v17ApplyQuoteMessage('loyalty')">💜 Mensagem de fidelidade</button><button class="btn full" onclick="v17ApplyQuoteMessage('new')">👋 Mensagem de cliente novo</button><button class="btn full" onclick="openSheet('gatewaySettings')">⚙️ Regras dos gateways</button><button class="btn full" onclick="openSheet('more')">← Voltar</button></div>`;
   };
   // Item 55: não inventar avaliação. Google Places fica explicitamente como integração futura até o Bloco 17.
   const oldPerfV17=views.performance;
@@ -3547,7 +3556,16 @@ views.payments=()=>`<h2>Pagamentos</h2><p class="sub">Suas cobranças aparecem a
     return `<div class="masterFinance"><h2>Desempenho Comercial</h2><p class="sub">Indicadores conectados aos dados reais do MASTER.</p><div class="metric-grid"><div class="metric"><b>${today}</b><small>Atendimentos hoje</small></div><div class="metric"><b>${weekClients}</b><small>Clientes da semana</small></div><div class="metric"><b>${brl(gross)}</b><small>Faturamento pago</small></div><div class="metric"><b>${places||'—'}</b><small>Avaliação Google Places</small></div></div><div class="card"><b>Google Places</b><p class="sub">${places?'Avaliação sincronizada.':'Integração Google Places ainda não conectada. Nenhuma nota fictícia é exibida.'}</p></div><button class="btn primary full" onclick="openSheet('saleSimulation')">🧮 Simulação Smart Gateway / Orçamento</button><button class="btn full" onclick="openSheet('more')">← Voltar</button></div>`;
   };
   // Item 58: mostrar taxas dinâmicas também no painel de gateways.
-  views.gatewaySettings=function(){const r=rules();return `<div class="masterFinance"><h2>Smart Gateway</h2><p class="sub">Taxas utilizadas pelo simulador. Alterações ficam persistidas localmente no MASTER.</p>${Object.entries(r).map(([g,v])=>`<div class="card"><b>${esc(g)}</b><div class="row"><span>Pix</span><b>${(v.pix*100).toFixed(2)}%</b></div><div class="row"><span>Cartão 1x</span><b>${(v.card[1]*100).toFixed(2)}%</b></div><div class="row"><span>Cartão 12x</span><b>${(v.card[12]*100).toFixed(2)}%</b></div><div class="row"><span>Cartão 24x</span><b>${(v.card[24]*100).toFixed(2)}%</b></div></div>`).join('')}<button class="btn primary full" onclick="toast('Regras já disponíveis dinamicamente para o simulador')">✓ Regras disponíveis</button><button class="btn full" onclick="openSheet('saleSimulation')">← Simulação</button></div>`};
+  views.gatewaySettings=function(){
+    const reg=gatewayRegistry();
+    if(!reg)return `<div class="masterFinance"><h2>Smart Gateway</h2><p class="sub">Registro de taxas não carregado. Recarregue o aplicativo.</p><button class="btn full" onclick="openSheet('saleSimulation')">← Simulação</button></div>`;
+    const typeLabel={pix:'Pix',debit:'Débito',credit:'Crédito',boleto:'Boleto'};
+    const instLabel=e=>e.type!=='credit'?'':(e.installments==null?' · parcelas não especificadas':typeof e.installments==='number'?' · '+e.installments+'x':' · '+e.installments.min+'x a '+e.installments.max+'x');
+    const groups={};
+    reg.registry.forEach(e=>{const k=e.gateway+' — '+reg.modalityLabel(e);(groups[k]=groups[k]||[]).push(e);});
+    const cards=Object.keys(groups).map(k=>`<div class="card"><b>${esc(k)}</b>${groups[k].map(e=>`<div class="row"><span>${esc(typeLabel[e.type]||e.type)}${instLabel(e)}${e.brand?' · '+esc(e.brand):''}<br><small>recebimento: ${esc(e.settlement)}${e.manual?' · manual — confirmação na mão':''}${e.operative?' · taxa operativa do checkout':''}</small></span><b>${esc(reg.percentLabel(e))}${e.status==='pendente'?'<br><small>pendente de validação</small>':''}</b></div>`).join('')}</div>`).join('');
+    return `<div class="masterFinance"><h2>Smart Gateway — cadastro oficial de taxas</h2><p class="sub">Registro único de taxas (tabela consolidada de 13/12/2026), separado por gateway e modalidade. PIX Nubank 0% (manual); PIX Asaas não é utilizado neste aplicativo. Taxas marcadas como pendentes de validação não entram como número estimado no ranking.</p>${cards}<button class="btn primary full" onclick="openSheet('saleSimulation')">🧮 Simulação Smart Gateway</button><button class="btn full" onclick="openSheet('more')">← Voltar</button></div>`;
+  };
 })();
 </script>
 <script id="block12-referrals-giftcards">
