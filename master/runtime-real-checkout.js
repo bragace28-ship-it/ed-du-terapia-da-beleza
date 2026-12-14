@@ -14,6 +14,117 @@ function clientOf(c){const x=c?.client||c?.customer||c?.cliente||{};return typeo
 function open(route){return typeof window.openSheet==='function'?window.openSheet(route):typeof window.__masterOpenSheet==='function'?window.__masterOpenSheet(route):false}
 function persist(p){try{localStorage.setItem('eddu_gateway_checkout_pending',JSON.stringify(p))}catch(_){}}
 function providerLabel(g){return g}
+/* Enviar para pagamento com escolha de canal (pedido do Carlos, 08/12 14:07):
+   WhatsApp, app do cliente, ou ambos — E-MAIL FORA. Os dois canais usam a
+   MESMA cobrança: uma única criação no gateway (chave de idempotência no
+   servidor), entregue pelo link no WhatsApp e/ou pela área Pagamentos do
+   cliente (notificação + comanda aguardando, já gravados no Neon pelo
+   /api/payments). O link só existe se o gateway devolver URL pública
+   (PagBank links[rel=PAY], Asaas link, Stripe url; PicPay segue desligado
+   e só devolveria QR) — nenhuma URL é inventada aqui. */
+const CHECKOUT_CHANNELS=['whatsapp','app','ambos'];
+function normalizeChannel(v){const c=String(v||'').trim().toLowerCase();return CHECKOUT_CHANNELS.includes(c)?c:'ambos'}
+function channelIncludes(channel,part){const c=normalizeChannel(channel);return c==='ambos'||c===part}
+function channelLabel(channel){return {whatsapp:'WhatsApp',app:'App do cliente',ambos:'WhatsApp + app do cliente'}[normalizeChannel(channel)]}
+function waDigits(phone){const d=String(phone||'').replace(/\D/g,'');if(!d)return '';if(d.length>=12&&d.startsWith('55'))return d;if(d.length>=10)return '55'+d.replace(/^55/,'');return ''}
+function clientPhoneOf(p){
+ const direct=String(p?.client?.phone||'').trim();if(direct)return direct;
+ const list=Array.isArray(window.data?.clients)?window.data.clients:[];
+ const row=list.find(x=>(p?.client?.id&&x.id===p.client.id)||(p?.client?.name&&String(x.name||'').trim().toLowerCase()===String(p.client.name).trim().toLowerCase()));
+ return String(row?.phone||'').trim();
+}
+function checkoutServices(p){
+ const items=Array.isArray(p?.command?.items)?p.command.items:(Array.isArray(p?.command?.services)?p.command.services:[]);
+ const names=items.map(i=>String(i.description||i.service||i.name||'').trim()).filter(Boolean);
+ return names.length?names.join(' + '):'Comanda ED & DU';
+}
+function whatsappCheckoutMessage(p){
+ const methodLabel=p.method==='card'?('Cartão de crédito'+(p.installments>1?' em '+p.installments+'x':' à vista')):'PIX';
+ const payLine=p.checkoutUrl?('Pague pelo link: '+p.checkoutUrl):(p.qrCode?('Pague pelo PIX copia e cola:\n'+p.qrCode):'O pagamento está disponível na área do cliente no aplicativo ED & DU.');
+ return 'Olá, '+(p.client?.name||'cliente')+'! Aqui é da ED & DU | Terapia da Beleza.\n\nSua cobrança está pronta:\n• Serviço: '+checkoutServices(p)+'\n• Total: '+money(p.amount)+' ('+methodLabel+')\n• Gateway: '+providerLabel(p.gateway)+'\n\n'+payLine+'\n\nQualquer dúvida, chama a gente aqui!';
+}
+/* Validação clara ANTES de tentar (defeito 08/12): lista exatamente o que
+   falta — comanda, cliente, profissional, itens, valor, WhatsApp do canal —
+   em vez de erro genérico. Espelha a resolução de cliente/profissional do
+   persistCommandBeforeCheckout para não bloquear quem ele aceitaria; a
+   gravação no Neon continua sendo a autoridade. */
+function checkoutValidationIssues(command,channel){
+ const issues=[];const c=command;
+ if(!c||typeof c!=='object'){issues.push('Nenhuma comanda selecionada — abra a comanda do atendimento antes de enviar para pagamento.');return issues}
+ const data=window.data||{};
+ const client=clientOf(c);
+ const clientRow=byIdOrName(data.clients,client.id,client.name||c.client);
+ const clientId=c.client_id||c.clientId||client.id||clientRow?.id||null;
+ if(!UUID.test(String(clientId||'')))issues.push('Cliente não selecionado — escolha um cliente cadastrado na comanda.');
+ const professional=c.professional&&typeof c.professional==='object'?c.professional:{};
+ const professionalRow=byIdOrName(data.professionals,c.professional_id||c.professionalId,professional.name||c.professional);
+ const professionalId=c.professional_id||c.professionalId||professionalRow?.id||null;
+ if(!UUID.test(String(professionalId||'')))issues.push('Profissional não selecionado — escolha o profissional do atendimento na comanda.');
+ const items=Array.isArray(c.items)?c.items:(Array.isArray(c.services)?c.services:[]);
+ if(!items.length)issues.push('Comanda sem itens — adicione ao menos um serviço ou produto.');
+ if(!(amountOf(c)>0))issues.push('Comanda sem valor total — confira os serviços e produtos lançados.');
+ if(['paid','closed','cancelled','refunded'].includes(String(c.status||'').toLowerCase()))issues.push('Esta comanda já foi encerrada e não pode ser cobrada novamente.');
+ if(channel&&channelIncludes(channel,'whatsapp')){
+  const phone=client.phone||clientRow?.phone||'';
+  if(!waDigits(phone))issues.push('WhatsApp do cliente não cadastrado — cadastre o WhatsApp de '+(client.name||clientRow?.name||'cliente')+' na ficha, ou escolha o canal "App do cliente".');
+ }
+ return issues;
+}
+function showCheckoutValidation(issues){
+ document.getElementById('edduCheckoutValidation')?.remove();
+ const box=document.createElement('div');box.id='edduCheckoutValidation';
+ box.setAttribute('role','alert');
+ box.style.cssText='position:fixed;inset:auto 12px 84px 12px;z-index:9999;background:#fff8e1;border:2px solid #c9a227;border-radius:14px;padding:14px 16px;box-shadow:0 8px 28px rgba(0,0,0,.28);color:#3e2723';
+ box.innerHTML='<b>Antes de enviar para pagamento, falta:</b><ul style="margin:8px 0 10px 18px;padding:0">'+issues.map(i=>'<li>'+esc(i)+'</li>').join('')+'</ul><button class="btn full" type="button" id="edduCheckoutValidationClose">Entendi, vou corrigir</button>';
+ document.body.appendChild(box);
+ document.getElementById('edduCheckoutValidationClose')?.addEventListener('click',()=>box.remove());
+}
+function checkoutStatusLabel(command,payment){
+ const cs=String(command?.status||'').toLowerCase(),ps=String(payment?.status||'').toLowerCase();
+ if(['paid','closed'].includes(cs)||['paid','approved','settled'].includes(ps))return 'Pago — confirmação do gateway registrada no Neon.';
+ if(ps==='divergence')return 'Divergência de valor registrada — confira antes de quitar (pago × cobrado).';
+ return 'Enviado — aguardando pagamento do cliente.';
+}
+async function refreshCheckoutStatus(p){
+ const el=document.getElementById('v52CheckoutStatus');if(el)el.textContent='Consultando o Neon…';
+ try{await window.EDDU_NEON_SYNC?.()}catch(_){}
+ const command=window.state?.commands?.find(x=>x.id===p.commandId)||window.data?.commands?.find(x=>x.id===p.commandId);
+ const payment=(Array.isArray(window.data?.payments)?window.data.payments:[]).find(x=>x.id===p.payment?.id||x.command_id===p.commandId);
+ if(el)el.textContent=checkoutStatusLabel(command,payment||p.payment);
+}
+function showCheckoutShare(p){
+ const info=document.getElementById('v52CheckoutInfo');if(!info)return;
+ const channel=normalizeChannel(p.channel);
+ const url=/^https:\/\//i.test(String(p.checkoutUrl||''))?String(p.checkoutUrl):'';
+ let html='<p><b>Cobrança criada.</b> Canal escolhido: <b>'+esc(channelLabel(channel))+'</b>.</p>';
+ html+='<p id="v52CheckoutStatus">'+esc(checkoutStatusLabel({status:'payment_pending'},p.payment))+'</p>';
+ if(channelIncludes(channel,'app')){
+  html+='<p>✅ <b>App do cliente:</b> a cobrança já está na área Pagamentos do cliente'+(url?' com o botão "Pagar agora"':'')+'.</p>';
+ }
+ if(channelIncludes(channel,'whatsapp')){
+  if(url){
+   html+='<p><a href="'+esc(url)+'" target="_blank" rel="noopener" style="word-break:break-all">'+esc(url)+'</a></p>';
+   html+='<button class="btn full" type="button" id="v52CopyCheckoutLink">Copiar link de pagamento</button>';
+   const wa=waDigits(clientPhoneOf(p));
+   if(wa)html+='<button class="btn primary full" type="button" id="v52SendWhatsApp" style="margin-top:10px">Enviar pelo WhatsApp</button>';
+   else html+='<p style="margin-top:10px"><b>WhatsApp do cliente não está na ficha.</b> Cadastre o WhatsApp de '+esc(p.client?.name||'cliente')+' na ficha do cliente para enviar o link por WhatsApp.</p>';
+  }else if(p.qrCode||p.qrCodeBase64){
+   html+=(p.qrCodeBase64?'<img alt="QR Code Pix" style="width:min(260px,100%);display:block;margin:12px auto" src="data:image/png;base64,'+esc(p.qrCodeBase64)+'">':'')+(p.qrCode?'<textarea readonly style="width:100%;min-height:90px">'+esc(p.qrCode)+'</textarea>':'');
+   const wa=waDigits(clientPhoneOf(p));
+   if(wa&&p.qrCode)html+='<button class="btn primary full" type="button" id="v52SendWhatsApp" style="margin-top:10px">Enviar PIX pelo WhatsApp</button>';
+   html+='<p>Este gateway não devolve link de pagamento — o cliente paga pelo QR Code/PIX acima.</p>';
+  }else{
+   html+='<p>Este gateway não devolveu link de pagamento. O cliente pode pagar pela área do cliente no aplicativo.</p>';
+  }
+ }
+ html+='<button class="btn full" type="button" id="v52RefreshCheckoutStatus" style="margin-top:10px">Atualizar status</button>';
+ html+='<p class="sub">A comanda só será quitada após a confirmação do gateway, com o valor pago igual ao cobrado.</p>';
+ info.innerHTML=html;
+ document.getElementById('v52CopyCheckoutLink')?.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(url);toast('Link de pagamento copiado.')}catch(_){toast('Não foi possível copiar. Copie o link acima.')}});
+ document.getElementById('v52SendWhatsApp')?.addEventListener('click',()=>{window.open('https://wa.me/'+waDigits(clientPhoneOf(p))+'?text='+encodeURIComponent(whatsappCheckoutMessage(p)),'_blank');toast('WhatsApp aberto com a mensagem pronta.')});
+ document.getElementById('v52RefreshCheckoutStatus')?.addEventListener('click',()=>refreshCheckoutStatus(p));
+}
+window.__edduCheckoutChannels={CHECKOUT_CHANNELS,normalizeChannel,channelIncludes,channelLabel,waDigits,whatsappCheckoutMessage,checkoutValidationIssues,checkoutStatusLabel};
 /* Adequações dez/2026 — ranking colorido por líquido: 1º verde (maior
    líquido), 2º laranja, 3º amarelo, 4º em diante vermelho (menor líquido).
    Só visual — nenhum valor de taxa muda aqui. */
@@ -99,20 +210,23 @@ async function persistCommandBeforeCheckout(command){
  return c;
 }
 window.__edduOpenGatewayRanking=async function(command){
+ const draft=command||currentCommand();
+ const issues=checkoutValidationIssues(draft);
+ if(issues.length){showCheckoutValidation(issues);return false}
  let c;
- try{c=await persistCommandBeforeCheckout(command||currentCommand())}catch(error){toast('Não foi possível salvar a comanda no Neon: '+String(error?.message||error));return false}
+ try{c=await persistCommandBeforeCheckout(draft)}catch(error){showCheckoutValidation([String(error?.message||error)]);return false}
  const id=commandId(c);
  if(!UUID.test(String(id||''))){toast('O identificador da comanda não é válido no Neon.');return false}
  const p={commandId:id,amount:amountOf(c),command:c,client:clientOf(c)};window.__edduPendingPayment=p;
  window.views=window.views||{};
- window.views.gatewayRanking=function(){return '<h2>Ranking Gateway</h2><p class="sub">O sistema consulta os gateways conectados e compara as condições disponíveis. <b>Verde</b> = maior líquido · <b>laranja</b> · <b>amarelo</b> · <b style="color:#c62828">vermelho</b> = menor líquido.</p><div class="card"><div class="row"><span>Comanda</span><b>'+esc(p.commandId)+'</b></div><div class="row"><span>Cliente</span><b>'+esc(p.client.name||'Cliente')+'</b></div><div class="row"><span>Total</span><b>'+money(p.amount)+'</b></div></div><div class="card"><h3>Forma de pagamento</h3><select id="v52Method"><option value="pix">PIX</option><option value="card">Cartão de crédito</option><option value="pdv">PDV presencial</option></select><select id="v52RankInstallments" style="display:none;margin-top:10px"><option value="1">1x</option><option value="12">12x</option></select><div id="v52RankBox" style="margin-top:12px">Consultando gateways…</div></div><button class="btn full" type="button" onclick="openSheet(\'command\')">← Voltar à comanda</button>'};
+ window.views.gatewayRanking=function(){return '<h2>Ranking Gateway</h2><p class="sub">O sistema consulta os gateways conectados e compara as condições disponíveis. <b>Verde</b> = maior líquido · <b>laranja</b> · <b>amarelo</b> · <b style="color:#c62828">vermelho</b> = menor líquido.</p><div class="card"><div class="row"><span>Comanda</span><b>'+esc(p.commandId)+'</b></div><div class="row"><span>Cliente</span><b>'+esc(p.client.name||'Cliente')+'</b></div><div class="row"><span>Total</span><b>'+money(p.amount)+'</b></div></div><div class="card"><h3>Como enviar ao cliente?</h3><label style="display:block;margin:8px 0"><input type="radio" name="v52Channel" value="whatsapp"> WhatsApp do cliente</label><label style="display:block;margin:8px 0"><input type="radio" name="v52Channel" value="app"> App do cliente (área Pagamentos)</label><label style="display:block;margin:8px 0"><input type="radio" name="v52Channel" value="ambos" checked> Ambos (mesma cobrança)</label><p id="v52ChannelError" role="alert" style="color:#b71c1c;font-weight:600"></p></div><div class="card"><h3>Forma de pagamento</h3><select id="v52Method"><option value="pix">PIX</option><option value="card">Cartão de crédito</option><option value="pdv">PDV presencial</option></select><select id="v52RankInstallments" style="display:none;margin-top:10px"><option value="1">1x</option><option value="12">12x</option></select><div id="v52RankBox" style="margin-top:12px">Consultando gateways…</div></div><button class="btn full" type="button" onclick="openSheet(\'command\')">← Voltar à comanda</button>'};
  open('gatewayRanking');
  setTimeout(async()=>{
   ensureRankStyles();
   const methodEl=document.getElementById('v52Method'),installmentsEl=document.getElementById('v52RankInstallments'),box=document.getElementById('v52RankBox');
   const render=async()=>{const method=methodEl?.value||'pix',installments=method==='card'?Number(installmentsEl?.value||1):1;if(installmentsEl)installmentsEl.style.display=method==='card'?'block':'none';if(method==='pdv'){box.innerHTML='<div class="option"><span><b>PDV presencial</b><small>Registrar pagamento feito na máquina/PDV.</small></span><strong>›</strong></div><button class="btn primary full" id="v52Pdv" type="button">Registrar pagamento no PDV</button>';document.getElementById('v52Pdv')?.addEventListener('click',()=>window.__edduSelectGateway('PDV'));return}
    try{const u='/api/payments?mode=rank&amount='+encodeURIComponent(p.amount)+'&method='+method+'&installments='+installments;const ctl=new AbortController();const timer=setTimeout(()=>ctl.abort(),15000);let r;try{r=await fetch(u,{credentials:'include',headers:await sessionHeaders(),signal:ctl.signal})}finally{clearTimeout(timer)}const d=await r.json();if(!r.ok||!d.ok)throw new Error(d.error||'Falha ao consultar ranking');const rows=d.ranking||[];box.innerHTML=rows.length?rows.map(x=>'<button class="option gateway-choice '+rankClass(x.position)+'" data-gateway="'+esc(x.gateway)+'" style="width:100%;text-align:left;margin:7px 0" type="button"><span><b><span class="eddu-rank-dot" style="background:'+rankDot(x.position)+'"></span>'+esc(x.position)+'. '+esc(providerLabel(x.gateway))+(Number(x.position)===1?' <span class="eddu-rank-tag">· Maior líquido</span>':'')+'</b><small>'+(x.fee_known?('Líquido estimado: '+money(x.net_amount)+' · taxa '+Number(x.fee_percent).toFixed(2)+'%'):'Conectado · taxa a confirmar')+'</small></span><strong>›</strong></button>').join(''):(method==='debit_card'?'<p>Débito online não tem gateway habilitado.</p>':'<p>Nenhum gateway com credencial disponível no ambiente.</p>');
-    box.querySelectorAll('.gateway-choice').forEach(b=>b.addEventListener('click',e=>{e.preventDefault();window.__edduSelectGateway(b.dataset.gateway,method,installments)}));
+    box.querySelectorAll('.gateway-choice').forEach(b=>b.addEventListener('click',e=>{e.preventDefault();const channel=normalizeChannel(document.querySelector('input[name="v52Channel"]:checked')?.value);const channelIssues=checkoutValidationIssues(p.command,channel);const errEl=document.getElementById('v52ChannelError');if(channelIssues.length){if(errEl)errEl.textContent=channelIssues.join(' ');showCheckoutValidation(channelIssues);return}if(errEl)errEl.textContent='';p.channel=channel;window.__edduSelectGateway(b.dataset.gateway,method,installments)}));
    }catch(e){if(/UNAUTHORIZED/i.test(String(e?.message||'')))__edduJwtCache={token:'',at:0};const timedOut=e&&e.name==='AbortError';box.innerHTML='<p>'+(timedOut?'A consulta demorou demais (15 s). Verifique a conexão e tente de novo.':'Não foi possível consultar o ranking: '+esc(e.message))+'</p><button class="btn full" type="button" id="v52RankRetry">Tentar de novo</button>';document.getElementById('v52RankRetry')?.addEventListener('click',render)}
   };
   methodEl?.addEventListener('change',render);installmentsEl?.addEventListener('change',render);render();
@@ -121,12 +235,12 @@ window.__edduOpenGatewayRanking=async function(command){
 };
 window.__edduSelectGateway=function(gateway,method,installments){
  const p=window.__edduPendingPayment||{};
- p.gateway=gateway;p.method=method||'pix';p.installments=p.method==='card'?Number(installments||1):1;
+ p.gateway=gateway;p.method=method||'pix';p.installments=p.method==='card'?Number(installments||1):1;p.channel=normalizeChannel(p.channel);
  window.__edduPendingPayment=p;persist(p);
  if(gateway==='PDV'){toast('Fluxo PDV selecionado. Registre o pagamento presencial para lançar a quitação.');open('payments');return}
  const n=p.installments;
   window.views=window.views||{};
- window.views.gatewayPayment=function(){return '<h2>Pagamento enviado ao cliente</h2><p class="sub">Criando a cobrança no gateway escolhido. O checkout ficará disponível na área do cliente; a comanda só será quitada após a confirmação do provedor.</p><div class="card"><div class="row"><span>Comanda</span><b>'+esc(p.commandId)+'</b></div><div class="row"><span>Gateway</span><b>'+esc(providerLabel(gateway))+'</b></div><div class="row"><span>Forma</span><b>'+(p.method==='card'?'Cartão de crédito':'PIX')+'</b></div><div class="row"><span>Parcelas</span><b>'+n+'x</b></div><div class="row"><span>Total</span><b>'+money(p.amount)+'</b></div><p id="v52CheckoutInfo">Conectando ao provedor…</p></div><button class="btn full" type="button" onclick="openSheet(\'gatewayRanking\')">← Voltar ao ranking</button>'};
+ window.views.gatewayPayment=function(){return '<h2>Pagamento enviado ao cliente</h2><p class="sub">Criando a cobrança no gateway escolhido para enviar por <b>'+esc(channelLabel(p.channel))+'</b>. A comanda só será quitada após a confirmação do provedor.</p><div class="card"><div class="row"><span>Comanda</span><b>'+esc(p.commandId)+'</b></div><div class="row"><span>Canal</span><b>'+esc(channelLabel(p.channel))+'</b></div><div class="row"><span>Gateway</span><b>'+esc(providerLabel(gateway))+'</b></div><div class="row"><span>Forma</span><b>'+(p.method==='card'?'Cartão de crédito':'PIX')+'</b></div><div class="row"><span>Parcelas</span><b>'+n+'x</b></div><div class="row"><span>Total</span><b>'+money(p.amount)+'</b></div><p id="v52CheckoutInfo">Conectando ao provedor…</p></div><button class="btn full" type="button" onclick="openSheet(\'gatewayRanking\')">← Voltar ao ranking</button>'};
  open('gatewayPayment');
  (async()=>{
   try{
@@ -135,7 +249,7 @@ window.__edduSelectGateway=function(gateway,method,installments){
    const ctl=new AbortController();const timer=setTimeout(()=>ctl.abort(),30000);let r;try{r=await fetch('/api/payments',{method:'POST',credentials:'include',signal:ctl.signal,headers:{'Content-Type':'application/json','Idempotency-Key':idem,...await sessionHeaders()},body:JSON.stringify(body)})}finally{clearTimeout(timer)}
    const d=await r.json().catch(()=>({}));
    if(!r.ok||!d.ok)throw new Error(d.error||'Não foi possível gerar a cobrança.');
-   const record={...p,payment:d.payment,checkoutUrl:d.checkoutUrl||null,qrCode:d.qrCode||null,qrCodeBase64:d.qrCodeBase64||null,status:'CHECKOUT_PENDING',createdAt:new Date().toISOString()};
+   const record={...p,channel:normalizeChannel(p.channel),payment:d.payment,checkoutUrl:d.checkoutUrl||null,qrCode:d.qrCode||null,qrCodeBase64:d.qrCodeBase64||null,status:'CHECKOUT_PENDING',createdAt:new Date().toISOString()};
    persist(record);window.__edduPendingPayment=record;
    const localCommand=window.state?.commands?.find(x=>x.id===p.commandId);if(localCommand){localCommand.status='payment_pending';localCommand.payment_link=d.checkoutUrl||null;}
    if(window.data){window.data.payments=[d.payment,...(Array.isArray(window.data.payments)?window.data.payments.filter(x=>x.id!==d.payment?.id):[])];}
@@ -143,17 +257,10 @@ window.__edduSelectGateway=function(gateway,method,installments){
    const confirmedCommand=window.state?.commands?.find(x=>x.id===p.commandId)||window.data?.commands?.find(x=>x.id===p.commandId);
    if(!confirmedCommand||String(confirmedCommand.status||'').toLowerCase()!=='payment_pending')throw new Error('O gateway criou a cobrança, mas a comanda não confirmou o status de pagamento pendente no Neon.');
    window.dispatchEvent(new CustomEvent('eddu-neon-data-changed',{detail:{operation:'update',entity:'commands',row:confirmedCommand}}));
-   if(d.checkoutUrl){
-    const info=document.getElementById('v52CheckoutInfo');if(info)info.textContent='Cobrança criada. O cliente já pode abrir o checkout pelo aplicativo ED & DU. Aguardando confirmação do pagamento.';
-    toast('Cobrança criada e disponibilizada para o cliente no aplicativo.');
-   }else if(d.qrCode||d.qrCodeBase64){
-    const info=document.getElementById('v52CheckoutInfo');
-    if(info)info.innerHTML=(d.qrCodeBase64?'<img alt="QR Code Pix" style="width:min(260px,100%);display:block;margin:12px auto" src="data:image/png;base64,'+esc(d.qrCodeBase64)+'">':'')+(d.qrCode?'<textarea readonly style="width:100%;min-height:90px">'+esc(d.qrCode)+'</textarea>':'')+'<p>Pagamento aguardando confirmação automática do gateway.</p>';
-    toast('Cobrança PIX criada e disponibilizada para o cliente. Aguardando confirmação do gateway.');
-   }else{
-    const info=document.getElementById('v52CheckoutInfo');if(info)info.textContent='Cobrança criada e aguardando confirmação do gateway.';
-    toast('Cobrança criada. Aguardando confirmação do gateway.');
-   }
+   /* Uma única cobrança para os dois canais: o WhatsApp recebe o link/PIX
+      desta criação e o app do cliente lê a mesma cobrança do Neon. */
+   showCheckoutShare(record);
+   toast('Cobrança criada e enviada por '+channelLabel(record.channel)+'. Aguardando confirmação do gateway.');
   }catch(error){
    const info=document.getElementById('v52CheckoutInfo');
    if(error&&error.name==='AbortError'){if(info)info.textContent='O provedor demorou para responder (30 s). A cobrança pode ter sido criada — verifique o ranking antes de tentar de novo.';toast('O provedor demorou para responder. Verifique o ranking antes de tentar de novo.');}
@@ -185,14 +292,18 @@ document.addEventListener('click',function(event){
  const original=window.views?.payments;
  const escHtml=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const brl=v=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(Number(v)||0);
+ async function fetchJsonTimeout(url){
+  const ctl=new AbortController();const timer=setTimeout(()=>ctl.abort(),15000);
+  try{return await fetch(url,{credentials:'include',headers:await sessionHeaders(),signal:ctl.signal})}finally{clearTimeout(timer)}
+ }
  async function fetchInbox(){
-  const result=await fetch('/api/client/commands',{credentials:'include',headers:await sessionHeaders()});
+  const result=await fetchJsonTimeout('/api/client/commands');
   const data=await result.json().catch(()=>({}));
   if(!result.ok||!data.ok)throw new Error(data.error||'Não foi possível consultar as cobranças.');
   return {commands:data.commands||[],preview:false,client:null};
  }
  async function fetchPreviewInbox(previewId){
-  const result=await fetch('/api/client/preview-commands?clientId='+encodeURIComponent(previewId),{credentials:'include',headers:await sessionHeaders()});
+  const result=await fetchJsonTimeout('/api/client/preview-commands?clientId='+encodeURIComponent(previewId));
   const data=await result.json().catch(()=>({}));
   if(!result.ok||!data.ok)throw new Error(data.error||'Não foi possível consultar as cobranças.');
   return {commands:data.commands||[],preview:true,client:data.client||null};
@@ -227,7 +338,12 @@ document.addEventListener('click',function(event){
       (c.qr_code?'<textarea readonly style="width:100%;min-height:90px">'+escHtml(c.qr_code)+'</textarea>':'<p class="sub">Aguardando o link de pagamento do salão.</p>'))+
      '</article>';
    }).join(''):'<p class="sub">Você não possui cobranças pendentes.</p>');
-  }catch(error){node.innerHTML='<p class="sub">Não foi possível carregar as cobranças: '+escHtml(error.message)+'</p>';}
+  }catch(error){
+   const timedOut=error&&error.name==='AbortError';
+   const notVerified=/EMAIL_NOT_VERIFIED/i.test(String(error?.message||''));
+   node.innerHTML='<p class="sub">'+(timedOut?'A consulta demorou demais (15 s). Verifique a conexão e tente de novo.':notVerified?'Seu e-mail ainda não foi confirmado — confirme o e-mail da sua conta para ver as cobranças.':'Não foi possível carregar as cobranças: '+escHtml(error.message))+'</p><button class="btn full" type="button" id="edduClientCommandsRetry">Tentar de novo</button>';
+   document.getElementById('edduClientCommandsRetry')?.addEventListener('click',load);
+  }
  }
  if(window.views){
   window.views.payments=function(){
