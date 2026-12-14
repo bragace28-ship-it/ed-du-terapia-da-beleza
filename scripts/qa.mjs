@@ -230,6 +230,20 @@ if (!invoiceOcrSource.includes('tesseract.js') || !invoiceOcrSource.includes('pd
   throw new Error('Invoice OCR must use the free local engines (Tesseract.js / pdf.js).');
 console.log('Invoice OCR runtime and Neon payables QA: PASS');
 
+// Frente fatura+análise dez/2026: importação única com dedupe e projeção de
+// parcelas + análise no Contas a Pagar calculada da API.
+const invoiceImportSource = await readFile('functions/api/_lib/invoice-import.js','utf8');
+const payablesAnalysisSource = await readFile('functions/api/_lib/payables-analysis.js','utf8');
+if (!payablesApiSource.includes("action==='invoice-import'") || !payablesApiSource.includes('invoice_key') || !payablesApiSource.includes('existing_invoice'))
+  throw new Error('Invoice import must deduplicate by invoice_key in the payables API.');
+if (!invoiceImportSource.includes('installment_projection') || !invoiceImportSource.includes('addMonthsClamped'))
+  throw new Error('Invoice import must project future installments month by month.');
+if (!payablesApiSource.includes("searchParams.get('analysis')") || !payablesAnalysisSource.includes('future_installments') || !payablesAnalysisSource.includes('by_card'))
+  throw new Error('Payables analysis endpoint must exist with future installments and per-card totals.');
+if (!payablesRuntimeSource.includes('eddu-pay-analysis') || !html.includes('Parcelas futuras projetadas'))
+  throw new Error('Payables dashboard must render the analysis section.');
+console.log('Invoice import, installment projection and payables analysis QA: PASS');
+
 // Frente 4 — P0: comparação pago × cobrado em todos os webhooks.
 if (!settlementSource.includes('edduAmountDiverges') || !settlementSource.includes('amountDivergence') || !settlementSource.includes("'divergence','payment_divergence'") || !settlementSource.includes('payment_divergence'))
   throw new Error('Payment settlement must compare paid vs charged amounts and record divergence.');

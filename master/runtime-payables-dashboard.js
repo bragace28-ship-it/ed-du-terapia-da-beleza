@@ -7,7 +7,8 @@
 
   const state = window.__EDDU_PAYABLES_UI = window.__EDDU_PAYABLES_UI || {
     rows:[], loaded:false, loading:false, error:'', period:'Mês', reference:new Date().toISOString().slice(0,10),
-    status:'Todas', display:'Compacta', editId:null, attachment:null, paymentId:null
+    status:'Todas', display:'Compacta', editId:null, attachment:null, paymentId:null,
+    analysis:null, analysisError:''
   };
   const $ = id => document.getElementById(id);
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;','\'':'&#39;'}[c]));
@@ -104,6 +105,14 @@
       const result=await api('/api/payables');
       state.rows=Array.isArray(result.payables)?result.payables:[];
       state.loaded=true;
+      try {
+        const analysisResult=await api('/api/payables?analysis=1&ref='+encodeURIComponent(state.reference));
+        state.analysis=analysisResult.analysis||null;
+        state.analysisError='';
+      } catch(analysisError) {
+        state.analysis=null;
+        state.analysisError=String(analysisError?.message||analysisError);
+      }
     } catch(error) {
       state.error=String(error?.message||error);
       toast('Contas a pagar: '+state.error);
@@ -136,6 +145,39 @@
       '<div class="eddu-pay-card-balance"><span>Pago '+money(paidOf(row))+'</span><b>Restante '+money(remaining(row))+'</b></div>'+
       '<div class="eddu-pay-card-actions">'+(status==='Cancelada'?actions(row):status==='Paga'?actions(row):'<button class="primary" data-eddu-pay-action="pay" data-id="'+esc(row.id)+'">Registrar pagamento</button><button data-eddu-pay-action="edit" data-id="'+esc(row.id)+'">Editar</button><button class="danger" data-eddu-pay-action="cancel" data-id="'+esc(row.id)+'">Cancelar</button>')+'</div></article>';
   }
+  function monthLabel(key) {
+    const label=new Date(String(key||'')+'-15T12:00:00').toLocaleDateString('pt-BR',{month:'long',year:'numeric'});
+    return label.charAt(0).toUpperCase()+label.slice(1);
+  }
+  function analysisSection() {
+    if (state.analysisError) return '<section class="eddu-pay-analysis"><b>📊 Análise</b><div class="eddu-pay-error">Não foi possível calcular a análise: '+esc(state.analysisError)+'</div></section>';
+    const a=state.analysis;
+    if (!a) return '<section class="eddu-pay-analysis"><b>📊 Análise</b><div class="eddu-pay-empty">'+(state.loading?'Calculando a partir das contas do Neon…':'Análise ainda não carregada.')+'</div></section>';
+    if (!a.month_count && !a.pending_total) return '<section class="eddu-pay-analysis"><b>📊 Análise</b><div class="eddu-pay-empty">Nenhuma conta cadastrada ainda. Lance uma fatura em Faturas de Cartão ou adicione uma conta para ver a análise aqui.</div></section>';
+    const change=a.month_change_percent===null
+      ? 'sem base no mês anterior'
+      : (a.month_change>0?'▲ ':a.month_change<0?'▼ ':'')+money(Math.abs(a.month_change))+' ('+Math.abs(a.month_change_percent).toFixed(1).replace('.',',')+'%) vs. '+monthLabel(a.previous_month).toLowerCase();
+    const rows=(list,empty)=>list&&list.length
+      ? list.map(x=>'<div class="eddu-pay-analysis-row"><span>'+esc(x.name)+'</span><b>'+money(x.total)+'</b></div>').join('')
+      : '<div class="eddu-pay-empty">'+empty+'</div>';
+    return '<section class="eddu-pay-analysis"><b>📊 Análise — '+esc(monthLabel(a.month))+'</b>'+
+      '<div class="eddu-pay-analysis-grid">'+
+      '<div><small>Total do mês</small><b>'+money(a.month_total)+'</b><span>'+a.month_count+' conta(s) · falta pagar '+money(a.month_remaining)+'</span></div>'+
+      '<div><small>Comparação</small><b>'+money(a.previous_total)+'</b><span>'+esc(change)+'</span></div>'+
+      '<div><small>Próximos 7 dias</small><b>'+money(a.upcoming.next_7.total)+'</b><span>'+a.upcoming.next_7.count+' vencimento(s)</span></div>'+
+      '<div><small>Próximos 30 dias</small><b>'+money(a.upcoming.next_30.total)+'</b><span>'+a.upcoming.next_30.count+' vencimento(s) · 15 dias: '+money(a.upcoming.next_15.total)+'</span></div>'+
+      '</div>'+
+      (a.overdue_count?'<div class="eddu-pay-analysis-alert">⚠ '+a.overdue_count+' conta(s) vencida(s) somando '+money(a.overdue_total)+'.</div>':'')+
+      '<h3>Parcelas futuras projetadas</h3>'+
+      (a.future_installments.length
+        ? a.future_installments.map(x=>'<div class="eddu-pay-analysis-row"><span>'+esc(monthLabel(x.month))+' · '+x.count+' parcela(s)</span><b>'+money(x.total)+'</b></div>').join('')+
+          '<div class="eddu-pay-analysis-row total"><span>Total comprometido em parcelas</span><b>'+money(a.future_installments_total)+'</b></div>'
+        : '<div class="eddu-pay-empty">Nenhuma parcela futura projetada. Ao lançar uma fatura com compras parceladas, as próximas parcelas aparecem aqui mês a mês.</div>')+
+      '<h3>Maiores gastos do mês</h3>'+rows(a.top_expenses,'Sem gastos neste mês.')+
+      '<h3>Gasto por cartão no mês</h3>'+rows(a.by_card,'Nenhuma fatura de cartão neste mês.')+
+      '<h3>Gasto por categoria no mês</h3>'+rows(a.by_category,'Sem categorias neste mês.')+
+      '</section>';
+  }
   function dashboard() {
     const sums=summary(), rows=filteredRows();
     const [from,to]=dateRange();
@@ -143,7 +185,9 @@
     return '<div class="eddu-pay-dashboard"><header><h2>Gestão de Contas a Pagar</h2><p>Resumo e acompanhamento dos compromissos financeiros.</p></header>'+
       '<div class="eddu-pay-metrics">'+metric('A vencer em '+new Date(state.reference+'T12:00:00').toLocaleDateString('pt-BR',{month:'long'}),sums.due,'due','Contas ativas no mês')+
       metric('Vencidas',sums.overdue,'over','Saldo em atraso')+metric('Quitadas no mês',sums.paid,'paid','Pagamentos concluídos')+metric('Saldo pendente total',sums.pending,'pending','Saldo ainda não pago')+'</div>'+
+      analysisSection()+
       '<button class="eddu-pay-add" type="button" data-eddu-pay-action="new">＋ ADICIONAR NOVA CONTA</button>'+
+      '<button class="eddu-pay-add eddu-pay-invoice" type="button" onclick="openSheet(\'cardInvoices\')">💳 LANÇAR FATURA DE CARTÃO</button>'+
       controls()+
       '<div class="eddu-pay-list-head"><b>'+ (canceled?'Contas canceladas':'Contas por vencimento') +'</b><small>'+datePt(from)+' a '+datePt(to)+'</small></div>'+
       (state.error?'<div class="eddu-pay-error">'+esc(state.error)+'</div>':'')+
@@ -314,6 +358,13 @@
     '.eddu-pay-controls{border:1px solid #e6dce9;border-radius:15px;padding:13px;display:grid;gap:9px}.eddu-pay-controls>b{color:#63239a}.eddu-pay-segments{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.eddu-pay-segments button{border:1px solid #e0d5e5;background:#f7f4f8;border-radius:9px;padding:10px;font-weight:700}.eddu-pay-segments button.active{background:#7622ad;color:#fff;border-color:#7622ad}.eddu-pay-controls label,.eddu-pay-form label{display:grid;gap:5px;font-size:12px;font-weight:700;color:#625969}.eddu-pay-controls input,.eddu-pay-controls select,.eddu-pay-form input,.eddu-pay-form select,.eddu-pay-form textarea{width:100%;min-width:0;border:1px solid #dcd5df;border-radius:10px;padding:11px;background:#fff;color:#26202a}.eddu-pay-list-head{display:flex;align-items:center;justify-content:space-between;color:#63239a;margin-top:2px}.eddu-pay-list-head small{color:#7a7180;font-size:10px}.eddu-pay-card,.eddu-pay-compact{border:1px solid #e4dce8;border-radius:12px;padding:11px;background:#fff}.eddu-pay-card{display:grid;gap:9px}.eddu-pay-card-head,.eddu-pay-compact-top,.eddu-pay-compact-bottom{display:flex;align-items:center;justify-content:space-between;gap:8px}.eddu-pay-card-head b,.eddu-pay-compact b{font-size:13px}.eddu-pay-card-head small{display:block;color:#746b7a;font-size:11px;margin-top:4px}.eddu-pay-meta{display:flex;align-items:center;gap:7px;flex-wrap:wrap}.eddu-pay-card-balance{display:flex;justify-content:space-between;font-size:11px;color:#716779}.eddu-pay-card-balance b{color:#b13b32}.eddu-pay-tag,.eddu-pay-class{display:inline-flex;align-items:center;gap:4px;padding:4px 7px;border-radius:999px;font-size:10px;font-weight:800;white-space:nowrap}.eddu-pay-tag.overdue{background:#ffe2dd;color:#ad3326}.eddu-pay-tag.soon{background:#fff2cf;color:#8b5b00}.eddu-pay-tag.today{background:#ffdfbc;color:#8b4400}.eddu-pay-tag.paid{background:#dff2e3;color:#236c39}.eddu-pay-tag.cancelled{background:#eee9f0;color:#716778}.eddu-pay-class.salon{background:#f0e6fa;color:#64229c}.eddu-pay-class.home{background:#e8f0ff;color:#2d548e}.eddu-pay-class.hybrid{background:#fff0da;color:#93601a}.eddu-pay-actions,.eddu-pay-card-actions{display:flex;gap:7px;justify-content:flex-end;align-items:center}.eddu-pay-actions button{border:1px solid #e4dce8;background:#f8f6f9;border-radius:8px;width:30px;height:29px;cursor:pointer}.eddu-pay-actions button.pay{color:#27743b}.eddu-pay-actions button.cancel,.eddu-pay-card-actions button.danger{color:#a32f2f}.eddu-pay-card-actions button{border:1px solid #e3dbe8;border-radius:8px;background:#fff;padding:8px 10px;font-size:11px}.eddu-pay-compact{display:flex;align-items:center;gap:5px;padding:8px 7px;border-radius:9px}.eddu-pay-compact.is-overdue{border-left:3px solid #c83b31}.eddu-pay-compact-main{flex:1;min-width:0;display:grid;gap:4px}.eddu-pay-compact-top strong{white-space:nowrap;font-size:12px}.eddu-pay-compact-bottom{justify-content:flex-start;flex-wrap:wrap}.eddu-pay-compact-bottom>span:first-child{font-size:10px;color:#766d7c}.eddu-pay-partial-balance{font-size:10px;color:#8b5b00;font-weight:800}.eddu-pay-compact .eddu-pay-actions{gap:3px}.eddu-pay-compact .eddu-pay-actions button{width:27px;height:27px}.eddu-pay-empty,.eddu-pay-note{border-radius:10px;background:#f7f4f8;padding:12px;color:#786f7d;font-size:11px}.eddu-pay-error{background:#fff0ed;color:#a32f2f;padding:10px;border-radius:10px}.eddu-pay-form{border:1px solid #e7ddea;border-radius:16px;padding:14px}.eddu-pay-form-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.eddu-pay-form-actions{display:grid;grid-template-columns:1fr 1fr;gap:9px}.eddu-pay-upload{border:1px dashed #b88bd8;border-radius:12px;padding:13px;background:#faf6fd}.eddu-pay-upload input{padding:7px;border:0}.eddu-pay-payment-balance{display:grid;grid-template-columns:1fr auto;gap:7px;background:#f4eafa;border-radius:12px;padding:12px}.eddu-pay-payment-balance b{color:#63239a}.eddu-pay-note{margin:0}.eddu-pay-dashboard button:focus-visible,.eddu-pay-form button:focus-visible{outline:2px solid #7622ad;outline-offset:2px}'+
     '.eddu-finance-period{border:1px solid #e6dce9;border-radius:15px;padding:13px;display:grid;gap:10px;margin:12px 0}.eddu-finance-period>b{color:#63239a}.eddu-finance-segments{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.eddu-finance-segments button{border:1px solid #e0d5e5;background:#f7f4f8;border-radius:9px;padding:10px;font-weight:700}.eddu-finance-segments button.active{background:#7622ad;color:#fff;border-color:#7622ad}.eddu-finance-period label{display:grid;gap:5px;font-size:12px;font-weight:700;color:#625969}.eddu-finance-period input{width:100%;border:1px solid #dcd5df;border-radius:10px;padding:11px;background:#fff}.eddu-finance-results{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.eddu-finance-results>div{background:#f4eafa;border-radius:11px;padding:11px;display:grid;gap:5px}.eddu-finance-results small{font-size:11px;color:#6d6274}.eddu-finance-results b{font-size:17px;color:#63239a}.eddu-finance-projected{display:flex;justify-content:space-between;gap:8px;border-top:1px solid #e6dce9;padding-top:10px;font-size:12px}.eddu-finance-projected b{color:#28743c}.eddu-finance-extended>.v8-monthbar{display:none!important}.eddu-finance-extended>.metric-grid{display:none!important}'+
     '.eddu-pay-hotspot{color:#64229a!important;font-size:12px!important;font-weight:900!important;background:rgba(255,255,255,.92)!important;border:1px solid #e4d6ee!important;border-radius:11px!important;box-shadow:0 4px 12px #4b1e6b30!important;padding:5px!important;white-space:normal!important;line-height:1.15!important}'+
+    '.eddu-pay-analysis{border:1px solid #e3c878;border-radius:15px;padding:13px;display:grid;gap:9px;background:linear-gradient(180deg,#fffaf0,#fff)}'+
+    '.eddu-pay-analysis>b{color:#8a6d1b;font-size:15px}.eddu-pay-analysis h3{margin:6px 0 0;font-size:12px;color:#64229c;text-transform:uppercase;letter-spacing:.04em}'+
+    '.eddu-pay-analysis-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.eddu-pay-analysis-grid>div{background:#f7ecd2;border-radius:11px;padding:11px;display:grid;gap:4px;min-width:0}'+
+    '.eddu-pay-analysis-grid small{font-size:11px;font-weight:700;color:#7a6420}.eddu-pay-analysis-grid b{font-size:17px;color:#64229c}.eddu-pay-analysis-grid span{font-size:10px;color:#77694a}'+
+    '.eddu-pay-analysis-row{display:flex;justify-content:space-between;gap:8px;font-size:12px;padding:5px 2px;border-bottom:1px dashed #eadfc4}.eddu-pay-analysis-row b{color:#4c3a12;white-space:nowrap}'+
+    '.eddu-pay-analysis-row.total{border-bottom:0;font-weight:800}.eddu-pay-analysis-alert{background:#fff0ed;color:#a32f2f;border-radius:10px;padding:10px;font-size:12px;font-weight:700}'+
+    '.eddu-pay-invoice{background:linear-gradient(90deg,#b8860b,#d4af37)!important;color:#2c2103!important}'+
     '@media(max-width:430px){.eddu-pay-form-grid{grid-template-columns:1fr}.eddu-pay-compact{align-items:flex-start}.eddu-pay-compact-bottom{align-items:flex-start}.eddu-pay-compact .eddu-pay-actions{padding-top:2px}}';
   if(!document.getElementById(style.id))document.head.appendChild(style);
 
