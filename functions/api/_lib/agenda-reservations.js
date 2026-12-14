@@ -1,0 +1,238 @@
+// ED & DU — Agenda inteligente: acesso ao Neon compartilhado entre o
+// endpoint da IA do WhatsApp e a fila de aprovações do app.
+// Neon é a autoridade; reserva = appointment 'requested' com marcador
+// [whatsapp-ia:aguardando-aprovacao ...] em notes (ver agenda-availability).
+
+import {
+  agendaConfig, busyIntervals, epochToLocal, fitsAt, dayWindow,
+  parseMarker, reservationState, setMarker, WHATSAPP_MARKER, GOOGLE_MARKER
+} from './agenda-availability.js';
+import { mirrorAppointmentToGoogle } from './google-calendar.js';
+
+export const json = (data, status = 200) => Response.json(data, {
+  status,
+  headers: { 'Cache-Control': 'no-store, private', 'X-Content-Type-Options': 'nosniff', 'Vary': 'Cookie, Authorization' }
+});
+
+// Comparação em tempo constante (token da IA nunca vaza por timing).
+export function constantTimeEqual(a, b) {
+  const left = String(a || '');
+  const right = String(b || '');
+  if (!left || !right || left.length !== right.length) return false;
+  let diff = 0;
+  for (let i = 0; i < left.length; i++) diff |= left.charCodeAt(i) ^ right.charCodeAt(i);
+  return diff === 0;
+}
+
+export async function loadProfessionals(sql) {
+  return sql`SELECT id, name, active FROM public.professionals WHERE active IS DISTINCT FROM false ORDER BY name`;
+}
+
+export async function loadServices(sql, serviceIds) {
+  const ids = (Array.isArray(serviceIds) ? serviceIds : []).map(String).filter(Boolean);
+  if (!ids.length) return [];
+  return sql`SELECT id, name, duration_minutes, price_base, price FROM public.services WHERE id = ANY(${ids}::uuid[])`;
+}
+
+// Appointments + bloqueios que tocam a janela [fromMs, toMs), de um
+// profissional (ou de todos, quando professionalId é null).
+export async function loadBusyRows(sql, { professionalId = null, fromMs, toMs }) {
+  const from = new Date(fromMs).toISOString();
+  const to = new Date(toMs).toISOString();
+  const appointments = professionalId
+    ? await sql`SELECT id, client_id, professional_id, starts_at, ends_at, status, notes
+        FROM public.appointments
+        WHERE professional_id = ${professionalId} AND starts_at < ${to} AND ends_at > ${from}`
+    : await sql`SELECT id, client_id, professional_id, starts_at, ends_at, status, notes
+        FROM public.appointments
+        WHERE starts_at < ${to} AND ends_at > ${from}`;
+  const blocks = professionalId
+    ? await sql`SELECT id, professional_id, starts_at, ends_at, reason FROM public.agenda_blocks
+        WHERE (professional_id = ${professionalId} OR professional_id IS NULL) AND starts_at < ${to} AND ends_at > ${from}`
+    : await sql`SELECT id, professional_id, starts_at, ends_at, reason FROM public.agenda_blocks
+        WHERE starts_at < ${to} AND ends_at > ${from}`;
+  return { appointments, blocks };
+}
+
+export async function notifyAdmins(sql, { title, message, type, metadata }) {
+  const admins = await sql`SELECT id FROM public.app_users
+    WHERE lower(coalesce(role,'')) IN ('admin','owner','super_admin','administrator')
+      AND lower(coalesce(status,'')) IN ('active','ativo')`;
+  for (const admin of admins) {
+    await sql`INSERT INTO public.notifications (user_id, title, message, type, metadata)
+      VALUES (${admin.id}, ${title}, ${message}, ${type}, ${JSON.stringify(metadata || {})}::jsonb)`;
+  }
+  return admins.length;
+}
+
+// Cliente pelo WhatsApp: casa pelos dígitos do telefone; se não existir,
+// cadastra o mínimo real que a conversa deu (nome + telefone). Nada inventado.
+export async function findOrCreateClientByPhone(sql, { name, phone }) {
+  const digits = String(phone || '').replace(/\D/g, '');
+  if (digits.length < 10) return null;
+  const rows = await sql`SELECT id, name, phone FROM public.clients
+    WHERE regexp_replace(coalesce(phone,''), '\\D', '', 'g') LIKE ${'%' + digits.slice(-10)}
+    ORDER BY created_at ASC NULLS LAST LIMIT 1`;
+  if (rows.length) return rows[0];
+  const cleanName = String(name || '').trim().slice(0, 120);
+  if (!cleanName) return null;
+  const created = await sql`INSERT INTO public.clients (name, phone, active)
+    VALUES (${cleanName}, ${digits}, true) RETURNING id, name, phone`;
+  return created[0] || null;
+}
+
+// Cria a reserva aguardando aprovação, com a checagem de conflito refeita
+// dentro da transação (nunca confiar só na consulta de disponibilidade).
+// Retorna { ok:true, appointment, expiresAt } ou { ok:false, error }.
+export async function createReservation(sql, env, { client, professionalId, services, duration, startMs }) {
+  const config = agendaConfig(env);
+  const endMs = startMs + duration.minutes * 60_000;
+  const dateStr = epochToLocal(startMs).date;
+  const window = dayWindow(dateStr, config);
+  if (!window) return { ok: false, error: 'SALON_CLOSED', message: 'O salão não abre nesse dia.' };
+
+  const expiresAt = new Date(Date.now() + config.holdMinutes * 60_000);
+  const serviceNames = services.map(s => s.name).join(' + ');
+  const notes = setMarker(
+    `Reserva pedida pela IA do WhatsApp — aguardando aprovação do Carlos.${serviceNames ? ' Serviço: ' + serviceNames + '.' : ''}`,
+    WHATSAPP_MARKER, 'aguardando-aprovacao',
+    {
+      expira: expiresAt.toISOString(),
+      descanso: config.restMinutes,
+      duracao: duration.minutes,
+      estimada: duration.estimated ? 1 : 0
+    }
+  );
+
+  // Uma única instrução atômica (o driver HTTP do Neon não tem transação
+  // interativa): trava consultiva por profissional+dia serializa reservas
+  // simultâneas, a checagem de conflito espelha fitsAt (atendimento +
+  // descanso contra agendamentos+descanso e bloqueios; reserva expirada
+  // não ocupa) e os inserts só acontecem se couber.
+  if (!fitsAt({ startMs, durationMinutes: duration.minutes, busy: [], dayWindow: window, restMinutes: config.restMinutes })) {
+    return { ok: false, error: 'OUTSIDE_WORKING_HOURS', message: 'Esse horário está fora do expediente do salão.' };
+  }
+  const lockKey = `eddu-agenda-${professionalId || 'geral'}-${dateStr}`;
+  const startIso = new Date(startMs).toISOString();
+  const endIso = new Date(endMs).toISOString();
+  const restInterval = `${config.restMinutes} minutes`;
+  const serviceIds = services.map(s => s.id);
+  const servicePrices = services.map(s => Number(s.price_base ?? s.price ?? 0));
+  const serviceDurations = services.map(s => Number(s.duration_minutes) > 0 ? Number(s.duration_minutes) : config.fallbackDurationMinutes);
+  const inserted = await sql`
+    WITH lock AS (SELECT pg_advisory_xact_lock(hashtext(${lockKey}))),
+    conflict AS (
+      SELECT 1 FROM public.appointments a, lock
+      WHERE a.professional_id IS NOT DISTINCT FROM ${professionalId}::uuid
+        AND (
+          a.status IN ('confirmed','rescheduled','in_progress','completed')
+          OR (a.status = 'requested' AND NOT (
+            a.notes LIKE '%[whatsapp-ia:aguardando-aprovacao%'
+            AND coalesce((regexp_match(a.notes, 'expira=([0-9T:.Z+-]+)'))[1]::timestamptz, 'infinity'::timestamptz) <= now()
+          ) AND a.notes NOT LIKE '%[whatsapp-ia:recusada]%')
+        )
+        AND ${startIso}::timestamptz < a.ends_at + ${restInterval}::interval
+        AND a.starts_at < ${endIso}::timestamptz + ${restInterval}::interval
+      UNION ALL
+      SELECT 1 FROM public.agenda_blocks b, lock
+      WHERE (b.professional_id IS NULL OR b.professional_id IS NOT DISTINCT FROM ${professionalId}::uuid)
+        AND ${startIso}::timestamptz < b.ends_at
+        AND b.starts_at < ${endIso}::timestamptz + ${restInterval}::interval
+    ),
+    apt AS (
+      INSERT INTO public.appointments (client_id, professional_id, starts_at, ends_at, status, notes)
+      SELECT ${client.id}::uuid, ${professionalId}::uuid, ${startIso}::timestamptz, ${endIso}::timestamptz, 'requested', ${notes}
+      WHERE NOT EXISTS (SELECT 1 FROM conflict)
+      RETURNING id, client_id, professional_id, starts_at, ends_at, status, notes
+    ),
+    links AS (
+      INSERT INTO public.appointment_services (appointment_id, service_id, price, duration_minutes)
+      SELECT apt.id, svc.service_id, svc.price, svc.duration_minutes
+      FROM apt
+      JOIN unnest(${serviceIds}::uuid[], ${servicePrices}::numeric[], ${serviceDurations}::int[])
+        AS svc(service_id, price, duration_minutes) ON true
+      RETURNING appointment_id
+    )
+    SELECT * FROM apt`;
+  if (!inserted.length) {
+    return { ok: false, error: 'SLOT_UNAVAILABLE', message: 'Esse horário acabou de ser ocupado ou não respeita o descanso entre clientes.' };
+  }
+  const result = { ok: true, appointment: inserted[0] };
+
+  const when = epochToLocal(startMs);
+  await notifyAdmins(sql, {
+    title: 'Agendamento aguardando sua aprovação',
+    message: `${client.name} pediu ${serviceNames || 'atendimento'} em ${when.date} às ${when.time} pelo WhatsApp. Aprove ou recuse no app — o horário fica segurado por ${config.holdMinutes} min.`,
+    type: 'whatsapp_booking_approval',
+    metadata: { appointment_id: result.appointment.id, expires_at: expiresAt.toISOString() }
+  }).catch(error => console.error('[EDDU] notifyAdmins reserva falhou', error));
+
+  return { ok: true, appointment: result.appointment, expiresAt: expiresAt.toISOString(), config };
+}
+
+// Aprova ou recusa uma reserva. Aprovar refaz a checagem de conflito
+// (outro agendamento pode ter entrado), confirma no Neon e espelha no
+// Google Agenda; o estado do espelho fica no marcador [google-agenda:...].
+export async function decideReservation(sql, env, { appointmentId, decision, decidedBy }) {
+  const config = agendaConfig(env);
+  const rows = await sql`SELECT a.id, a.client_id, a.professional_id, a.starts_at, a.ends_at, a.status, a.notes,
+      c.name AS client_name, p.name AS professional_name
+    FROM public.appointments a
+    LEFT JOIN public.clients c ON c.id = a.client_id
+    LEFT JOIN public.professionals p ON p.id = a.professional_id
+    WHERE a.id = ${appointmentId} LIMIT 1`;
+  if (!rows.length) return { ok: false, error: 'NOT_FOUND', message: 'Reserva não encontrada.' };
+  const appointment = rows[0];
+  const state = reservationState(appointment);
+  if (state === null) return { ok: false, error: 'NOT_A_RESERVATION', message: 'Este agendamento não é uma reserva da IA do WhatsApp.' };
+  if (state === 'aprovada') return { ok: false, error: 'ALREADY_APPROVED', message: 'Esta reserva já foi aprovada.' };
+  if (state === 'recusada') return { ok: false, error: 'ALREADY_REJECTED', message: 'Esta reserva já foi recusada.' };
+  if (state === 'expirada') return { ok: false, error: 'RESERVATION_EXPIRED', message: 'A reserva expirou e o horário foi liberado. Peça para a cliente chamar de novo no WhatsApp.' };
+
+  const nowIso = new Date().toISOString();
+  if (decision === 'reject') {
+    const notes = setMarker(appointment.notes, WHATSAPP_MARKER, 'recusada', { em: nowIso, por: decidedBy || 'admin' });
+    const updated = await sql`UPDATE public.appointments SET status = 'cancelled', notes = ${notes}
+      WHERE id = ${appointmentId} AND status = 'requested' RETURNING id, status, notes`;
+    if (!updated.length) return { ok: false, error: 'STATE_CHANGED', message: 'A reserva mudou de estado; atualize a fila.' };
+    return { ok: true, decision: 'rejected', appointment: updated[0] };
+  }
+
+  // Aprovar: conflito refeito excluindo a própria reserva.
+  const startMs = Date.parse(appointment.starts_at);
+  const endMs = Date.parse(appointment.ends_at);
+  const durationMinutes = Math.max(1, Math.round((endMs - startMs) / 60_000));
+  const dateStr = epochToLocal(startMs).date;
+  const window = dayWindow(dateStr, config);
+  const { appointments, blocks } = await loadBusyRows(sql, {
+    professionalId: appointment.professional_id,
+    fromMs: startMs - 12 * 3600_000, toMs: endMs + 12 * 3600_000
+  });
+  const busy = busyIntervals({ appointments, blocks, restMinutes: config.restMinutes, excludeAppointmentId: appointmentId });
+  if (!fitsAt({ startMs, durationMinutes, busy, dayWindow: window, restMinutes: config.restMinutes })) {
+    return { ok: false, error: 'SLOT_CONFLICT', message: 'O horário entrou em conflito com outro compromisso (ou com o descanso). Recuse e peça outro horário à cliente.' };
+  }
+
+  const serviceRows = await sql`SELECT s.name FROM public.appointment_services aps
+    JOIN public.services s ON s.id = aps.service_id WHERE aps.appointment_id = ${appointmentId}`;
+  const serviceNames = serviceRows.map(r => r.name).join(' + ');
+  const googleMarker = parseMarker(appointment.notes, GOOGLE_MARKER);
+  const mirror = await mirrorAppointmentToGoogle(env, {
+    id: appointment.id,
+    startsAt: appointment.starts_at,
+    endsAt: appointment.ends_at,
+    eventId: googleMarker?.fields?.evento || null,
+    summary: `ED & DU — ${appointment.client_name || 'Cliente'}${serviceNames ? ' · ' + serviceNames : ''}`,
+    description: `Atendimento confirmado no ED & DU | Terapia da Beleza.\nCliente: ${appointment.client_name || '—'}\nProfissional: ${appointment.professional_name || '—'}\nServiço: ${serviceNames || '—'}\nA agenda oficial é a do aplicativo.`
+  });
+
+  let notes = setMarker(appointment.notes, WHATSAPP_MARKER, 'aprovada', { em: nowIso, por: decidedBy || 'admin' });
+  notes = mirror.status === 'synced'
+    ? setMarker(notes, GOOGLE_MARKER, 'sincronizado', { evento: mirror.eventId, em: nowIso })
+    : setMarker(notes, GOOGLE_MARKER, 'pendente', { motivo: mirror.reason, em: nowIso });
+
+  const updated = await sql`UPDATE public.appointments SET status = 'confirmed', notes = ${notes}
+    WHERE id = ${appointmentId} AND status = 'requested' RETURNING id, status, notes, starts_at, ends_at`;
+  if (!updated.length) return { ok: false, error: 'STATE_CHANGED', message: 'A reserva mudou de estado; atualize a fila.' };
+  return { ok: true, decision: 'approved', appointment: updated[0], google: mirror };
+}

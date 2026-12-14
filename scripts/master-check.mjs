@@ -42,7 +42,8 @@ const runtimeFiles=[
   'master/runtime-invoice-ocr.js',
   'master/runtime-portal-quick-access.js',
   'master/runtime-assistant.js',
-  'master/runtime-visitor-reference.js'
+  'master/runtime-visitor-reference.js',
+  'master/runtime-agenda-aprovacoes.js'
 ];
 
 const apiFiles=[
@@ -64,6 +65,11 @@ const apiFiles=[
   'functions/api/_lib/gateway-reference.js',
   'functions/api/assistant.js',
   'functions/api/_lib/assistant-core.js',
+  'functions/api/_lib/agenda-availability.js',
+  'functions/api/_lib/agenda-reservations.js',
+  'functions/api/_lib/google-calendar.js',
+  'functions/api/whatsapp/availability.js',
+  'functions/api/agenda-approvals.js',
   'functions/api/webhooks/asaas.js'
 ];
 
