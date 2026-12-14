@@ -44,7 +44,8 @@ const runtimeFiles=[
   'master/runtime-portal-quick-access.js',
   'master/runtime-assistant.js',
   'master/runtime-visitor-reference.js',
-  'master/runtime-agenda-aprovacoes.js'
+  'master/runtime-agenda-aprovacoes.js',
+  'master/runtime-acabamento.js'
 ];
 
 const apiFiles=[
