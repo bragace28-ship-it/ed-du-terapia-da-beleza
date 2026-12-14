@@ -32,9 +32,13 @@
     var s = document.createElement('style');
     s.id = 'eddu-assistant-css';
     s.textContent = [
-      '#eddu-assistant-fab{position:fixed;left:14px;bottom:18px;z-index:1002;display:flex;align-items:center;gap:6px;padding:12px 16px;border:1px solid #f7e08a;border-radius:999px;background:linear-gradient(165deg,#fbeea9 0%,#f3d97a 35%,#d4af37 65%,#b8912a 100%);color:#2a1245;font:inherit;font-size:14px;font-weight:800;cursor:pointer;box-shadow:0 10px 22px rgba(0,0,0,.55),0 4px 0 #7a5f12}',
+      /* Correção 14/12/2026: a barra inferior do profissional tem 142px;
+         o botão a 18px do fundo cobria Início/Agenda (print do Carlos).
+         Agora flutua acima da barra, com safe-area, sem cobrir nenhum item. */
+      '#eddu-assistant-fab{position:fixed;left:14px;bottom:calc(154px + env(safe-area-inset-bottom));z-index:1002;display:flex;align-items:center;gap:6px;padding:12px 16px;border:1px solid #f7e08a;border-radius:999px;background:linear-gradient(165deg,#fbeea9 0%,#f3d97a 35%,#d4af37 65%,#b8912a 100%);color:#2a1245;font:inherit;font-size:14px;font-weight:800;cursor:pointer;box-shadow:0 10px 22px rgba(0,0,0,.55),0 4px 0 #7a5f12}',
       '#eddu-assistant-fab:active{transform:translateY(2px);box-shadow:0 4px 10px rgba(0,0,0,.5),0 1px 0 #7a5f12}',
       '#eddu-assistant-fab[hidden]{display:none}',
+      '#eddu-old-home .eddu-gold-scroll{padding-bottom:calc(72px + env(safe-area-inset-bottom)) !important;scroll-padding-bottom:72px}',
       '.eddu-assistant-chips{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}',
       /* Correção 14/12/2026: a folha do assistente é clara (marfim/branco).
          O CSS antigo punha a resposta em branco sobre fundo quase branco —

@@ -107,41 +107,85 @@ function toISODate(d,m,y){
   if(!y){var dt=new Date(iso+'T12:00:00');var now=new Date();if(now-dt>90*86400000){iso=(year+1)+'-'+String(m).padStart(2,'0')+'-'+String(d).padStart(2,'0');}}
   return iso;
 }
-var SKIP_LINE=/\b(subtotal|pagamento m[ií]nimo|saldo anterior|juros|multa|\biof\b|anuidade|pagamento recebido|fatura anterior|encargos|limite de cr[eé]dito|dispon[ií]vel para saque|\bcet\b|fatura fechada|fechamento da fatura|melhor dia de compra|taxa de juros|valor m[ií]nimo)\b/i;
+/* Correção 14/12/2026 (fatura real Inter): texto legal, resumo e oferta
+   de parcelamento NÃO são compra. No teste real, trechos como "área do
+   Cartão . por atraso máx" (R$ 1.926,49), "ativar o débito automático…"
+   (R$ 1.116,04) e "Total de compras feitas no cartão" (R$ 1.079,50)
+   viraram lançamentos porque qualquer linha com valor entrava. Agora:
+   linha de aviso/resumo é ignorada, fragmento sem estabelecimento não
+   vira compra solta, linha idêntica não duplica e, quando a fatura tem
+   seção de lançamentos, só ela é lida como compra. */
+var SKIP_LINE=/\b(subtotal|pagamento m[ií]nimo|saldo anterior|saldo dispon[ií]vel|saldo devedor|juros|multa|\biof\b|anuidade|pagamento recebido|fatura anterior|encargos|limite|dispon[ií]vel para saque|\bcet\b|fatura fechada|fechamento da fatura|melhor dia de compra|taxa|valor m[ií]nimo|por atraso|d[eé]bito autom[aá]tico|[aá]rea do cart[aã]o|abaixo do m[ií]nimo|acima do m[ií]nimo|total de compras|parcelamento da fatura|parcele|entrada de|op[cç][oõ]es de pagamento|como pagar|c[oó]digo de barras|linha digit[aá]vel|rotativo|cr[eé]dito rotativo|valor dispon[ií]vel|utilizado do limite|vencimento da fatura|data de vencimento)\b/i;
+var SECTION_START=/^(lan[cç]amentos|compras nacionais|compras internacionais|compras do m[eê]s|compras realizadas|detalhamento|extrato|movimenta[cç][oõ]es|despesas do m[eê]s|hist[oó]rico de compras)\b/i;
+var SECTION_END=/^(resumo|informa[cç][oõ]es|encargos|limites|como pagar|op[cç][oõ]es de pagamento|parcelamento|canais|central|ouvidoria|importante|fique atento|aten[cç][aã]o)\b/i;
+var MERCHANT_STOP=/^(entrada|total|valor|parcela|parcelas|compra|compras|cart[aã]o|fatura|pagamento|saldo|limite|resumo|de|do|da|em|no|na|x)$/i;
+function merchantPlausible(merchant){
+  if(!merchant||merchant==='A conferir')return false;
+  var words=merchant.split(/\s+/).filter(Boolean);
+  return words.some(function(w){return /[A-Za-zÀ-ÿ]{3,}/.test(w)&&!MERCHANT_STOP.test(w);});
+}
 var TOTAL_LINE=/\b(total da fatura|valor total|total a pagar|saldo da fatura|valor da fatura|total desta fatura)\b/i;
 var CREDIT_LINE=/\b(estorno|cr[eé]dito de|devolu[cç][aã]o|reembolso|ajuste a cr[eé]dito|cancelamento de compra)\b/i;
 var CARD_NAMES=[['nubank','Nubank'],['picpay','PicPay'],['inter','Inter'],['bradesco','Bradesco'],['ita[uú]','Itaú'],['santander','Santander'],['caixa','Caixa'],['banco do brasil','Banco do Brasil'],['c6','C6 Bank'],['neon','Neon'],['pagbank','PagBank'],['mercado pago','Mercado Pago'],['original','Original'],['safra','Safra'],['bmg','BMG']];
 function edduInvoiceOcrParse(text,fileName){
   var raw=String(text||'');
   var lines=raw.split(/\r?\n/).map(function(l){return l.replace(/\s+/g,' ').trim();}).filter(Boolean);
-  var purchases=[],total=null,totalExplicit=false,due_at=null,card_name='',card_last4=null;
+  var purchases=[],total=null,totalExplicit=false,due_at=null,card_name='',card_last4=null,ignored=0;
   var hay=raw.toLowerCase()+' '+String(fileName||'').toLowerCase();
   for(var ci=0;ci<CARD_NAMES.length;ci++){if(new RegExp(CARD_NAMES[ci][0],'i').test(hay)){card_name=CARD_NAMES[ci][1];break;}}
   var last4Match=raw.match(/(?:final|terminado em|cart[aã]o)[^\d]{0,12}(\d{4})\b/i)||raw.match(/(?:••••|\*\*\*\*|xxxx|••)\s*(\d{4})\b/i);
   if(last4Match)card_last4=last4Match[1];
+  var moneyOf=function(line){
+    var mm=line.match(/\d{1,3}(?:\.\d{3})*,\d{2}/g)||[];
+    return mm.length?parseBRL(mm[mm.length-1]):null;
+  };
+  var dateOf=function(line){
+    var dm=line.match(/(\d{2})\/(\d{2})(?:\/(\d{2,4}))?/);
+    return dm?{date:toISODate(Number(dm[1]),Number(dm[2]),dm[3]),match:dm}:{date:null,match:null};
+  };
+  /* 1ª passagem: vencimento e total (podem vir antes ou depois das compras). */
+  for(var pi=0;pi<lines.length;pi++){
+    var pline=lines[pi],pamount=moneyOf(pline),pdate=dateOf(pline).date;
+    if(/\b(vencimento|vence em|data de vencimento)\b/i.test(pline)&&!due_at){
+      if(pdate)due_at=pdate;
+      else if(lines[pi+1])due_at=dateOf(lines[pi+1]).date;
+    }
+    if(TOTAL_LINE.test(pline)&&pamount!==null&&!/parcela/i.test(pline)){
+      if(total===null||!totalExplicit){total=pamount;totalExplicit=true;}
+    }else if(/\btotal\b/i.test(pline)&&pamount!==null&&total===null&&!/parcela/i.test(pline)&&!SKIP_LINE.test(pline)){
+      total=pamount;
+    }
+  }
+  /* Seção de lançamentos: se a fatura tem cabeçalho de seção com compras
+     depois dele, só dentro da seção vira lançamento (resumo e avisos ficam
+     fora). Sem cabeçalho, vale a regra linha a linha. */
+  var hasSection=false;
+  for(var si=0;si<lines.length&&!hasSection;si++){
+    if(SECTION_START.test(lines[si])&&moneyOf(lines[si])===null){
+      for(var sj=si+1;sj<lines.length;sj++){
+        if(SECTION_END.test(lines[sj]))break;
+        if(moneyOf(lines[sj])!==null&&!SKIP_LINE.test(lines[sj])){hasSection=true;break;}
+      }
+    }
+  }
+  var inSection=!hasSection;
+  var seenLines={};
   for(var li=0;li<lines.length;li++){
     var line=lines[li];
-    var moneyMatches=line.match(/\d{1,3}(?:\.\d{3})*,\d{2}/g)||[];
-    var moneyToken=moneyMatches.length?moneyMatches[moneyMatches.length-1]:null;
-    var amount=moneyToken?parseBRL(moneyToken):null;
-    var dateMatch=line.match(/(\d{2})\/(\d{2})(?:\/(\d{2,4}))?/);
-    var date=dateMatch?toISODate(Number(dateMatch[1]),Number(dateMatch[2]),dateMatch[3]):null;
-    if(/\b(vencimento|vence em|data de vencimento)\b/i.test(line)&&!due_at){
-      if(date)due_at=date;
-      else if(lines[li+1]){
-        var nextDate=lines[li+1].match(/(\d{2})\/(\d{2})(?:\/(\d{2,4}))?/);
-        if(nextDate)due_at=toISODate(Number(nextDate[1]),Number(nextDate[2]),nextDate[3]);
-      }
-      if(amount!==null&&TOTAL_LINE.test(line)&&total===null){total=amount;totalExplicit=true;}
-      continue;
-    }
-    if(TOTAL_LINE.test(line)&&amount!==null&&!/parcela/i.test(line)){
-      if(total===null||!totalExplicit){total=amount;totalExplicit=true;}
-      continue;
-    }
-    if(/total/i.test(line)&&amount!==null&&total===null&&!/parcela/i.test(line)){total=amount;continue;}
-    if(SKIP_LINE.test(line))continue;
+    if(hasSection&&SECTION_START.test(line)&&moneyOf(line)===null){inSection=true;continue;}
+    if(hasSection&&inSection&&SECTION_END.test(line)){inSection=false;continue;}
+    var amount=moneyOf(line);
     if(amount===null||amount===0)continue;
+    if(!inSection){ignored++;continue;}
+    var dInfo=dateOf(line),date=dInfo.date,dateMatch=dInfo.match;
+    if(/\b(vencimento|vence em|data de vencimento)\b/i.test(line)){ignored++;continue;}
+    if(TOTAL_LINE.test(line)||(/\b(total|subtotal)\b/i.test(line)&&!date)){ignored++;continue;}
+    if(SKIP_LINE.test(line)){ignored++;continue;}
+    if(/%/.test(line)&&!date){ignored++;continue;}
+    /* Linha idêntica repetida (cabeçalho/rodapé/página) não duplica. */
+    var lineKey=line.toLowerCase();
+    if(seenLines[lineKey]){ignored++;continue;}
+    seenLines[lineKey]=true;
     var isCredit=CREDIT_LINE.test(line)||/-\s*\d{1,3}(?:\.\d{3})*,\d{2}/.test(line)||/\d{1,3}(?:\.\d{3})*,\d{2}\s*-/.test(line);
     if(isCredit)amount=-Math.abs(amount);
     var instMatch=line.match(/parc(?:ela)?\.?\s*(\d{1,2})\s*(?:de|\/)\s*(\d{1,2})/i);
@@ -173,13 +217,25 @@ function edduInvoiceOcrParse(text,fileName){
       .replace(/\b\d{1,2}x\b/gi,' ')
       .replace(/[^A-Za-zÀ-ÿ0-9 &.'\-]/g,' ')
       .replace(/\s+/g,' ').trim();
-    if(merchant.length<3||/^[\d\s.,-]+$/.test(merchant))merchant='A conferir';
+    var plausible=merchantPlausible(merchant);
+    if(!plausible){
+      /* Fragmento sem estabelecimento ("2 x", "Entrada de") não vira compra
+         solta. Com data de compra, mantém como "A conferir" para a pessoa
+         preencher — nunca inventa nome. */
+      if(!date||(due_at&&date===due_at)){ignored++;continue;}
+      merchant='A conferir';
+    }
+    /* Valor maior que o total da fatura, sem data e sem estabelecimento
+       plausível, é limite/resumo — não é compra. */
+    if(totalExplicit&&amount>total&&!date&&merchant==='A conferir'){ignored++;continue;}
+    /* Frase longa sem data é aviso, não estabelecimento. */
+    if(!date&&merchant.split(/\s+/).length>8){ignored++;continue;}
     var confidence=merchant!=='A conferir'&&date?'alta':(merchant!=='A conferir'?'média':'baixa');
     purchases.push({merchant:merchant,amount:amount,date:date,installments:installments,installment_no:installmentNo,kind:isCredit?'estorno':'compra',confidence:confidence,line:line.slice(0,140)});
   }
   var sum=purchases.reduce(function(s,p){return s+Number(p.amount||0);},0);
   if(total===null)total=Math.round(sum*100)/100;
-  return {purchases:purchases,total:total,total_explicit:totalExplicit,due_at:due_at,card_name:card_name,card_last4:card_last4,raw_text:raw.slice(0,4000),lines:lines.length};
+  return {purchases:purchases,total:total,total_explicit:totalExplicit,due_at:due_at,card_name:card_name,card_last4:card_last4,ignored_lines:ignored,divergence:round2(sum-total),raw_text:raw.slice(0,4000),lines:lines.length};
 }
 window.edduInvoiceOcrParse=edduInvoiceOcrParse;
 
@@ -265,7 +321,7 @@ function paintSummary(){
     +'<div class="row"><span>Total da fatura</span><b>'+money(s.total)+'</b></div>'
     +'<div class="row"><span>'+(ok?'✓ Soma confere com o total':'⚠ Divergência (soma − total)')+'</span><b style="color:'+(ok?'#28743c':'#b94332')+'">'+money(s.divergence)+'</b></div>'
     +(s.futureCount?'<div class="row"><span>Parcelas futuras projetadas</span><b>'+s.futureCount+' conta(s) · '+money(s.futureTotal)+'</b></div>':'')
-    +(ok?'':'<p class="sub">A divergência fica registrada na fatura. Confira se faltou algum lançamento ou se algum valor foi lido errado antes de lançar.</p>');
+    +(ok?'':'<p class="sub" style="color:#b94332;font-weight:700">⚠ A soma NÃO fecha com o total da fatura. Não confirme sem corrigir: confira se faltou lançamento, se algum valor foi lido errado ou se entrou linha que não é compra (desmarque). Nenhum lançamento é inventado para fechar a conta; a divergência fica registrada se você lançar mesmo assim.</p>');
 }
 window.edduInvoiceOcrPaintSummary=paintSummary;
 
@@ -277,6 +333,7 @@ function renderReview(parsed){
   var cats=['Cartão','Cosméticos','Produtos','Aluguel','Supermercado','Folha','Impostos','Marketing','Serviços','Outros'];
   var html='<h3>Conferência da fatura — nada é lançado sem a sua confirmação</h3>'
     +'<p class="sub">Corrija cartão, vencimento, total e cada lançamento. As compras do mês vencem no vencimento da fatura; as parcelas futuras são projetadas mês a mês no Contas a Pagar.</p>'
+    +(parsed.ignored_lines?'<p class="sub">'+parsed.ignored_lines+' linha(s) de resumo, avisos e textos da fatura foram ignoradas — não são compras.</p>':'')
     +'<div class="card">'
     +'<label>Cartão<input id="edduOcrCard" value="'+esc(parsed.card_name||'')+'" placeholder="Ex.: Nubank" maxlength="120"></label>'
     +'<div class="grid2"><label>Final do cartão<input id="edduOcrLast4" value="'+esc(parsed.card_last4||'')+'" placeholder="1234" maxlength="4" inputmode="numeric"></label>'
@@ -341,7 +398,7 @@ window.edduInvoiceOcrStart=async function(){
   }
 };
 
-window.edduInvoiceOcrConfirm=async function(force){
+window.edduInvoiceOcrConfirm=async function(force,forceDivergence){
   var cur=window.__EDDU_OCR_CURRENT;
   var errBox=$('edduOcrError');
   var fail=function(msg){if(errBox)errBox.innerHTML='<div class="card" style="border:1px solid #e5b4ac;background:#fff0ed;color:#a32f2f">'+esc(msg)+'</div>';setStatus(msg);toast(msg);};
@@ -353,6 +410,13 @@ window.edduInvoiceOcrConfirm=async function(force){
   if(!cardName){fail('Informe o cartão da fatura.');return;}
   if(!/^\d{4}-\d{2}-\d{2}$/.test(dueAt)){fail('Informe o vencimento da fatura.');return;}
   if(!(total>0)){fail('Informe o total da fatura.');return;}
+  var summaryNow=reviewSummary();
+  if(summaryNow&&Math.abs(summaryNow.divergence)>0.01&&forceDivergence!==true){
+    var divMsg='A soma dos lançamentos ('+money(summaryNow.checked)+') não fecha com o total da fatura ('+money(summaryNow.total)+'): divergência de '+money(summaryNow.divergence)+'. Corrija os lançamentos antes de confirmar — ou lance mesmo assim, com a divergência registrada.';
+    if(errBox)errBox.innerHTML='<div class="card" style="border:1px solid #e5b4ac;background:#fff0ed;color:#a32f2f">'+esc(divMsg)+'<div class="action-row"><button class="btn" onclick="edduInvoiceOcrConfirm(false,true)">Lançar mesmo assim com divergência</button></div></div>';
+    setStatus(divMsg);
+    return;
+  }
   var chosen=[];
   for(var i=0;i<parsed.purchases.length;i++){
     if(!($('edduOcrInc'+i)||{}).checked)continue;

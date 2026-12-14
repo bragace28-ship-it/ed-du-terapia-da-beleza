@@ -489,3 +489,15 @@ if (!googleCalendarSource.includes('GOOGLE_CALENDAR_NOT_CONFIGURED') || !googleC
     !agendaApprovalsSource.includes('integrations'))
   throw new Error('Google Calendar mirror must stay honest when unconfigured and include Edgard as guest.');
 console.log('Agenda inteligente (descanso, aprovação e Google espelho) QA: PASS');
+// Correção da leitura da fatura + botão da IA (14/12/2026): texto legal,
+// resumo e oferta de parcelamento não viram compra; sem duplicar; seção de
+// lançamentos respeitada; divergência trava a confirmação; botão Assistente
+// acima da barra inferior de 142px.
+if (!invoiceOcrSource.includes('SECTION_START') || !invoiceOcrSource.includes('merchantPlausible') ||
+    !invoiceOcrSource.includes('ignored_lines') || !invoiceOcrSource.includes('A soma NÃO fecha com o total da fatura') ||
+    !invoiceOcrSource.includes('forceDivergence'))
+  throw new Error('Invoice parser must ignore legal/summary/installment-offer lines, dedupe, respect the transactions section and block confirm on divergence.');
+if (!assistantRuntimeSource.includes('bottom:calc(154px + env(safe-area-inset-bottom))') ||
+    assistantRuntimeSource.includes('#eddu-assistant-fab{position:fixed;left:14px;bottom:18px'))
+  throw new Error('Assistant FAB must float above the 142px bottom nav, never covering Início/Agenda.');
+console.log('Invoice reading fix + assistant FAB above bottom nav QA: PASS');
