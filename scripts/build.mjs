@@ -53,6 +53,7 @@ const validationFiles=[
   'master/runtime-invoice-ocr.js',
   'functions/api/assistant.js',
   'master/runtime-visitor-reference.js',
+  'functions/api/_lib/assistant-core.js',
   'functions/api/webhooks/asaas.js',
   'functions/api/webhooks/pagbank.js',
   'functions/api/webhooks/picpay.js',

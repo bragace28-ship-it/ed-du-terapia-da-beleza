@@ -9,6 +9,7 @@
   'use strict';
   var EDDU_ASSISTANT_RUNTIME_READY = true;
   var DEPARTMENTS = [
+    { id: 'auto', label: 'Automático' },
     { id: 'financeiro', label: 'Financeiro' },
     { id: 'comercial', label: 'Comercial' },
     { id: 'marketing', label: 'Marketing' },
@@ -16,7 +17,7 @@
     { id: 'juridico', label: 'Jurídico' }
   ];
   var STAFF_ROLES = ['admin','manager','receptionist','finance','professional','owner','super_admin','administrator'];
-  var state = { department: 'financeiro', messages: [], history: [], sending: false, draft: '' };
+  var state = { department: 'auto', lastDepartment: '', messages: [], history: [], sending: false, draft: '' };
   var jwtCache = { token: '', at: 0 };
 
   function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -80,7 +81,8 @@
       var cls = m.kind === 'user' ? 'user' : (m.kind === 'err' ? 'err' : (m.kind === 'thinking' ? 'ai thinking' : 'ai'));
       return '<div class="eddu-assistant-msg ' + cls + '">' + esc(m.text) + '</div>';
     }).join('') : '<p class="sub">Pergunte sobre agenda, clientes, dinheiro, marketing, conteúdo ou jurídico — com os dados reais do salão.</p>';
-    var legal = state.department === 'juridico'
+    var routed = state.lastDepartment ? '<p class="eddu-assistant-note">Departamento da última resposta: ' + esc((DEPARTMENTS.filter(function(d){return d.id===state.lastDepartment;})[0]||{}).label || state.lastDepartment) + (state.department === 'auto' ? ' (escolhido automaticamente pela pergunta)' : '') + '.</p>' : '';
+    var legal = (state.department === 'juridico' || state.lastDepartment === 'juridico')
       ? '<p class="eddu-assistant-note">⚖️ Jurídico: o assistente rascunha e explica, mas não é advogado. Decisão importante e documento que vale dinheiro sempre passam por um advogado de verdade.</p>' : '';
     return '<h2>✨ Assistente ED &amp; DU</h2>'
       + '<p class="sub">A inteligência do salão — pergunte e ele responde com os dados de verdade.</p>'
@@ -89,7 +91,7 @@
       + '<div class="eddu-assistant-row"><textarea id="eddu-assistant-input" placeholder="Ex.: quem vem hoje? o que está atrasado para pagar?" oninput="window.edduAssistantDraft(this.value)" onkeydown="window.edduAssistantKey(event)">' + esc(state.draft) + '</textarea>'
       + '<button class="btn primary" type="button" onclick="window.edduAssistantSend()"' + (state.sending ? ' disabled' : '') + '>Enviar</button></div>'
       + '<p class="eddu-assistant-note">O assistente pode errar — confira antes de agir. Ele só responde: não muda dados nem publica nada.</p>'
-      + legal;
+      + routed + legal;
   }
 
   function rerender() {
@@ -145,7 +147,7 @@
     var ctl = new AbortController();
     // A inferência pode levar de alguns segundos a mais de 3 minutos; o consumo segue a tarifa Cloudflare vigente.
     // resposta (teste de fumaça 07/12); 90 s cobre a maioria sem travar a tela.
-    var timer = setTimeout(function () { ctl.abort(); }, 90000);
+    var timer = setTimeout(function () { ctl.abort(); }, 150000);
     var data = null, status = 0, failed = null;
     try {
       var r = await fetch('/api/assistant', {
@@ -164,21 +166,25 @@
     }
     state.messages = state.messages.filter(function (m) { return m.kind !== 'thinking'; });
     if (failed) {
-      push('err', 'Não consegui falar com o assistente agora. Verifique a internet e tente de novo.');
+      push('err', failed.name === 'AbortError'
+        ? 'A IA demorou mais de 150 segundos e a espera foi cancelada. Tente de novo — a primeira pergunta do dia costuma demorar mais.'
+        : 'Não consegui falar com o assistente agora (' + (failed.message || failed) + '). Verifique a internet e tente de novo.');
     } else if (!r || !r.ok || !data || !data.ok) {
       var code = (data && data.error) || ('HTTP_' + status);
+      var detail = data && data.detail ? ' ' + data.detail : '';
       if (code === 'LIMIT_DAILY' || status === 429) {
-        push('err', 'O limite de uso da IA foi atingido. Tente novamente mais tarde e confira o consumo no painel Cloudflare.');
+        push('err', 'O limite diário de uso da IA foi atingido.' + detail);
       } else if (code === 'AI_NOT_CONFIGURED' || status === 503) {
-        push('err', 'A IA ainda não foi ligada no ambiente do aplicativo. O vínculo Workers AI precisa estar configurado no Cloudflare.');
+        push('err', 'A IA ainda não foi ligada neste ambiente.' + detail);
       } else if (code === 'UNAUTHORIZED' || status === 401) {
         push('err', 'Sua sessão expirou. Entre novamente para usar o assistente.');
       } else if (code === 'FORBIDDEN' || status === 403) {
         push('err', 'O assistente é só para a equipe do salão.');
       } else {
-        push('err', 'O assistente não respondeu agora. Tente de novo em instantes.');
+        push('err', 'O assistente não respondeu agora (' + code + ').' + detail);
       }
     } else {
+      state.lastDepartment = data.department || '';
       var answer = String(data.answer || '').trim();
       push('ai', answer || 'Não consegui responder agora. Tente reformular a pergunta.');
       state.history.push({ role: 'user', content: question });
