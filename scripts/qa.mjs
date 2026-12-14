@@ -321,13 +321,20 @@ if (!portalQuickAccessSource.includes('EDDU_PORTAL_QUICK_ACCESS_READY') ||
     !html.includes('EDDU_PORTAL_QUICK_ACCESS_READY')) {
   throw new Error('Portal completion must restore the authenticated professional quick-access menu.');
 }
-if (!assistantApiSource.includes("@cf/google/gemma-4-26b-a4b-it") ||
-    !assistantApiSource.includes('env.AI.run(MODEL') ||
+const assistantCoreSource = await readFile('functions/api/_lib/assistant-core.js','utf8');
+if (!assistantCoreSource.includes("@cf/google/gemma-4-26b-a4b-it") ||
+    !assistantCoreSource.includes("@cf/meta/llama-3.1-8b-instruct-fp8-fast") ||
+    !assistantApiSource.includes('env.AI.run(model') ||
     !assistantApiSource.includes('if (!env.AI)') ||
+    !assistantApiSource.includes('routeDepartment') ||
     !assistantRuntimeSource.includes('/api/assistant') ||
     !assistantRuntimeSource.includes('EDDU_ASSISTANT_RUNTIME_READY') ||
     !html.includes('EDDU_ASSISTANT_RUNTIME_READY')) {
-  throw new Error('Assistant API, current Cloudflare model, staff UI and deployed runtime must be present.');
+  throw new Error('Assistant API, model fallback, auto routing, staff UI and deployed runtime must be present.');
+}
+if (assistantApiSource.includes('knownNames.slice(0, 3)') ||
+    !assistantApiSource.includes('SOMENTE cliente citada pelo nome')) {
+  throw new Error('Assistant anamnesis context must be limited to clients named in the question.');
 }
 if (!assistantRuntimeSource.includes('isStaffSession') ||
     !assistantRuntimeSource.includes('b.hidden = !isStaffSession()')) {
