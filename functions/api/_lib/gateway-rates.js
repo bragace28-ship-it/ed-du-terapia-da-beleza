@@ -80,8 +80,8 @@ export const GATEWAY_RATES_REGISTRY = [
   /* ================= Asaas — Tap (manual) ================= */
   {id:'asaas-tap-debit',gateway:'Asaas',modality:'tap',brand:null,type:'debit',installments:null,percent:1.25,fixed:null,monthlySurchargePercent:null,settlement:'não registrado',source:T,status:'confirmada',manual:true,chargeable:false,operative:false,note:'Tap no celular do salão; confirmação manual.'},
   {id:'asaas-tap-credit-1',gateway:'Asaas',modality:'tap',brand:null,type:'credit',installments:1,percent:2.99,fixed:null,monthlySurchargePercent:null,settlement:'não registrado',source:T,status:'confirmada',manual:true,chargeable:false,operative:false,note:'Tap no celular do salão; confirmação manual.'},
-  {id:'asaas-tap-credit-2-6',gateway:'Asaas',modality:'tap',brand:null,type:'credit',installments:{min:2,max:6},percent:3.49,fixed:null,monthlySurchargePercent:null,settlement:'não registrado',source:T,status:'confirmada',manual:true,chargeable:false,operative:false,note:'Percentual único da faixa 2x–6x na tabela consolidada.'},
-  {id:'asaas-tap-credit-7-12',gateway:'Asaas',modality:'tap',brand:null,type:'credit',installments:{min:7,max:12},percent:3.99,fixed:null,monthlySurchargePercent:null,settlement:'não registrado',source:T,status:'confirmada',manual:true,chargeable:false,operative:false,note:'Percentual único da faixa 7x–12x na tabela consolidada.'},
+  {id:'asaas-tap-credit-2-6',gateway:'Asaas',modality:'tap',brand:null,type:'credit',installments:{min:2,max:6},percent:3.49,fixed:null,monthlySurchargePercent:null,settlement:'não registrado',source:T,status:'pendente',manual:true,chargeable:false,operative:false,note:'Faixa 2x–6x da tabela consolidada. Faixa assim costuma ser só a base, sem acréscimo de parcelamento (o PagBank Maquininha traz 1,69%/mês separado); fora da coroa do ranking até confirmar no painel se já inclui o parcelamento.'},
+  {id:'asaas-tap-credit-7-12',gateway:'Asaas',modality:'tap',brand:null,type:'credit',installments:{min:7,max:12},percent:3.99,fixed:null,monthlySurchargePercent:null,settlement:'não registrado',source:T,status:'pendente',manual:true,chargeable:false,operative:false,note:'Faixa 7x–12x da tabela consolidada. Faixa assim costuma ser só a base, sem acréscimo de parcelamento; tratada como custo total coroaria o ranking parcelado (10x completo: R$ 3.609,59 × R$ 3.344,16 do NuTap). Fora da coroa até validar no painel.'},
 
   /* ================= Asaas — Checkout online ================= */
   {id:'asaas-checkout-pix-nao-utilizar',gateway:'Asaas',modality:'checkout',brand:null,type:'pix',installments:null,percent:0.89,fixed:null,monthlySurchargePercent:null,settlement:'não registrado',source:C,status:'pendente',manual:false,chargeable:false,operative:false,note:'PIX Asaas NÃO será utilizado no aplicativo (decisão do Carlos, 13/12/2026). Registrado só como histórico; nunca é opção de cobrança.'},
@@ -123,9 +123,16 @@ export function installmentsMatch(entry, installments) {
   return n >= entry.installments.min && n <= entry.installments.max;
 }
 
+export function isBand(entry) {
+  return entry.installments != null && typeof entry.installments === 'object';
+}
+
+/* Computável para ranking: percentual exato por parcela. Taxa em faixa
+   (Asaas Tap, PagBank Tap On, maquininha) pode ser só a base sem acréscimo
+   de parcelamento — fica pendente e fora da coroa até validar no painel. */
 export function isComputable(entry) {
   return typeof entry.percent === 'number' && Number.isFinite(entry.percent)
-    && entry.monthlySurchargePercent == null;
+    && entry.monthlySurchargePercent == null && !isBand(entry);
 }
 
 export function estimateFromEntry(amount, entry) {

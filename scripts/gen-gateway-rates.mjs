@@ -19,8 +19,11 @@ const helpers = `
     if(typeof entry.installments==='number')return entry.installments===n;
     return n>=entry.installments.min&&n<=entry.installments.max;
   }
+  function isBand(entry){return entry.installments!=null&&typeof entry.installments==='object';}
+  /* Taxa em faixa pode ser só a base sem acréscimo de parcelamento:
+     pendente e fora da coroa do ranking até validar no painel. */
   function isComputable(entry){
-    return typeof entry.percent==='number'&&isFinite(entry.percent)&&entry.monthlySurchargePercent==null;
+    return typeof entry.percent==='number'&&isFinite(entry.percent)&&entry.monthlySurchargePercent==null&&!isBand(entry);
   }
   function estimateFromEntry(amount,entry){
     if(!entry||!isComputable(entry))return null;
@@ -64,14 +67,14 @@ const helpers = `
   function percentLabel(entry){
     if(entry.percent==null)return 'taxa a confirmar';
     if(typeof entry.percent==='object')return entry.percent.min.toFixed(2).replace('.',',')+'% a '+entry.percent.max.toFixed(2).replace('.',',')+'%';
-    var s=entry.percent.toFixed(2).replace('.',',')+'%';
+    var s=(isBand(entry)?'faixa ':'')+entry.percent.toFixed(2).replace('.',',')+'%';
     if(typeof entry.fixed==='number'&&entry.fixed>0)s+=' + R$ '+entry.fixed.toFixed(2).replace('.',',');
     if(entry.monthlySurchargePercent!=null)s+=' + '+entry.monthlySurchargePercent.toFixed(2).replace('.',',')+'%/mês';
     return s;
   }
   window.EDDU_GATEWAY_RATES={
     meta:META,registry:REGISTRY,
-    installmentsMatch:installmentsMatch,isComputable:isComputable,
+    installmentsMatch:installmentsMatch,isBand:isBand,isComputable:isComputable,
     estimateFromEntry:estimateFromEntry,simulationOptions:simulationOptions,
     modalityLabel:modalityLabel,percentLabel:percentLabel
   };

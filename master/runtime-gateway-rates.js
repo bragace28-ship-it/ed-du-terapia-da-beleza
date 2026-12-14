@@ -565,11 +565,11 @@ var REGISTRY=[
   "monthlySurchargePercent": null,
   "settlement": "não registrado",
   "source": "tabela-consolidada-20261213",
-  "status": "confirmada",
+  "status": "pendente",
   "manual": true,
   "chargeable": false,
   "operative": false,
-  "note": "Percentual único da faixa 2x–6x na tabela consolidada."
+  "note": "Faixa 2x–6x da tabela consolidada. Faixa assim costuma ser só a base, sem acréscimo de parcelamento (o PagBank Maquininha traz 1,69%/mês separado); fora da coroa do ranking até confirmar no painel se já inclui o parcelamento."
  },
  {
   "id": "asaas-tap-credit-7-12",
@@ -586,11 +586,11 @@ var REGISTRY=[
   "monthlySurchargePercent": null,
   "settlement": "não registrado",
   "source": "tabela-consolidada-20261213",
-  "status": "confirmada",
+  "status": "pendente",
   "manual": true,
   "chargeable": false,
   "operative": false,
-  "note": "Percentual único da faixa 7x–12x na tabela consolidada."
+  "note": "Faixa 7x–12x da tabela consolidada. Faixa assim costuma ser só a base, sem acréscimo de parcelamento; tratada como custo total coroaria o ranking parcelado (10x completo: R$ 3.609,59 × R$ 3.344,16 do NuTap). Fora da coroa até validar no painel."
  },
  {
   "id": "asaas-checkout-pix-nao-utilizar",
@@ -1343,8 +1343,11 @@ var REGISTRY=[
     if(typeof entry.installments==='number')return entry.installments===n;
     return n>=entry.installments.min&&n<=entry.installments.max;
   }
+  function isBand(entry){return entry.installments!=null&&typeof entry.installments==='object';}
+  /* Taxa em faixa pode ser só a base sem acréscimo de parcelamento:
+     pendente e fora da coroa do ranking até validar no painel. */
   function isComputable(entry){
-    return typeof entry.percent==='number'&&isFinite(entry.percent)&&entry.monthlySurchargePercent==null;
+    return typeof entry.percent==='number'&&isFinite(entry.percent)&&entry.monthlySurchargePercent==null&&!isBand(entry);
   }
   function estimateFromEntry(amount,entry){
     if(!entry||!isComputable(entry))return null;
@@ -1388,14 +1391,14 @@ var REGISTRY=[
   function percentLabel(entry){
     if(entry.percent==null)return 'taxa a confirmar';
     if(typeof entry.percent==='object')return entry.percent.min.toFixed(2).replace('.',',')+'% a '+entry.percent.max.toFixed(2).replace('.',',')+'%';
-    var s=entry.percent.toFixed(2).replace('.',',')+'%';
+    var s=(isBand(entry)?'faixa ':'')+entry.percent.toFixed(2).replace('.',',')+'%';
     if(typeof entry.fixed==='number'&&entry.fixed>0)s+=' + R$ '+entry.fixed.toFixed(2).replace('.',',');
     if(entry.monthlySurchargePercent!=null)s+=' + '+entry.monthlySurchargePercent.toFixed(2).replace('.',',')+'%/mês';
     return s;
   }
   window.EDDU_GATEWAY_RATES={
     meta:META,registry:REGISTRY,
-    installmentsMatch:installmentsMatch,isComputable:isComputable,
+    installmentsMatch:installmentsMatch,isBand:isBand,isComputable:isComputable,
     estimateFromEntry:estimateFromEntry,simulationOptions:simulationOptions,
     modalityLabel:modalityLabel,percentLabel:percentLabel
   };
