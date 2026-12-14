@@ -501,3 +501,28 @@ if (!assistantRuntimeSource.includes('bottom:calc(154px + env(safe-area-inset-bo
     assistantRuntimeSource.includes('#eddu-assistant-fab{position:fixed;left:14px;bottom:18px'))
   throw new Error('Assistant FAB must float above the 142px bottom nav, never covering Início/Agenda.');
 console.log('Invoice reading fix + assistant FAB above bottom nav QA: PASS');
+// Conciliação bancária + histórico (dez/2026): extrato OFX/CSV/PDF/foto
+// lido no aparelho, revisão antes de confirmar, histórico acumulado no
+// Neon sem duplicar e divergência visível dos dois lados.
+const bankRuntimeSource = await readFile('master/runtime-bank-reconciliation.js','utf8');
+const bankApiSource = await readFile('functions/api/bank-reconciliation.js','utf8');
+const bankLibSource = await readFile('functions/api/_lib/bank-reconciliation.js','utf8');
+const navigationHardeningSource = await readFile('master/runtime-navigation-hardening.js','utf8');
+if (!html.includes('EDDU_BANK_RECONCILIATION_RUNTIME_READY') || !html.includes('bankReconciliation') ||
+    !bankRuntimeSource.includes('CONCILIAÇÃO BANCÁRIA E HISTÓRICO') ||
+    !navigationHardeningSource.includes("'bankReconciliation'")) {
+  throw new Error('Bank reconciliation runtime must be in the artifact, reachable from Financeiro and behind the finance PIN routes.');
+}
+if (!bankLibSource.includes('parseOFX') || !bankLibSource.includes('parseCSV') ||
+    !bankLibSource.includes('dedupeKey') || !bankLibSource.includes('matchEntries') ||
+    !bankApiSource.includes("type='bank_statement'") ||
+    !bankApiSource.includes("metadata->>'dedupe_key'")) {
+  throw new Error('Statement import must parse OFX/CSV, dedupe re-uploads and store history in Neon.');
+}
+if (!bankRuntimeSource.includes('Sem correspondente no app') ||
+    !bankRuntimeSource.includes('No app, sem correspondente no extrato') ||
+    !bankRuntimeSource.includes('Transferência entre contas') ||
+    !bankRuntimeSource.includes('nada vira histórico sem a sua confirmação')) {
+  throw new Error('Reconciliation states must be honest: matched, statement-only, app-only divergence, own-account transfers.');
+}
+console.log('Bank reconciliation + history (statement upload, dedupe, matching) QA: PASS');
