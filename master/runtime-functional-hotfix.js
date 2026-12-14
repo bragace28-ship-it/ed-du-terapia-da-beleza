@@ -143,31 +143,26 @@
     write(key,list);toastF('✓ Fatura carregada e registrada');if(typeof render==='function')render('cardInvoices');
   };
 
-  /* 8. Gateway: complete 1x–24x table for each configured provider. */
-  const rates={
-    PagBank:{pix:.0099,card:{1:.0299,2:.0349,3:.0399,4:.0449,5:.0499,6:.0549,7:.0599,8:.0649,9:.0699,10:.0749,11:.0799,12:.0849,13:.0899,14:.0949,15:.0999,16:.1049,17:.1099,18:.1149,19:.1199,20:.1249,21:.1299,22:.1349,23:.1399,24:.1449}},
-    Asaas:{pix:.0089,card:{1:.0299,2:.0339,3:.0379,4:.0419,5:.0459,6:.0499,7:.0529,8:.0559,9:.0589,10:.0609,11:.0629,12:.0629,13:.0689,14:.0729,15:.0769,16:.0809,17:.0849,18:.0889,19:.0929,20:.0969,21:.1009,22:.1049,23:.0999,24:.0989}},
-    Stripe:{pix:0,card:{1:.0299,2:.0349,3:.0399,4:.0449,5:.0499,6:.0549,7:.0599,8:.0649,9:.0699,10:.0749,11:.0799,12:.0849,13:.0899,14:.0949,15:.0999,16:.1049,17:.1099,18:.1149,19:.1199,20:.1249,21:.1299,22:.1349,23:.1399,24:.1449}}
-  };
-  function gatewayTable(provider){
-    const r=rates[provider];
-    return '<div class="card"><h3>'+provider+'</h3><div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse"><thead><tr><th style="text-align:left;padding:8px">Parcelas</th><th style="text-align:right;padding:8px">Taxa</th></tr></thead><tbody>'+
-      Object.keys(r.card).map(n=>'<tr><td style="padding:6px 8px">'+n+'x</td><td style="padding:6px 8px;text-align:right">'+(r.card[n]*100).toFixed(2).replace('.',',')+'%</td></tr>').join('')+
-      '</tbody></table></div><div class="sub" style="margin-top:8px">PIX: '+(r.pix*100).toFixed(2).replace('.',',')+'%</div></div>';
-  }
+  /* 8. Gateway: registro único oficial de taxas (dez/2026). As progressões
+     inventadas 1x-24x foram removidas; esta tela lê o mesmo registro do
+     backend (window.EDDU_GATEWAY_RATES). Conflito/lacuna = pendente. */
   views.gatewaySettings=()=>{
-    const selected=read('eddu_v46_gateway_choice',{provider:'Asaas',installments:1,amount:120});
-    return '<h2>Smart Gateway</h2><p class="sub">Tabela completa por número de parcelas. Selecione exatamente a quantidade usada na simulação.</p>'+
-      '<div class="card"><label>Valor</label><input id="gwAmount" type="number" step="0.01" value="'+Number(selected.amount||120)+'">'+
-      '<label>Gateway</label><select id="gwProvider">'+Object.keys(rates).map(p=>'<option '+(p===selected.provider?'selected':'')+'>'+p+'</option>').join('')+'</select>'+
-      '<label>Parcelas</label><select id="gwInstallments">'+Object.keys(rates.Asaas.card).map(n=>'<option value="'+n+'" '+(Number(n)===Number(selected.installments)?'selected':'')+'>'+n+'x</option>').join('')+'</select>'+
-      '<button class="btn primary full" onclick="v46CalcGateway()">Calcular taxa e líquido</button><div id="gwResult"></div></div>'+
-      Object.keys(rates).map(gatewayTable).join('')+'<button class="btn full" onclick="openSheet(&quot;finance&quot;)">← Financeiro</button>';
+    const reg=window.EDDU_GATEWAY_RATES;
+    if(!reg)return '<h2>Smart Gateway</h2><p class="sub">Registro de taxas não carregado. Recarregue o aplicativo.</p><button class="btn full" onclick="openSheet(&quot;finance&quot;)">← Financeiro</button>';
+    return '<h2>Smart Gateway</h2><p class="sub">Simulação pelo cadastro oficial de taxas, separado por gateway e modalidade. PIX Asaas fora do app; PIX Nubank 0% (manual).</p>'+
+      '<div class="card"><label>Valor</label><input id="gwAmount" type="number" step="0.01" value="120">'+
+      '<label>Método</label><select id="gwMethod"><option value="card">Cartão de crédito</option><option value="debit">Débito</option><option value="pix">Pix</option></select>'+
+      '<label>Parcelas</label><select id="gwInstallments">'+Array.from({length:24},(_,i)=>'<option value="'+(i+1)+'">'+(i+1)+'x</option>').join('')+'</select>'+
+      '<button class="btn primary full" onclick="v46CalcGateway()">Calcular ranking líquido</button><div id="gwResult"></div></div>'+
+      '<button class="btn full" onclick="openSheet(&quot;finance&quot;)">← Financeiro</button>';
   };
   window.v46CalcGateway=function(){
-    const provider=document.getElementById('gwProvider')?.value||'Asaas',n=Math.max(1,Math.min(24,Number(document.getElementById('gwInstallments')?.value||1))),amount=Number(document.getElementById('gwAmount')?.value||0),rate=n===1?rates[provider].card[1]:rates[provider].card[n];
-    const fee=amount*rate,net=amount-fee;write('eddu_v46_gateway_choice',{provider,installments:n,amount,rate,fee,net,at:new Date().toISOString()});
-    const out=document.getElementById('gwResult');if(out)out.innerHTML='<div class="card"><div class="row"><span>Taxa '+provider+' · '+n+'x</span><b>'+((rate||0)*100).toFixed(2).replace('.',',')+'%</b></div><div class="row"><span>Taxa estimada</span><b>'+money(fee)+'</b></div><div class="row"><span>Líquido estimado</span><b>'+money(net)+'</b></div></div>';
+    const reg=window.EDDU_GATEWAY_RATES,out=document.getElementById('gwResult');
+    if(!reg||!out)return;
+    const amount=Number(document.getElementById('gwAmount')?.value||0),method=document.getElementById('gwMethod')?.value||'card',n=method==='card'?Math.max(1,Math.min(24,Number(document.getElementById('gwInstallments')?.value||1))):1;
+    const opts=reg.simulationOptions(amount,method,n);
+    const row=x=>'<div class="row"><span>'+esc(x.gateway)+' · '+esc(reg.modalityLabel(x))+(x.brand?' · '+esc(x.brand):'')+(x.manual?' · manual':'')+(x.status==='pendente'?' · pendente de validação':'')+'</span><b>'+esc(reg.percentLabel(x))+(x.fee_known?' · líquido '+money(x.net_amount):'')+'</b></div>';
+    out.innerHTML='<div class="card">'+(opts.ranked.length?opts.ranked.map(row).join(''):'<p class="sub">Nenhuma opção com taxa verificada.</p>')+(opts.pending.length?'<h3>Pendentes de validação</h3>'+opts.pending.map(row).join(''):'')+'</div>';
   };
 
   /* 9. Valid PDF generator: opens and downloads a real application/pdf, not an HTML popup. */
