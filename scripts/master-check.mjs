@@ -46,7 +46,8 @@ const runtimeFiles=[
   'master/runtime-visitor-reference.js',
   'master/runtime-agenda-aprovacoes.js',
   'master/runtime-acabamento.js',
-  'master/runtime-correcoes.js'
+  'master/runtime-correcoes.js',
+  'master/runtime-bank-reconciliation.js'
 ];
 
 const apiFiles=[
@@ -61,6 +62,8 @@ const apiFiles=[
   'functions/api/client/link.js',
   'functions/api/client/dashboard.js',
   'functions/api/payables.js',
+  'functions/api/bank-reconciliation.js',
+  'functions/api/_lib/bank-reconciliation.js',
   'functions/api/_lib/invoice-import.js',
   'functions/api/_lib/payables-analysis.js',
   'functions/api/drive/photo-upload.js',

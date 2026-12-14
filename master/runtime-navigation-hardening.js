@@ -4,7 +4,7 @@
 (function(){
   'use strict';
   const CLIENT_ROUTES=new Set(['agenda','booking','appointments','documents','payments','clientReferral','loyalty','giftCard','receipt','termClient','clientAnamnesis','clientHistory','command','gatewayRanking','cardDetails','tapOn']);
-  const FINANCE_ROUTES=new Set(['finance','financialReports33','dre33','reconciliation33','payables','receivables','newPayable33','ocrConfirm33','recurringPayable33','cardInvoice33','newReceivable33','commissionsFinance','openFinance','gatewaySettings','cardInvoices']);
+  const FINANCE_ROUTES=new Set(['finance','financialReports33','dre33','reconciliation33','payables','receivables','newPayable33','ocrConfirm33','recurringPayable33','cardInvoice33','newReceivable33','commissionsFinance','openFinance','gatewaySettings','cardInvoices','bankReconciliation']);
 
   function getView(route){
     try{

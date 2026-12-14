@@ -1,0 +1,229 @@
+/* ED & DU — Conciliação bancária + histórico financeiro (dez/2026).
+   O extrato é lido NO APARELHO (OFX/CSV/PDF/foto) e só vira histórico
+   depois da revisão e confirmação do Carlos. Cada movimentação fica
+   guardada no Neon em financial_transactions (type='bank_statement',
+   status='statement' para não misturar com o fluxo de caixa do app;
+   valor com sinal, saldo, conta e chave de deduplicação no metadata).
+   Subir o mesmo período de novo não duplica. A conciliação casa as
+   movimentações com pagamentos de comandas/gateways e contas pagas;
+   o que não casa aparece dos dois lados como divergência registrada.
+   Sem DDL novo: usa a tabela financeira que já existe em produção. */
+import { neon } from '@neondatabase/serverless';
+import { getNeonAuthUser } from './_lib/neon-jwt.js';
+import {
+  BANK_ACCOUNTS, CLASSIFICATIONS, validateStatementImport,
+  matchEntries, entryState, computeHistoryAnalysis
+} from './_lib/bank-reconciliation.js';
+
+const json = (body, status = 200) => Response.json(body, { status, headers: { 'Cache-Control': 'no-store, private', 'Vary': 'Cookie, Authorization', 'X-Content-Type-Options': 'nosniff' } });
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const clean = value => String(value ?? '').trim();
+
+async function applicationUser(sql, auth) {
+  const rows = await sql`SELECT id,auth_user_id,name,email,role,status,permissions
+    FROM public.app_users
+    WHERE auth_user_id=${auth.id} OR lower(email)=${auth.email}
+    ORDER BY CASE WHEN auth_user_id=${auth.id} THEN 0 ELSE 1 END LIMIT 2`;
+  if (rows.length !== 1) return null;
+  let user = rows[0];
+  if (!['active', 'ativo'].includes(String(user.status || '').toLowerCase())) return null;
+  if (user.auth_user_id && String(user.auth_user_id) !== auth.id) return null;
+  if (!user.auth_user_id) {
+    const linked = await sql`UPDATE public.app_users SET auth_user_id=${auth.id},updated_at=now()
+      WHERE id=${user.id} AND auth_user_id IS NULL
+      RETURNING id,auth_user_id,name,email,role,status,permissions`;
+    if (linked.length !== 1) return null;
+    user = linked[0];
+  }
+  return user;
+}
+function canManageFinance(user) {
+  if (['admin', 'owner', 'super_admin', 'administrator'].includes(String(user?.role || '').toLowerCase())) return true;
+  const p = user?.permissions;
+  if (Array.isArray(p)) return p.includes('*') || p.includes('finance') || p.includes('finance.*') || p.includes('payables');
+  return !!(p && typeof p === 'object' && (p['*'] === true || p.finance === true || p['finance.*'] === true || p.payables === true || p.finance?.create === true || p.finance?.read === true || p.finance?.update === true));
+}
+function validOrigin(request) {
+  const origin = request.headers.get('Origin');
+  try { return !!origin && new URL(origin).origin === new URL(request.url).origin; } catch { return false; }
+}
+async function context(request, env) {
+  if (!env.NEON_DATABASE_URL) throw Object.assign(new Error('DATABASE_NOT_CONFIGURED'), { status: 503 });
+  const auth = await getNeonAuthUser(request, env);
+  if (!auth) throw Object.assign(new Error('UNAUTHORIZED'), { status: 401 });
+  const sql = neon(env.NEON_DATABASE_URL);
+  const user = await applicationUser(sql, auth);
+  if (!user || !canManageFinance(user)) throw Object.assign(new Error('FORBIDDEN'), { status: 403 });
+  return { sql, auth, user };
+}
+
+function rowToEntry(row) {
+  const meta = row.metadata || {};
+  return {
+    id: row.id,
+    account: meta.account || '',
+    date: String(row.paid_at || row.due_date || '').slice(0, 10),
+    description: row.description,
+    amount: Number(meta.signed_amount ?? (row.direction === 'out' ? -row.amount : row.amount)),
+    balance: meta.balance === null || meta.balance === undefined ? null : Number(meta.balance),
+    bank_id: meta.bank_id || null,
+    classification: meta.classification || row.category || 'outro',
+    dedupe_key: meta.dedupe_key || row.id,
+    source_file: meta.source_file || null,
+    imported_at: row.created_at
+  };
+}
+
+async function loadEntries(sql, account) {
+  const rows = account
+    ? await sql`SELECT id,description,amount,direction,paid_at,due_date,category,metadata,created_at
+        FROM public.financial_transactions
+        WHERE type='bank_statement' AND metadata->>'account'=${account}
+        ORDER BY paid_at DESC NULLS LAST, created_at DESC LIMIT 5000`
+    : await sql`SELECT id,description,amount,direction,paid_at,due_date,category,metadata,created_at
+        FROM public.financial_transactions
+        WHERE type='bank_statement'
+        ORDER BY paid_at DESC NULLS LAST, created_at DESC LIMIT 5000`;
+  return rows.map(rowToEntry);
+}
+
+/* Registros do app para casar: pagamentos quitados (comandas/gateways/
+   PDV manual) e contas a pagar pagas, nos últimos 13 meses. */
+async function loadAppRecords(sql) {
+  const payments = await sql`
+    SELECT p.id, p.amount, p.paid_at, p.gateway, p.method,
+      COALESCE(c.name,'') AS client_name
+    FROM public.payments p
+    LEFT JOIN public.clients c ON c.id=p.client_id
+    WHERE upper(p.status) IN ('PAID','RECEIVED','CONFIRMED','PAYED','SETTLED','PAGO','PAGA')
+      AND p.paid_at IS NOT NULL
+      AND p.paid_at >= (now() - INTERVAL '13 months')
+    ORDER BY p.paid_at ASC LIMIT 5000`;
+  const payablePayments = await sql`
+    SELECT pp.id, pp.amount, pp.paid_at, pp.method, pa.description AS payable_description
+    FROM public.payable_payments pp
+    JOIN public.payables pa ON pa.id=pp.payable_id
+    WHERE pp.paid_at >= (now() - INTERVAL '13 months')
+    ORDER BY pp.paid_at ASC LIMIT 5000`;
+  return [
+    ...payments.map(p => ({
+      kind: 'payment', id: p.id, date: String(p.paid_at).slice(0, 10),
+      amount: Number(p.amount),
+      description: ['Pagamento', p.gateway || p.method || '', p.client_name].filter(Boolean).join(' · ')
+    })),
+    ...payablePayments.map(p => ({
+      kind: 'payable_payment', id: p.id, date: String(p.paid_at).slice(0, 10),
+      amount: Number(p.amount),
+      description: 'Conta paga · ' + (p.payable_description || '')
+    }))
+  ];
+}
+
+function reconcile(entries, appRecords) {
+  const { matchedByKey, unmatchedApp } = matchEntries(entries, appRecords);
+  const decorated = entries.map(entry => {
+    const matched = matchedByKey.get(entry.dedupe_key) || null;
+    return { ...entry, state: entryState(entry, matched), matched };
+  });
+  const counts = { conciliado: 0, sem_correspondente: 0, transferencia: 0 };
+  for (const e of decorated) counts[e.state] = (counts[e.state] || 0) + 1;
+  return { entries: decorated, unmatched_app: unmatchedApp, counts };
+}
+
+async function history(sql, url) {
+  const accountParam = clean(url.searchParams.get('account'));
+  const account = BANK_ACCOUNTS.includes(accountParam) ? accountParam : null;
+  const refParam = clean(url.searchParams.get('ref')).slice(0, 10);
+  const reference = /^\d{4}-\d{2}-\d{2}$/.test(refParam) ? refParam : new Date().toISOString().slice(0, 10);
+  const [entries, appRecords] = await Promise.all([loadEntries(sql, account), loadAppRecords(sql)]);
+  const { entries: decorated, unmatched_app, counts } = reconcile(entries, appRecords);
+  return {
+    account: account || 'Todas',
+    accounts: BANK_ACCOUNTS,
+    entries: decorated,
+    unmatched_app,
+    counts,
+    analysis: computeHistoryAnalysis(entries, reference)
+  };
+}
+
+async function importStatement(sql, auth, body) {
+  const { account, filename, entries } = validateStatementImport(body);
+  const importId = crypto.randomUUID();
+  const rows = entries.map(e => ({
+    description: e.description,
+    amount: Math.abs(e.amount),
+    direction: e.amount >= 0 ? 'in' : 'out',
+    date: e.date,
+    category: e.classification,
+    metadata: {
+      kind: 'bank_statement', account, dedupe_key: e.dedupe_key,
+      bank_id: e.bank_id, signed_amount: e.amount, balance: e.balance,
+      classification: e.classification, source_file: filename,
+      import_id: importId, created_by: auth.id
+    }
+  }));
+  const result = await sql`
+    WITH incoming AS (
+      SELECT * FROM jsonb_to_recordset(${JSON.stringify(rows)}::jsonb)
+        AS x(description text, amount numeric, direction text, date date, category text, metadata jsonb)
+    ), inserted AS (
+      INSERT INTO public.financial_transactions(type,direction,description,amount,due_date,paid_at,status,category,metadata,created_by)
+      SELECT 'bank_statement', i.direction, i.description, i.amount, i.date, i.date, 'statement', i.category, i.metadata, ${auth.id}
+      FROM incoming i
+      WHERE NOT EXISTS (
+        SELECT 1 FROM public.financial_transactions f
+        WHERE f.type='bank_statement' AND f.metadata->>'dedupe_key' = i.metadata->>'dedupe_key'
+      )
+      RETURNING id
+    )
+    SELECT (SELECT count(*) FROM incoming)::int AS received,
+           (SELECT count(*) FROM inserted)::int AS inserted`;
+  const received = result[0]?.received ?? entries.length;
+  const inserted = result[0]?.inserted ?? 0;
+  return {
+    account, filename, import_id: importId,
+    received, inserted, duplicates: received - inserted
+  };
+}
+
+async function classifyEntry(sql, auth, body) {
+  const id = String(body.id || '');
+  const classification = clean(body.classification);
+  if (!UUID.test(id)) throw new Error('Movimentação inválida para classificar.');
+  if (!CLASSIFICATIONS.includes(classification)) throw new Error('Classificação inválida.');
+  const rows = await sql`
+    UPDATE public.financial_transactions
+    SET category=${classification},
+        metadata=COALESCE(metadata,'{}'::jsonb) || jsonb_build_object(
+          'classification', ${classification},
+          'classified_by', ${auth.id},
+          'classified_at', now()),
+        updated_at=now()
+    WHERE id=${id} AND type='bank_statement'
+    RETURNING id,description,amount,direction,paid_at,due_date,category,metadata,created_at`;
+  if (!rows.length) throw new Error('Movimentação não encontrada no histórico.');
+  return rowToEntry(rows[0]);
+}
+
+export async function onRequest({ request, env }) {
+  const method = request.method.toUpperCase();
+  if (!['GET', 'POST'].includes(method)) return json({ ok: false, error: 'METHOD_NOT_ALLOWED' }, 405);
+  if (method !== 'GET' && !validOrigin(request)) return json({ ok: false, error: 'INVALID_ORIGIN' }, 403);
+  try {
+    const { sql, auth } = await context(request, env);
+    if (method === 'GET') {
+      return json({ ok: true, history: await history(sql, new URL(request.url)) });
+    }
+    let body = {};
+    try { body = await request.json(); } catch { return json({ ok: false, error: 'INVALID_BODY' }, 400); }
+    if (body.action === 'import') return json({ ok: true, import: await importStatement(sql, auth, body) }, 201);
+    if (body.action === 'classify') return json({ ok: true, entry: await classifyEntry(sql, auth, body) });
+    return json({ ok: false, error: 'Ação desconhecida.' }, 400);
+  } catch (error) {
+    const message = String(error?.message || error);
+    const status = error?.status || (['UNAUTHORIZED', 'FORBIDDEN'].includes(message) ? (message === 'UNAUTHORIZED' ? 401 : 403) : 400);
+    console.error('EDDU_BANK_RECONCILIATION_API_ERROR', message);
+    return json({ ok: false, error: message }, status);
+  }
+}
