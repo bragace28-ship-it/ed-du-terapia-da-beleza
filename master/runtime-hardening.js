@@ -114,12 +114,21 @@ window.v46AnalyzeCardInvoice=window.v46StoreCardInvoiceFile;
 var oldCardView=window.views?.cardInvoices;
 if(window.views&&typeof oldCardView==='function')window.views.cardInvoices=function(){return String(oldCardView()).replace(/onclick="v46AnalyzeCardInvoice\(\)"/g,'onclick="v46StoreCardInvoiceFile()"')};
 
-var gatewayRates={PagBank:{pix:0.0099,1:0.0299,12:0.0849,24:0.1449},Asaas:{pix:0.0089,1:0.0299,12:0.0629,24:0.0989},Stripe:{pix:null,1:0.0299,12:0.0699,24:null}};
-function rateCell(g,n){var r=gatewayRates[g]?.[n];return r==null?'—':(r*100).toFixed(2).replace('.',',')+'%'}
+/* Taxas dez/2026: registro único oficial (window.EDDU_GATEWAY_RATES).
+   A tabela local antiga foi removida para não divergir do cadastro. */
 window.v46GatewayTable=function(){
-  return '<h2>Smart Gateway — tabela completa</h2><p class="sub">Selecione exatamente a quantidade de parcelas. “—” significa taxa não cadastrada/verificada para aquele gateway; nenhuma outra parcela será usada como substituta.</p><div class="card"><label>Parcelas</label><select id="v46GwInst" onchange="renderGatewayRateRows()">'+[1,2,3,4,5,6,7,8,9,10,11,12,18,24].map(function(n){return '<option value="'+n+'">'+n+'x</option>'}).join('')+'</select></div><div id="v46GatewayRows"></div><div class="card"><b>Taxas homologadas disponíveis</b><p class="sub">PagBank: Pix 0,99%, 1x 2,99%, 12x 8,49%, 24x 14,49%. Asaas: Pix 0,89%, 1x 2,99%, 12x 6,29%, 24x 9,89%. Stripe: 1x 2,99%, 12x 6,99%.</p></div><button class="btn full" onclick="openSheet(\'gatewaySettings\')">← Smart Gateway</button>'
+  return '<h2>Smart Gateway — cadastro oficial de taxas</h2><p class="sub">Taxas separadas por gateway e modalidade (tabela consolidada de 13/12/2026). PIX Asaas não é utilizado neste aplicativo; PIX Nubank 0% (manual). Pendentes de validação aparecem sem líquido estimado.</p><div class="card"><label>Método</label><select id="v46GwMethod" onchange="renderGatewayRateRows()"><option value="card">Cartão de crédito</option><option value="debit">Débito</option><option value="pix">Pix</option></select><label>Parcelas</label><select id="v46GwInst" onchange="renderGatewayRateRows()">'+[1,2,3,4,5,6,7,8,9,10,11,12,18,24].map(function(n){return '<option value="'+n+'">'+n+'x</option>'}).join('')+'</select></div><div id="v46GatewayRows"></div><button class="btn full" onclick="openSheet(\'gatewaySettings\')">← Smart Gateway</button>'
 };
-window.renderGatewayRateRows=function(){var n=Number(document.getElementById('v46GwInst')?.value||1),out=document.getElementById('v46GatewayRows');if(!out)return;out.innerHTML='<div class="card"><table style="width:100%;border-collapse:collapse"><thead><tr><th style="text-align:left;padding:8px">Gateway</th><th style="padding:8px">Taxa '+n+'x</th><th style="padding:8px">Situação</th></tr></thead><tbody>'+Object.keys(gatewayRates).map(function(g){var r=rateCell(g,n);return '<tr><td style="padding:8px"><b>'+g+'</b></td><td style="padding:8px;text-align:right">'+r+'</td><td style="padding:8px">'+(r==='—'?'Cadastrar/verificar':'Disponível')+'</td></tr>'}).join('')+'</tbody></table></div>'};
+window.renderGatewayRateRows=function(){
+  var out=document.getElementById('v46GatewayRows');if(!out)return;
+  var reg=window.EDDU_GATEWAY_RATES;
+  if(!reg){out.innerHTML='<div class="card"><p class="sub">Registro de taxas não carregado.</p></div>';return;}
+  var method=document.getElementById('v46GwMethod')?.value||'card';
+  var n=method==='card'?Number(document.getElementById('v46GwInst')?.value||1):1;
+  var opts=reg.simulationOptions(100,method,n);
+  var row=function(x,pending){return '<tr><td style="padding:8px"><b>'+esc(x.gateway)+'</b> · '+esc(reg.modalityLabel(x))+(x.brand?' · '+esc(x.brand):'')+'</td><td style="padding:8px;text-align:right">'+esc(reg.percentLabel(x))+'</td><td style="padding:8px">'+(pending?'Pendente de validação':(x.manual?'Manual — confirmação na mão':'Online'))+'</td></tr>'};
+  out.innerHTML='<div class="card"><table style="width:100%;border-collapse:collapse"><thead><tr><th style="text-align:left;padding:8px">Gateway · modalidade</th><th style="padding:8px">Taxa</th><th style="padding:8px">Situação</th></tr></thead><tbody>'+opts.ranked.map(function(x){return row(x,false)}).join('')+opts.pending.map(function(x){return row(x,true)}).join('')+'</tbody></table></div>';
+};
 if(window.views)window.views.gatewayRankingV46=window.v46GatewayTable;
 
 var css=document.createElement('style');css.textContent='#shade.show{z-index:100000!important}#shade.show .sheet{position:relative!important;z-index:100001!important;margin-top:0!important;max-height:calc(100vh - 24px)!important;overflow:auto!important}#shade.show .close{position:sticky!important;top:8px!important;right:8px!important;z-index:100010!important;float:right!important}.sheet-open #shade{z-index:100000!important}.sheet-open #client header,.sheet-open #professional header,.sheet-open .topbar,.sheet-open .app-header{z-index:1!important}';document.head.appendChild(css);

@@ -1,6 +1,7 @@
 import { neon } from '@neondatabase/serverless';
 import { getNeonAuthUser } from './_lib/neon-jwt.js';
 import { gatewayReference, gatewayReferenceLong } from './_lib/gateway-reference.js';
+import { operativeRate, onlineChargeableGateways, manualAlternatives } from './_lib/gateway-rates.js';
 const json=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store, private','Vary':'Cookie, Authorization'}});
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const clean=v=>String(v??'').trim();
@@ -21,15 +22,12 @@ function canCharge(u){
  const p=u.permissions;if(Array.isArray(p))return p.includes('*')||p.includes('commands')||p.includes('finance')||p.includes('commands.create')||p.includes('finance.create');
  return !!(p&&typeof p==='object'&&(p['*']===true||p.commands===true||p.finance===true||p['commands.create']===true||p['finance.create']===true));
 }
-/* Rates recovered from the approved V46 hardening commit (2026-09-30).
-   Only explicitly verified installment points are used; missing points remain unknown.
-   No fixed fee was recorded in that approved table. */
-const VERIFIED_GATEWAY_RATES={
- PagBank:{pix:0.99,credit:{1:2.99,12:8.49,24:14.49}},
- Asaas:{pix:0.89,credit:{1:2.99,12:6.29,24:9.89}},
- Stripe:{credit:{1:2.99,12:6.99}},
- PicPay:{}
-};
+/* Taxas: registro único oficial em _lib/gateway-rates.js (tabela consolidada
+   do Carlos, 13/12/2026). A estimativa do checkout usa a taxa 'operative' do
+   registro; divergências com a tabela consolidada ficam marcadas 'pendente'
+   no registro e nunca substituem a operativa sem validação. Decisões do
+   Carlos: PIX Asaas fora do app; PIX Nubank 0% (manual); PicPay desabilitado
+   até token/webhook + validação das taxas conflitantes. */
 function enabled(env,g){
  if(g==='PagBank')return !!String(env.PAGBANK_TOKEN||'').trim();
  if(g==='Stripe')return !!String(env.STRIPE_SECRET_KEY||'').trim();
@@ -42,13 +40,14 @@ function estimate(amount,gateway,method,installments,env){
  const kind=method==='pix'?'PIX':method==='debit_card'?'DEBIT':installments===1?'CREDIT':'CREDIT_INSTALLMENT';
  const configured=env[prefix+'_FEE_'+kind+'_PERCENT'];
  const fixedConfigured=env[prefix+'_FEE_'+kind+'_FIXED'];
- const table=VERIFIED_GATEWAY_RATES[gateway]||{};
- const verified=method==='pix'?table.pix:method==='debit_card'?null:table.credit?.[installments];
+ const rate=operativeRate(gateway,method,installments);
+ const verified=rate&&typeof rate.percent==='number'?rate.percent:null;
  const pct=configured!==undefined&&String(configured).trim()!==''?Number(configured):verified;
- const fixed=fixedConfigured!==undefined&&String(fixedConfigured).trim()!==''?Number(fixedConfigured):0;
- if(pct==null||!Number.isFinite(pct)||pct<0||!Number.isFinite(fixed)||fixed<0)return {fee_known:false,fee_percent:null,fee_amount:null,net_amount:null,fee_source:'not_verified_for_method_or_installment'};
+ const fixed=fixedConfigured!==undefined&&String(fixedConfigured).trim()!==''?Number(fixedConfigured):(rate&&typeof rate.fixed==='number'?rate.fixed:0);
+ const registryFields=rate?{modality:rate.modality,manual:false,chargeable:true,settlement:rate.settlement,rate_status:rate.status,rate_source:rate.source,rate_id:rate.id}:{modality:'checkout',manual:false,chargeable:true};
+ if(pct==null||!Number.isFinite(pct)||pct<0||!Number.isFinite(fixed)||fixed<0)return {fee_known:false,fee_percent:null,fee_amount:null,net_amount:null,fee_source:'not_verified_for_method_or_installment',...registryFields};
  const fee=money(amount*pct/100+fixed);
- return {fee_known:true,fee_percent:pct,fee_amount:fee,net_amount:money(amount-fee),fixed_fee_amount:fixed,fee_source:configured!==undefined&&String(configured).trim()!==''?'cloudflare_environment':'historically_verified_rate'};
+ return {fee_known:true,fee_percent:pct,fee_amount:fee,net_amount:money(amount-fee),fixed_fee_amount:fixed,fee_source:configured!==undefined&&String(configured).trim()!==''?'cloudflare_environment':'gateway_rates_registry',...registryFields};
 }
 async function createPagBank({env,origin,commandId,amount,method,installments,customer,reference}){
   const token=String(env.PAGBANK_TOKEN||'').trim(),base=String(env.PAGBANK_API_BASE||'https://api.pagseguro.com').trim().replace(/\/$/,'');
@@ -100,9 +99,14 @@ export async function onRequestGet({request,env}){
  const sql=neon(env.NEON_DATABASE_URL),user=await applicationUser(sql,auth);if(!user||!canCharge(user))return json({ok:false,error:'FORBIDDEN'},403);
  const amount=money(u.searchParams.get('amount')),method=clean(u.searchParams.get('method')||'pix').toLowerCase(),installments=Math.max(1,Math.min(12,Number(u.searchParams.get('installments'))||1));
  if(!(amount>0)||!['pix','debit_card','card'].includes(method))return json({ok:false,error:'amount/method inválido'},400);
- const candidates=method==='debit_card'?[]:method==='pix'?['PagBank','Asaas']:installments>1?['PagBank','Asaas']:['PagBank','Asaas','Stripe'];
+ /* Candidatos online vêm do registro único: PIX só PagBank (PIX Asaas fora
+    por decisão do Carlos), cartão 1x PagBank/Asaas/Stripe, parcelado
+    PagBank/Asaas. Alternativas manuais (NuTap, Link, Tap, maquininha) vão
+    separadas e identificadas — confirmação na mão, sem cobrança automática. */
+ const candidates=onlineChargeableGateways(method,installments);
  const ranking=candidates.map(g=>({gateway:g,available:enabled(env,g),...estimate(amount,g,method,installments,env)})).filter(x=>x.available).sort((a,b)=>a.fee_known!==b.fee_known?(a.fee_known?-1:1):(b.net_amount??0)-(a.net_amount??0)).map((x,i)=>({...x,position:i+1}));
- return json({ok:true,method,installments,currency:'BRL',ranking,generated_at:new Date().toISOString()});
+ const manual_alternatives=manualAlternatives(amount,method,installments);
+ return json({ok:true,method,installments,currency:'BRL',ranking,manual_alternatives,generated_at:new Date().toISOString()});
 }
 export async function onRequestPost({request,env}){
  if(!env.NEON_DATABASE_URL)return json({ok:false,error:'NEON_DATABASE_URL não configurada'},503);
@@ -118,7 +122,8 @@ export async function onRequestPost({request,env}){
  if(provider==='PicPay')return json({ok:false,error:'PicPay permanece desabilitado até a conclusão da tokenização e homologação do checkout.'},409);
  if(method==='card'&&![1,12].includes(installments))return json({ok:false,error:'O Smart Gateway só libera parcelamentos com taxa homologada: 1x ou 12x.'},400);
  if(method==='wallet')return json({ok:false,error:'Carteira digital ainda não está habilitada neste fluxo.'},400);
- if(method==='pix'&&!['PagBank','Asaas'].includes(provider))return json({ok:false,error:'Gateway sem PIX habilitado.'},400);
+ if(method==='pix'&&provider==='Asaas')return json({ok:false,error:'PIX Asaas não é utilizado neste aplicativo (decisão do proprietário). Use PIX PagBank ou PIX Nubank manual.'},400);
+ if(method==='pix'&&provider!=='PagBank')return json({ok:false,error:'Gateway sem PIX habilitado.'},400);
  const [existing]=await sql`SELECT * FROM public.payments WHERE idempotency_key=${idem} LIMIT 1`;
  if(existing)return json({ok:true,replayed:true,payment:existing,checkoutUrl:existing.metadata?.checkoutUrl||null,qrCode:existing.metadata?.qrCode||null});
  if(!UUID.test(commandId))return json({ok:false,error:'COMMAND_ID_INVALID'},400);
