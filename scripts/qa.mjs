@@ -434,6 +434,18 @@ if (!photoDownloadSource.includes('[foto-ref:drive:') || !photoDownloadSource.in
 if (!photoUploadSource.includes('DRIVE_NOT_CONFIGURED'))
   throw new Error('Drive photo upload must report the unconfigured state honestly.');
 console.log('Visitor booking reference photo QA: PASS');
+
+// Acabamento (dez/2026): foto/iniciais + sininho/WhatsApp do cliente,
+// espaçamento seguro e P0 CHECK da divergência.
+const acabamentoSource = await readFile('master/runtime-acabamento.js','utf8');
+const acabamentoSettlementSource = await readFile('functions/api/_lib/payment-settlement.js','utf8');
+if (!html.includes('EDDU_ACABAMENTO_RUNTIME_READY') || !acabamentoSource.includes('5511992102905'))
+  throw new Error('Acabamento runtime (client header + salon WhatsApp) is missing from the built artifact.');
+if (!acabamentoSource.includes('safe-area-inset-bottom') || !acabamentoSource.includes('eddu-gold-stat small'))
+  throw new Error('Acabamento safe-spacing rules for KPIs/tiles/sheet are missing.');
+if (!acabamentoSettlementSource.includes('edduDivergenceRecord') || acabamentoSettlementSource.includes('Math.round((divergence.paidAmount-divergence.expectedAmount)*100)/100,JSON.stringify(divergence)'))
+  throw new Error('Gateway divergence must record the absolute amount with direction in metadata (CHECK >= 0).');
+console.log('Acabamento (client header, safe spacing, divergence CHECK) QA: PASS');
 // Agenda inteligente (dez/2026): disponibilidade com descanso + aprovação do Carlos.
 const agendaAvailabilitySource = await readFile('functions/api/_lib/agenda-availability.js','utf8');
 const agendaReservationsSource = await readFile('functions/api/_lib/agenda-reservations.js','utf8');

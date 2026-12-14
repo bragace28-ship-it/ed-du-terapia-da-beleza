@@ -14,6 +14,22 @@ function hasGatewayAmount(value) {
   return value !== null && value !== undefined && String(value).trim() !== '' && Number.isFinite(Number(value));
 }
 
+// Acabamento (dez/2026): financial_transactions.amount tem CHECK >= 0.
+// Gravar a diferença com sinal violava o CHECK quando o gateway pagava a
+// menos e a divergência sumia em erro. Como no PDV manual: amount guarda
+// o módulo da divergência e o sinal/direção vão no metadata.
+export function edduDivergenceRecord(divergence) {
+  const signed = Math.round((Number(divergence.paidAmount) - Number(divergence.expectedAmount)) * 100) / 100;
+  return {
+    amount: Math.abs(signed),
+    metadata: {
+      ...divergence,
+      signedDifference: signed,
+      direction: signed < 0 ? 'paid_less' : 'paid_more'
+    }
+  };
+}
+
 export function edduAmountDiverges(expected, paid) {
   if (!hasGatewayAmount(expected) || !hasGatewayAmount(paid)) return false;
   // Tolerância de 1 centavo (arredondamento de gateway); acima disso é divergência.
@@ -101,6 +117,7 @@ export async function settlePayment({env,provider,eventId,eventType,payload,exte
  if(divergence&&Number(summary.matched)>0){
   const paidBRL=divergence.paidAmount.toFixed(2).replace('.',',');
   const expectedBRL=divergence.expectedAmount.toFixed(2).replace('.',',');
+  const record=edduDivergenceRecord(divergence);
   const detail=await sql.query(`
    WITH ins AS (
     INSERT INTO public.financial_transactions(type,direction,command_id,client_id,description,amount,status,category,metadata)
@@ -115,7 +132,7 @@ export async function settlePayment({env,provider,eventId,eventType,payload,exte
       AND auth_user_id IS NOT NULL
     RETURNING id
    ) SELECT (SELECT count(*) FROM ins)::int AS divergence_rows,(SELECT count(*) FROM note)::int AS notified_admins
-  `,[divergence.commandId,divergence.clientId,'Divergência de pagamento — '+provider+' pagou R$ '+paidBRL+', cobrado R$ '+expectedBRL+'. Comanda pendente de conferência.',Math.round((divergence.paidAmount-divergence.expectedAmount)*100)/100,JSON.stringify(divergence),'Divergência de pagamento — '+provider,'O gateway '+provider+' pagou R$ '+paidBRL+' e a comanda cobra R$ '+expectedBRL+'. O pagamento NÃO foi baixado; a comanda ficou pendente de conferência.']);
+  `,[divergence.commandId,divergence.clientId,'Divergência de pagamento — '+provider+' pagou R$ '+paidBRL+', cobrado R$ '+expectedBRL+'. Comanda pendente de conferência.',record.amount,JSON.stringify(record.metadata),'Divergência de pagamento — '+provider,'O gateway '+provider+' pagou R$ '+paidBRL+' e a comanda cobra R$ '+expectedBRL+'. O pagamento NÃO foi baixado; a comanda ficou pendente de conferência.']);
   divergenceRecorded={...(detail[0]||{divergence_rows:0,notified_admins:0}),...divergence};
  }
  return {...summary,event_recorded:Number(summary.matched)>0?1:0,amountDivergence:divergence,divergenceRecorded};
