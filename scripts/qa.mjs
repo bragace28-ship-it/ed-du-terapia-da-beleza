@@ -345,6 +345,21 @@ if (assistantRuntimeSource.includes('limite diário gratuito') || assistantRunti
 }
 console.log('Portal first paint, quick-access restoration and Workers AI wiring QA: PASS');
 
+// Varredura restante (dez/2026): botões 3D dourados + limpeza de dados
+// fictícios. O runtime aditivo precisa estar no artefato, antes do wrapper
+// de checkout, sem dado inventado nas telas tratadas.
+const varreduraSource = await readFile('master/runtime-varredura-86.js','utf8');
+if (!html.includes('EDDU_VARREDURA_86_READY') || !html.includes('eddu-varredura-botoes-css'))
+  throw new Error('Varredura runtime (gold 3D buttons + real-data views) is missing from the built MASTER artifact.');
+if (html.indexOf('EDDU_VARREDURA_86_READY') > html.indexOf('edduClientPendingCommands'))
+  throw new Error('Varredura runtime must load before the checkout wrapper so Payments history is the real base.');
+for (const token of ['Histórico de comandas','Nenhuma comanda registrada','Nenhum termo registrado','Nenhuma notificação registrada','Faturamento pago no mês','Nenhum cliente cadastrado no Neon','body.sheet-open #eddu-home-fab{top:14px'])
+  if (!varreduraSource.includes(token)) throw new Error('Varredura honest-state or gold-button marker missing: '+token);
+for (const fake of ['TESTE-EDDU-001','simular 1.850','Mariana','Juliana','Camila','Fernanda','Paula','state.points'])
+  if (varreduraSource.includes(fake)) throw new Error('Varredura runtime must not carry fictitious data: '+fake);
+if (!varreduraSource.includes('.btn.green{border:1px solid #1da851') || varreduraSource.includes('.btn.green{border:1px solid #f7e08a'))
+  throw new Error('WhatsApp/share buttons must stay green until Carlos decides otherwise.');
+console.log('Varredura gold buttons and fictitious-data cleanup QA: PASS');
 /* PDV manual (Nubank link + dinheiro): sem integração fingida, confirmação
    manual registrada, divergência nunca baixa sozinha. */
 const manualPaymentApiSource = await readFile('functions/api/manual-payments.js','utf8');
