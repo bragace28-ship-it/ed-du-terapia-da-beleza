@@ -435,6 +435,31 @@ if (!photoUploadSource.includes('DRIVE_NOT_CONFIGURED'))
   throw new Error('Drive photo upload must report the unconfigured state honestly.');
 console.log('Visitor booking reference photo QA: PASS');
 
+// Correções do teste real de 14/12/2026: senha do PDF da fatura, resposta
+// visível da IA com tentar de novo e aviso de parcela em linguagem humana.
+const correcoesRuntimeSource = await readFile('master/runtime-correcoes.js','utf8');
+if (!html.includes('EDDU_CORRECOES_RUNTIME_READY') || !html.includes('edduHumanCronToast') ||
+    !correcoesRuntimeSource.includes('Nenhuma parcela para avisar hoje.') ||
+    !correcoesRuntimeSource.includes('Aviso de parcela criado:')) {
+  throw new Error('Installment notice must be human: silent when automatic with nothing due, clear when actionable.');
+}
+if (!invoiceOcrSource.includes('edduOcrPdfPassword') ||
+    !invoiceOcrSource.includes('options.password=pdfPassword') ||
+    !invoiceOcrSource.includes("passwordEl.value=''") ||
+    !invoiceOcrSource.includes('Este PDF está protegido por senha') ||
+    !invoiceOcrSource.includes('A senha do PDF não foi aceita') ||
+    invoiceOcrSource.includes("setStatus('Não foi possível ler a fatura: '+String((e&&e.message)")) {
+  throw new Error('Invoice PDF password must be a local-only field with human Portuguese errors, never raw pdf.js English.');
+}
+if (!assistantRuntimeSource.includes("background:#fff8e1;color:#2a1245") ||
+    assistantRuntimeSource.includes(".eddu-assistant-msg.ai{align-self:flex-start;max-width:94%;background:rgba(255,255,255,.08);color:#fff") ||
+    !assistantRuntimeSource.includes('Pensando… consultando os dados do salão.') ||
+    !assistantRuntimeSource.includes('O assistente respondeu vazio desta vez') ||
+    !assistantRuntimeSource.includes('window.edduAssistantRetry') ||
+    !assistantRuntimeSource.includes('Tentar de novo')) {
+  throw new Error('Assistant answer must be readable on the light sheet, show thinking state, and offer retry on empty/error.');
+}
+console.log('Real-test fixes (invoice PDF password, assistant visibility/retry, human installment notice) QA: PASS');
 // Acabamento (dez/2026): foto/iniciais + sininho/WhatsApp do cliente,
 // espaçamento seguro e P0 CHECK da divergência.
 const acabamentoSource = await readFile('master/runtime-acabamento.js','utf8');

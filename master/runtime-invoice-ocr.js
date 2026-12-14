@@ -13,7 +13,10 @@
    precisa ser preenchido. O motor de OCR (Tesseract.js / pdf.js) é
    carregado sob demanda de CDN pública gratuita, sem chave e sem enviar
    nenhum dado para servidor nenhum — o texto é extraído no navegador.
-   Sem conexão, o leitor avisa e o profissional lança manualmente. */
+   Sem conexão, o leitor avisa e o profissional lança manualmente.
+   Correção 14/12/2026: PDF protegido por senha tem campo próprio na
+   tela. A senha é usada só pelo pdf.js neste aparelho, nunca é salva,
+   nunca vai para API/log e o campo é limpo ao fim de cada tentativa. */
 (function(){
 'use strict';
 window.EDDU_INVOICE_OCR_RUNTIME_READY=true;
@@ -23,6 +26,57 @@ var money=function(v){return new Intl.NumberFormat('pt-BR',{style:'currency',cur
 var toast=function(m){try{if(typeof window.toast==='function')window.toast(m);else alert(m);}catch(_){}};
 var setStatus=function(t){var el=$('edduOcrStatus');if(el)el.textContent=t||'';};
 var round2=function(v){return Math.round(Number(v||0)*100)/100;};
+
+function isPdfFile(file){
+  return !!file&&(file.type==='application/pdf'||/\.pdf$/i.test(file.name||''));
+}
+/* Erro de leitura sempre em português humano. O pdf.js devolve mensagens
+   técnicas em inglês ("No password given", "Incorrect Password"); elas
+   servem só para classificar aqui dentro e nunca aparecem na tela. */
+function invoiceReadErrorMessage(error,hasPassword){
+  var name=String((error&&error.name)||'');
+  var code=error&&error.code;
+  var message=String((error&&error.message)||error||'');
+  if(name==='PasswordException'||/no password given|incorrect password|password required/i.test(message)){
+    if(code===2||/incorrect password/i.test(message)||hasPassword){
+      return 'A senha do PDF não foi aceita. Confira a senha da fatura e tente de novo. A senha fica só neste aparelho e não é salva nem enviada.';
+    }
+    return 'Este PDF está protegido por senha. Digite a senha da fatura no campo “Senha do PDF” e toque em “Ler fatura” de novo. A senha fica só neste aparelho e não é salva nem enviada.';
+  }
+  if(name==='InvalidPDFException'||/invalid pdf|missing pdf header|corrupt|pdf structure/i.test(message)){
+    return 'Não consegui abrir este PDF: o arquivo parece danificado ou não é uma fatura em PDF. Tente baixar a fatura de novo ou envie uma foto/print dela aberta.';
+  }
+  if(/failed to fetch|network|import|worker|cdn|load.*script/i.test(message)){
+    return 'Não consegui baixar o leitor de fatura neste aparelho. Verifique a internet e tente de novo, ou lance a fatura manualmente em Contas a pagar.';
+  }
+  if(/SEM_TEXTO_LEGIVEL|sem texto legível|no text/i.test(message)){
+    return 'Não encontrei texto legível neste arquivo. Se for foto, tente uma imagem mais nítida e bem iluminada; se for PDF, confira se ele abre no aparelho ou envie um print da fatura aberta.';
+  }
+  return 'Não consegui ler esta fatura. Tente uma foto/print nítido da fatura aberta ou lance as compras manualmente em Contas a pagar.';
+}
+window.edduInvoiceOcrErrorMessage=invoiceReadErrorMessage;
+
+/* A tela Faturas de Cartão vive no master travado; o campo de senha entra
+   por este runtime, logo abaixo do seletor de arquivo. Ele aparece sempre
+   (opcional) para a pessoa já saber onde digitar quando o banco protege o
+   PDF — descobrir só depois do erro foi o defeito do teste real. */
+function enhanceInvoiceView(){
+  if(!window.views||typeof window.views.cardInvoices!=='function'||window.views.cardInvoices.__edduPdfPassword) return;
+  var original=window.views.cardInvoices;
+  var enhanced=function(){
+    var html=String(original.apply(this,arguments));
+    if(html.indexOf('edduOcrPdfPassword')>=0) return html;
+    var field='<label for="edduOcrPdfPassword" style="display:block;margin-top:12px">Senha do PDF (só se a fatura pedir)</label>'
+      +'<input id="edduOcrPdfPassword" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Digite a senha do PDF">'
+      +'<p class="sub">Use apenas quando o PDF da fatura tiver senha. Ela fica só neste aparelho: não é salva nem enviada. Para foto ou print, deixe o campo vazio.</p>';
+    return html
+      .replace(/(<input id="edduOcrFile"[^>]*>)/,'$1'+field)
+      .replace('onclick="edduInvoiceOcrStart()"','id="edduOcrStart" onclick="edduInvoiceOcrStart()"');
+  };
+  enhanced.__edduPdfPassword=true;
+  window.views.cardInvoices=enhanced;
+}
+enhanceInvoiceView();
 
 async function sessionHeaders(){
   var result=await window.EDDU_NEON_REFRESH_SESSION?.();
@@ -146,19 +200,27 @@ function pdfPageLines(items){
     .map(function(entry){return entry[1].sort(function(a,b){return a.x-b.x;}).map(function(i){return i.str;}).join(' ');})
     .join('\n');
 }
-async function extractText(file){
-  if(file.type==='application/pdf'||/\.pdf$/i.test(file.name||'')){
+async function extractText(file,pdfPassword){
+  if(isPdfFile(file)){
     var pdfjs=await import('https://cdn.jsdelivr.net/npm/pdfjs-dist@4/build/pdf.mjs');
     pdfjs.GlobalWorkerOptions.workerSrc='https://cdn.jsdelivr.net/npm/pdfjs-dist@4/build/pdf.worker.min.mjs';
     var buf=await file.arrayBuffer();
-    var pdf=await pdfjs.getDocument({data:buf}).promise;
-    var out='';
-    for(var p=1;p<=pdf.numPages;p++){
-      var page=await pdf.getPage(p);
-      var tc=await page.getTextContent();
-      out+=pdfPageLines(tc.items)+'\n';
+    /* A senha vai somente para o pdf.js rodando neste aparelho. Ela não
+       entra no estado da revisão, não é salva e não é enviada à API. */
+    var options={data:buf};
+    if(pdfPassword)options.password=pdfPassword;
+    var pdf=await pdfjs.getDocument(options).promise;
+    try{
+      var out='';
+      for(var p=1;p<=pdf.numPages;p++){
+        var page=await pdf.getPage(p);
+        var tc=await page.getTextContent();
+        out+=pdfPageLines(tc.items)+'\n';
+      }
+      return out;
+    }finally{
+      try{await pdf.destroy();}catch(_){}
     }
-    return out;
   }
   var Tesseract=await import('https://cdn.jsdelivr.net/npm/tesseract.js@6/dist/tesseract.esm.min.mjs');
   var worker=await Tesseract.createWorker(['por','eng']);
@@ -250,11 +312,16 @@ window.edduInvoiceOcrStart=async function(){
   var input=$('edduOcrFile');
   var file=input&&input.files?input.files[0]:null;
   if(!file){toast('Selecione a fatura primeiro (PDF ou foto).');return;}
+  var passwordEl=$('edduOcrPdfPassword');
+  var pdfPassword=isPdfFile(file)&&passwordEl?String(passwordEl.value||''):'';
+  var hasPassword=pdfPassword.length>0;
+  var startBtn=$('edduOcrStart');
+  if(startBtn)startBtn.disabled=true;
   setStatus('Lendo a fatura no aparelho… Na primeira vez o leitor é baixado (grátis) e pode demorar alguns segundos.');
   var box=$('edduOcrReview');if(box)box.innerHTML='';
   try{
-    var text=await extractText(file);
-    if(!text||!text.trim())throw new Error('O arquivo não tem texto legível.');
+    var text=await extractText(file,pdfPassword);
+    if(!text||!text.trim())throw new Error('SEM_TEXTO_LEGIVEL');
     var parsed=edduInvoiceOcrParse(text,file.name);
     window.__EDDU_OCR_CURRENT={fileName:file.name,mimeType:file.type||'',parsed:parsed};
     renderReview(parsed);
@@ -262,7 +329,15 @@ window.edduInvoiceOcrStart=async function(){
       ?('Leitura concluída: '+parsed.purchases.length+' lançamento(s) encontrado(s). Confira cada um e o total antes de lançar.')
       :'Leitura concluída, mas nenhum lançamento foi encontrado. Confira o arquivo ou lance manualmente.');
   }catch(e){
-    setStatus('Não foi possível ler a fatura: '+String((e&&e.message)||e)+'. Verifique a conexão e tente de novo, ou lance manualmente em Contas a pagar.');
+    var message=invoiceReadErrorMessage(e,hasPassword);
+    setStatus(message);
+    toast(message);
+    if(/senha do PDF/i.test(message)&&passwordEl)passwordEl.focus();
+  }finally{
+    /* A senha não fica no campo nem em variável depois da tentativa. */
+    pdfPassword='';
+    if(passwordEl)passwordEl.value='';
+    if(startBtn)startBtn.disabled=false;
   }
 };
 

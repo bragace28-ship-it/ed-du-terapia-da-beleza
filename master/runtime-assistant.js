@@ -17,7 +17,7 @@
     { id: 'juridico', label: 'Jurídico' }
   ];
   var STAFF_ROLES = ['admin','manager','receptionist','finance','professional','owner','super_admin','administrator'];
-  var state = { department: 'auto', lastDepartment: '', messages: [], history: [], sending: false, draft: '' };
+  var state = { department: 'auto', lastDepartment: '', messages: [], history: [], sending: false, draft: '', retryQuestion: '', retryDepartment: 'auto' };
   var jwtCache = { token: '', at: 0 };
 
   function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -36,17 +36,22 @@
       '#eddu-assistant-fab:active{transform:translateY(2px);box-shadow:0 4px 10px rgba(0,0,0,.5),0 1px 0 #7a5f12}',
       '#eddu-assistant-fab[hidden]{display:none}',
       '.eddu-assistant-chips{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}',
-      '.eddu-assistant-chip{padding:7px 12px;border-radius:999px;border:1px solid #d4af37;background:transparent;color:#f3d97a;font:inherit;font-size:13px;font-weight:700;cursor:pointer}',
-      '.eddu-assistant-chip.on{background:linear-gradient(165deg,#fbeea9 0%,#f3d97a 35%,#d4af37 65%,#b8912a 100%);color:#2a1245;border-color:#f7e08a}',
+      /* Correção 14/12/2026: a folha do assistente é clara (marfim/branco).
+         O CSS antigo punha a resposta em branco sobre fundo quase branco —
+         a caixa aparecia vazia no teste real. Texto escuro sobre creme,
+         na identidade dourada, para resposta, chips e notas. */
+      '.eddu-assistant-chip{padding:7px 12px;border-radius:999px;border:1px solid #b8912a;background:#fff8e1;color:#5b21b6;font:inherit;font-size:13px;font-weight:700;cursor:pointer}',
+      '.eddu-assistant-chip.on{background:linear-gradient(165deg,#fbeea9 0%,#f3d97a 35%,#d4af37 65%,#b8912a 100%);color:#2a1245;border-color:#b8912a}',
       '.eddu-assistant-msgs{max-height:46vh;overflow-y:auto;display:flex;flex-direction:column;gap:8px;margin:6px 0 10px}',
       '.eddu-assistant-msg{padding:10px 12px;border-radius:14px;font-size:14px;line-height:1.5;white-space:pre-wrap;word-break:break-word}',
       '.eddu-assistant-msg.user{align-self:flex-end;max-width:88%;background:#f3d97a;color:#2a1245}',
-      '.eddu-assistant-msg.ai{align-self:flex-start;max-width:94%;background:rgba(255,255,255,.08);color:#fff;border:1px solid rgba(212,175,55,.4)}',
-      '.eddu-assistant-msg.err{align-self:flex-start;max-width:94%;background:rgba(255,80,80,.14);color:#ffd2d2;border:1px solid rgba(255,80,80,.45)}',
-      '.eddu-assistant-msg.thinking{opacity:.75}',
+      '.eddu-assistant-msg.ai{align-self:flex-start;max-width:94%;background:#fff8e1;color:#2a1245;border:1px solid #d4af37}',
+      '.eddu-assistant-msg.err{align-self:flex-start;max-width:94%;background:#fff0ed;color:#8f1d1d;border:1px solid #e5b4ac}',
+      '.eddu-assistant-msg.thinking{background:#fffdf5;color:#5b21b6;border-style:dashed}',
+      '.eddu-assistant-retry{margin-top:8px;padding:7px 12px;border-radius:999px;border:1px solid #b8912a;background:linear-gradient(165deg,#fbeea9,#d4af37);color:#2a1245;font:inherit;font-size:13px;font-weight:800;cursor:pointer}',
       '.eddu-assistant-row{display:flex;gap:8px;align-items:flex-end}',
-      '.eddu-assistant-row textarea{flex:1;min-height:42px;max-height:120px;resize:vertical}',
-      '.eddu-assistant-note{margin-top:10px;font-size:12px;color:#cdbced}'
+      '.eddu-assistant-row textarea{flex:1;min-height:42px;max-height:120px;resize:vertical;background:#fffdf5;color:#2a1245}',
+      '.eddu-assistant-note{margin-top:10px;font-size:12px;color:#6d5a7a}'
     ].join('\n');
     document.head.appendChild(s);
   }
@@ -77,9 +82,13 @@
     var chips = DEPARTMENTS.map(function (d) {
       return '<button type="button" class="eddu-assistant-chip' + (state.department === d.id ? ' on' : '') + '" onclick="window.edduAssistantDept(\'' + d.id + '\')">' + esc(d.label) + '</button>';
     }).join('');
-    var msgs = state.messages.length ? state.messages.map(function (m) {
+    var msgs = state.messages.length ? state.messages.map(function (m, index) {
       var cls = m.kind === 'user' ? 'user' : (m.kind === 'err' ? 'err' : (m.kind === 'thinking' ? 'ai thinking' : 'ai'));
-      return '<div class="eddu-assistant-msg ' + cls + '">' + esc(m.text) + '</div>';
+      var retry = m.retry && index === state.messages.length - 1 && !state.sending
+        ? '<div><button type="button" class="eddu-assistant-retry" onclick="window.edduAssistantRetry()">Tentar de novo</button></div>'
+        : '';
+      var live = m.kind === 'thinking' ? ' role="status" aria-live="polite"' : '';
+      return '<div class="eddu-assistant-msg ' + cls + '"' + live + '>' + esc(m.text) + retry + '</div>';
     }).join('') : '<p class="sub">Pergunte sobre agenda, clientes, dinheiro, marketing, conteúdo ou jurídico — com os dados reais do salão.</p>';
     var routed = state.lastDepartment ? '<p class="eddu-assistant-note">Departamento da última resposta: ' + esc((DEPARTMENTS.filter(function(d){return d.id===state.lastDepartment;})[0]||{}).label || state.lastDepartment) + (state.department === 'auto' ? ' (escolhido automaticamente pela pergunta)' : '') + '.</p>' : '';
     var legal = (state.department === 'juridico' || state.lastDepartment === 'juridico')
@@ -104,9 +113,12 @@
     if (input && document.activeElement !== input) { /* mantém o foco onde estava */ }
   }
 
-  function push(kind, text) {
-    state.messages.push({ kind: kind, text: text });
+  function push(kind, text, retry) {
+    state.messages.push({ kind: kind, text: text, retry: !!retry });
     if (state.messages.length > 40) state.messages = state.messages.slice(-40);
+  }
+  function safeDetail(detail) {
+    return String(detail || '').replace(/https?:\/\/\S+/g, '[endereço removido]').slice(0, 240);
   }
 
   async function sessionHeaders() {
@@ -123,39 +135,41 @@
     return { 'Authorization': 'Bearer ' + token };
   }
 
-  async function send() {
+  async function send(retryQuestion, retryDepartment) {
     if (state.sending) return;
+    var isRetry = typeof retryQuestion === 'string' && retryQuestion.length > 0;
     var input = document.getElementById('eddu-assistant-input');
-    var question = (input ? input.value : state.draft).trim();
+    var question = (isRetry ? retryQuestion : (input ? input.value : state.draft)).trim();
+    var department = isRetry && retryDepartment ? retryDepartment : state.department;
     if (!question) { toast('Escreva sua pergunta primeiro.'); return; }
     if (question.length > 1000) { toast('Pergunta muito longa (máximo 1000 caracteres).'); return; }
     state.draft = '';
     state.sending = true;
-    push('user', question);
-    push('thinking', 'Pensando…');
+    state.retryQuestion = question;
+    state.retryDepartment = department;
+    if (!isRetry) push('user', question);
+    push('thinking', 'Pensando… consultando os dados do salão.');
     rerender();
     var headers;
     try {
       headers = await sessionHeaders();
     } catch (e) {
       state.messages = state.messages.filter(function (m) { return m.kind !== 'thinking'; });
-      push('err', 'Não consegui entrar com sua sessão. ' + (e && e.message ? e.message : 'Entre novamente.'));
+      push('err', 'Não consegui entrar com sua sessão. ' + safeDetail(e && e.message ? e.message : 'Entre novamente.'), true);
       state.sending = false;
       rerender();
       return;
     }
     var ctl = new AbortController();
-    // A inferência pode levar de alguns segundos a mais de 3 minutos; o consumo segue a tarifa Cloudflare vigente.
-    // resposta (teste de fumaça 07/12); 90 s cobre a maioria sem travar a tela.
     var timer = setTimeout(function () { ctl.abort(); }, 150000);
-    var data = null, status = 0, failed = null;
+    var data = null, status = 0, failed = null, r = null;
     try {
-      var r = await fetch('/api/assistant', {
+      r = await fetch('/api/assistant', {
         method: 'POST',
         credentials: 'include',
         signal: ctl.signal,
         headers: Object.assign({ 'Content-Type': 'application/json' }, headers),
-        body: JSON.stringify({ department: state.department, question: question, history: state.history })
+        body: JSON.stringify({ department: department, question: question, history: state.history })
       });
       status = r.status;
       data = await r.json().catch(function () { return null; });
@@ -167,29 +181,37 @@
     state.messages = state.messages.filter(function (m) { return m.kind !== 'thinking'; });
     if (failed) {
       push('err', failed.name === 'AbortError'
-        ? 'A IA demorou mais de 150 segundos e a espera foi cancelada. Tente de novo — a primeira pergunta do dia costuma demorar mais.'
-        : 'Não consegui falar com o assistente agora (' + (failed.message || failed) + '). Verifique a internet e tente de novo.');
+        ? 'A IA demorou mais de 150 segundos e a espera foi cancelada. A primeira pergunta do dia costuma demorar mais.'
+        : 'Não consegui falar com o assistente agora (' + safeDetail(failed.message || failed) + '). Verifique a internet.', true);
     } else if (!r || !r.ok || !data || !data.ok) {
       var code = (data && data.error) || ('HTTP_' + status);
-      var detail = data && data.detail ? ' ' + data.detail : '';
+      var detail = data && data.detail ? ' ' + safeDetail(data.detail) : '';
       if (code === 'LIMIT_DAILY' || status === 429) {
-        push('err', 'O limite diário de uso da IA foi atingido.' + detail);
+        push('err', 'O limite diário de uso da IA foi atingido.' + detail, true);
       } else if (code === 'AI_NOT_CONFIGURED' || status === 503) {
-        push('err', 'A IA ainda não foi ligada neste ambiente.' + detail);
+        push('err', 'A IA ainda não foi ligada neste ambiente.' + detail, true);
       } else if (code === 'UNAUTHORIZED' || status === 401) {
-        push('err', 'Sua sessão expirou. Entre novamente para usar o assistente.');
+        push('err', 'Sua sessão expirou. Entre novamente para usar o assistente.', true);
       } else if (code === 'FORBIDDEN' || status === 403) {
         push('err', 'O assistente é só para a equipe do salão.');
       } else {
-        push('err', 'O assistente não respondeu agora (' + code + ').' + detail);
+        push('err', 'O assistente não respondeu agora (' + code + ').' + detail, true);
       }
     } else {
       state.lastDepartment = data.department || '';
       var answer = String(data.answer || '').trim();
-      push('ai', answer || 'Não consegui responder agora. Tente reformular a pergunta.');
-      state.history.push({ role: 'user', content: question });
-      state.history.push({ role: 'assistant', content: answer });
-      if (state.history.length > 6) state.history = state.history.slice(-6);
+      if (!answer) {
+        /* Nunca caixa vazia silenciosa e nunca resposta inventada: avisa
+           que veio vazia, oferece tentar de novo e não grava no histórico. */
+        push('err', 'O assistente respondeu vazio desta vez. Não vou inventar uma resposta — toque em “Tentar de novo” ou reformule a pergunta.', true);
+      } else {
+        push('ai', answer);
+        state.history.push({ role: 'user', content: question });
+        state.history.push({ role: 'assistant', content: answer });
+        if (state.history.length > 6) state.history = state.history.slice(-6);
+        state.retryQuestion = '';
+        state.retryDepartment = 'auto';
+      }
     }
     state.sending = false;
     rerender();
@@ -205,6 +227,7 @@
     if (e && e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
   };
   window.edduAssistantSend = function () { send(); };
+  window.edduAssistantRetry = function () { if (!state.sending && state.retryQuestion) send(state.retryQuestion, state.retryDepartment); };
   window.edduAssistantRefreshFab = refreshFab;
 
   window.views = window.views || {};

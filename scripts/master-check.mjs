@@ -45,7 +45,8 @@ const runtimeFiles=[
   'master/runtime-assistant.js',
   'master/runtime-visitor-reference.js',
   'master/runtime-agenda-aprovacoes.js',
-  'master/runtime-acabamento.js'
+  'master/runtime-acabamento.js',
+  'master/runtime-correcoes.js'
 ];
 
 const apiFiles=[
