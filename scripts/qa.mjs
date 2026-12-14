@@ -421,3 +421,21 @@ if (!photoDownloadSource.includes('[foto-ref:drive:') || !photoDownloadSource.in
 if (!photoUploadSource.includes('DRIVE_NOT_CONFIGURED'))
   throw new Error('Drive photo upload must report the unconfigured state honestly.');
 console.log('Visitor booking reference photo QA: PASS');
+// Agenda inteligente (dez/2026): disponibilidade com descanso + aprovação do Carlos.
+const agendaAvailabilitySource = await readFile('functions/api/_lib/agenda-availability.js','utf8');
+const agendaReservationsSource = await readFile('functions/api/_lib/agenda-reservations.js','utf8');
+const googleCalendarSource = await readFile('functions/api/_lib/google-calendar.js','utf8');
+const whatsappAvailabilitySource = await readFile('functions/api/whatsapp/availability.js','utf8');
+const agendaApprovalsSource = await readFile('functions/api/agenda-approvals.js','utf8');
+if (!html.includes('EDDU_AGENDA_APROVACOES_READY') || !html.includes('edduOpenAgendaAprovacoes') || !html.includes('Aprovações da IA do WhatsApp'))
+  throw new Error('Agenda approvals runtime is missing from the built MASTER artifact.');
+if (!whatsappAvailabilitySource.includes('WHATSAPP_IA_TOKEN') || !whatsappAvailabilitySource.includes('constantTimeEqual') ||
+    !whatsappAvailabilitySource.includes('WHATSAPP_IA_NOT_CONFIGURED') || !whatsappAvailabilitySource.includes('aguardando_aprovacao'))
+  throw new Error('WhatsApp availability endpoint must require its token and reserve pending approval, never confirm alone.');
+if (!agendaAvailabilitySource.includes('restMinutes') || !agendaAvailabilitySource.includes('aguardando-aprovacao') ||
+    !agendaReservationsSource.includes('pg_advisory_xact_lock') || !agendaReservationsSource.includes('decideReservation'))
+  throw new Error('Availability engine must account for rest between clients and recheck conflicts atomically.');
+if (!googleCalendarSource.includes('GOOGLE_CALENDAR_NOT_CONFIGURED') || !googleCalendarSource.includes('fedgard67@gmail.com') ||
+    !agendaApprovalsSource.includes('integrations'))
+  throw new Error('Google Calendar mirror must stay honest when unconfigured and include Edgard as guest.');
+console.log('Agenda inteligente (descanso, aprovação e Google espelho) QA: PASS');

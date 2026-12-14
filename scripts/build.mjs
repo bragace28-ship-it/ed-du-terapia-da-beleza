@@ -58,6 +58,12 @@ const validationFiles=[
   'functions/api/assistant.js',
   'master/runtime-visitor-reference.js',
   'functions/api/_lib/assistant-core.js',
+  'functions/api/_lib/agenda-availability.js',
+  'functions/api/_lib/agenda-reservations.js',
+  'functions/api/_lib/google-calendar.js',
+  'functions/api/whatsapp/availability.js',
+  'functions/api/agenda-approvals.js',
+  'master/runtime-agenda-aprovacoes.js',
   'functions/api/webhooks/asaas.js',
   'functions/api/webhooks/pagbank.js',
   'functions/api/webhooks/picpay.js',
@@ -121,7 +127,8 @@ const runtimeFiles=[
   'master/runtime-invoice-ocr.js',
   'master/runtime-portal-quick-access.js',
   'master/runtime-assistant.js',
-  'master/runtime-visitor-reference.js'
+  'master/runtime-visitor-reference.js',
+  'master/runtime-agenda-aprovacoes.js'
 ];
 const runtimeBlocks=[];
 for(const file of runtimeFiles){
