@@ -53,6 +53,8 @@ const apiFiles=[
   'functions/api/client/link.js',
   'functions/api/client/dashboard.js',
   'functions/api/payables.js',
+  'functions/api/_lib/invoice-import.js',
+  'functions/api/_lib/payables-analysis.js',
   'functions/api/drive/photo-upload.js',
   'functions/api/drive/photo-download.js',
   'functions/api/_lib/gateway-reference.js',

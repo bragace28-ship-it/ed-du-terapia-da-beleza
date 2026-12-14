@@ -44,6 +44,8 @@ const validationFiles=[
   'functions/api/_lib/gmail.js',
   'functions/api/_lib/neon-webhook.js',
   'functions/api/payables.js',
+  'functions/api/_lib/invoice-import.js',
+  'functions/api/_lib/payables-analysis.js',
   'functions/api/_lib/payment-settlement.js',
   'functions/api/_lib/gateway-reference.js',
   'functions/api/drive/photo-upload.js',

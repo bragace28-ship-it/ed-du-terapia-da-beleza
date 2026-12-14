@@ -1,5 +1,7 @@
 import { neon } from '@neondatabase/serverless';
 import { getNeonAuthUser } from './_lib/neon-jwt.js';
+import { validateInvoiceImport, buildInvoiceItems, invoiceFingerprint } from './_lib/invoice-import.js';
+import { computePayablesAnalysis } from './_lib/payables-analysis.js';
 
 const json = (body, status = 200) => Response.json(body, { status, headers: { 'Cache-Control':'no-store, private', 'Vary':'Cookie, Authorization', 'X-Content-Type-Options':'nosniff' } });
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -233,6 +235,81 @@ async function deleteCancelled(sql, body) {
   if (!rows.length) throw new Error('ONLY_CANCELLED_PAYABLES_CAN_BE_DELETED');
   return rows[0];
 }
+async function payablesAnalysis(sql, url) {
+  const refParam = clean(url.searchParams.get('ref')).slice(0, 10);
+  const reference = /^\d{4}-\d{2}-\d{2}$/.test(refParam) ? refParam : new Date().toISOString().slice(0, 10);
+  const rows = await sql`
+    SELECT description,supplier,amount,paid_amount,due_at,status,category,card_invoice,metadata
+    FROM public.payables
+    WHERE status<>'Cancelada' AND due_at IS NOT NULL
+      AND due_at >= (${reference}::date - INTERVAL '2 months')
+      AND due_at <= (${reference}::date + INTERVAL '13 months')
+    ORDER BY due_at ASC LIMIT 2000`;
+  return computePayablesAnalysis(rows, reference);
+}
+async function importInvoice(sql, auth, body) {
+  const { invoice, purchases, force } = validateInvoiceImport(body);
+  const invoiceKey = invoiceFingerprint(invoice);
+  const { items, summary } = buildInvoiceItems(invoice, purchases, invoiceKey);
+  if (!items.length) throw new Error('Nenhum lançamento positivo para importar (só estornos).');
+  const invoiceMetadata = {
+    invoice_key: invoiceKey, card_last4: invoice.card_last4, filename: invoice.filename,
+    purchases: purchases.length, summary, ocr: true, created_by: auth.id
+  };
+  const extracted = {
+    invoice_key: invoiceKey, card_name: invoice.card_name, card_last4: invoice.card_last4,
+    total: invoice.total, due_at: invoice.due_at, summary,
+    raw_text_excerpt: clean(body.raw_text).slice(0, 4000) || null
+  };
+  const rows = await sql`
+    WITH existing AS (
+      SELECT id,card_name,amount,due_at,created_at FROM public.card_invoices
+      WHERE metadata->>'invoice_key'=${invoiceKey} AND status<>'Cancelada' AND ${force}=false
+      ORDER BY created_at DESC LIMIT 1
+    ), inv AS (
+      INSERT INTO public.card_invoices(card_name,amount,due_at,category,status,metadata)
+      SELECT ${invoice.card_name},${invoice.total},${invoice.due_at},${invoice.category},'Analisada',${JSON.stringify(invoiceMetadata)}::jsonb
+      WHERE NOT EXISTS (SELECT 1 FROM existing)
+      RETURNING id
+    ), created AS (
+      INSERT INTO public.payables(description,supplier,amount,due_at,status,category,card_invoice,metadata,classification,paid_amount)
+      SELECT x.description,x.supplier,x.amount,x.due_at,'Aberta',x.category,true,
+        x.metadata || jsonb_build_object('invoice_id',(SELECT id::text FROM inv),'created_by',${auth.id}),
+        x.classification,0
+      FROM jsonb_to_recordset(${JSON.stringify(items)}::jsonb)
+        AS x(description text,supplier text,amount numeric,due_at date,category text,classification text,metadata jsonb)
+      WHERE EXISTS (SELECT 1 FROM inv)
+      RETURNING id,amount,metadata
+    ), ledger AS (
+      INSERT INTO public.financial_transactions(type,direction,description,amount,due_date,status,category,metadata,created_by)
+      SELECT 'payable','out',p.description,p.amount,p.due_at,'pending',p.category,
+        jsonb_build_object('payable_id',p.id::text,'kind','balance','invoice_key',${invoiceKey}),${auth.id}
+      FROM public.payables p WHERE p.id IN (SELECT id FROM created)
+      RETURNING id
+    ), doc AS (
+      INSERT INTO public.ocr_documents(payable_id,filename,mime_type,storage_ref,extracted_data,status)
+      SELECT NULL,${invoice.filename},${invoice.mime_type},NULL,${JSON.stringify(extracted)}::jsonb,'confirmed'
+      WHERE EXISTS (SELECT 1 FROM inv)
+      RETURNING id
+    )
+    SELECT
+      (SELECT row_to_json(e) FROM existing e) AS existing_invoice,
+      (SELECT id FROM inv) AS invoice_id,
+      (SELECT count(*) FROM created)::int AS created_count,
+      (SELECT count(*) FROM created WHERE (metadata->>'projected')='true')::int AS projected_count,
+      (SELECT count(*) FROM ledger)::int AS ledger_rows,
+      (SELECT id FROM doc) AS document_id`;
+  const result = rows[0] || {};
+  if (result.existing_invoice) {
+    return { duplicate: true, invoice_key: invoiceKey, existing_invoice: result.existing_invoice, summary };
+  }
+  if (!result.invoice_id || !result.created_count) throw new Error('INVOICE_IMPORT_FAILED');
+  return {
+    duplicate: false, invoice_key: invoiceKey, invoice_id: result.invoice_id,
+    created_count: result.created_count, projected_count: result.projected_count,
+    document_id: result.document_id, summary
+  };
+}
 export async function onRequest({ request, env }) {
   const method=request.method.toUpperCase();
   if (!['GET','POST','PATCH','DELETE'].includes(method)) return json({ok:false,error:'METHOD_NOT_ALLOWED'},405);
@@ -240,13 +317,16 @@ export async function onRequest({ request, env }) {
   try {
     const {sql,auth}=await context(request,env);
     if(method==='GET'){
-      const result=await listPayables(sql,new URL(request.url));
+      const url=new URL(request.url);
+      if(url.searchParams.get('analysis')==='1') return json({ok:true,analysis:await payablesAnalysis(sql,url)});
+      const result=await listPayables(sql,url);
       if(result.error)return json({ok:false,error:result.error},404);
       return json({ok:true,...result});
     }
     let body={};
     if(method!=='GET'){try{body=await request.json()}catch{return json({ok:false,error:'INVALID_BODY'},400);}}
     if(method==='POST'){
+      if(body.action==='invoice-import') return json({ok:true,import:await importInvoice(sql,auth,body)},201);
       if(body.action==='payment') return json({ok:true,payable:await recordPayment(sql,auth,body)});
       if(body.action==='cancel') return json({ok:true,payable:await cancelPayable(sql,body)});
       if(body.action==='attachment'){
