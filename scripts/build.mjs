@@ -35,6 +35,14 @@ const validationFiles=[
   'functions/api/client/session.js',
   'functions/api/client/link.js',
   'functions/api/client/dashboard.js',
+  'functions/api/client/visitor-start.js',
+  'functions/api/client/visitor-send-access.js',
+  'functions/api/client/complete-profile.js',
+  'functions/api/webhooks/neon-auth-email.js',
+  'functions/api/_lib/visitor-crypto.js',
+  'functions/api/_lib/visitor-store.js',
+  'functions/api/_lib/gmail.js',
+  'functions/api/_lib/neon-webhook.js',
   'functions/api/payables.js',
   'functions/api/_lib/payment-settlement.js',
   'functions/api/_lib/gateway-reference.js',
@@ -42,6 +50,7 @@ const validationFiles=[
   'functions/api/drive/photo-download.js',
   'master/runtime-invoice-ocr.js',
   'functions/api/assistant.js',
+  'master/runtime-visitor-reference.js',
   'functions/api/webhooks/asaas.js',
   'functions/api/webhooks/pagbank.js',
   'functions/api/webhooks/picpay.js',
@@ -102,7 +111,8 @@ const runtimeFiles=[
   'master/runtime-payables-dashboard.js',
   'master/runtime-invoice-ocr.js',
   'master/runtime-portal-quick-access.js',
-  'master/runtime-assistant.js'
+  'master/runtime-assistant.js',
+  'master/runtime-visitor-reference.js'
 ];
 const runtimeBlocks=[];
 for(const file of runtimeFiles){
