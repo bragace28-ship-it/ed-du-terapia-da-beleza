@@ -344,6 +344,41 @@ if (assistantRuntimeSource.includes('limite diário gratuito') || assistantRunti
   throw new Error('Assistant cannot claim an obsolete free usage tier or cost behavior.');
 }
 console.log('Portal first paint, quick-access restoration and Workers AI wiring QA: PASS');
+
+/* PDV manual (Nubank link + dinheiro): sem integração fingida, confirmação
+   manual registrada, divergência nunca baixa sozinha. */
+const manualPaymentApiSource = await readFile('functions/api/manual-payments.js','utf8');
+const manualPaymentLibSource = await readFile('functions/api/_lib/manual-payment.js','utf8');
+const pdvManualRuntimeSource = await readFile('master/runtime-pdv-manual.js','utf8');
+if (!manualPaymentApiSource.includes("import { getNeonAuthUser } from './_lib/neon-jwt.js';") ||
+    !manualPaymentApiSource.includes('canCharge(user)') ||
+    !manualPaymentApiSource.includes("'payment_request'") ||
+    !manualPaymentApiSource.includes('amountDivergence') ||
+    !manualPaymentApiSource.includes('manualConfirmation') ||
+    !manualPaymentApiSource.includes("'divergence'") ||
+    manualPaymentApiSource.includes('fetch(checkoutUrl') ||
+    manualPaymentApiSource.includes('fetch(link')) {
+  throw new Error('Manual PDV API must require staff auth, notify the client app, record divergence/confirmation and never fetch the pasted link.');
+}
+if (!manualPaymentLibSource.includes('validateManualLink') ||
+    !manualPaymentLibSource.includes('manualConfirmOutcome') ||
+    !manualPaymentLibSource.includes("url.protocol !== 'https:'")) {
+  throw new Error('Manual PDV logic must validate the pasted link format and the charged-vs-received outcome.');
+}
+if (!pdvManualRuntimeSource.includes('EDDU_PDV_MANUAL_READY') ||
+    !pdvManualRuntimeSource.includes('/api/manual-payments') ||
+    !pdvManualRuntimeSource.includes('Aguardando confirmação manual') ||
+    !pdvManualRuntimeSource.includes('Troco') ||
+    !html.includes('EDDU_PDV_MANUAL_READY')) {
+  throw new Error('Manual PDV runtime must be built into the MASTER artifact with manual-confirmation and change UI.');
+}
+if (!commandCheckoutSource.includes('data-pdv-manual="nubank_link"') ||
+    !commandCheckoutSource.includes('data-pdv-manual="cash"') ||
+    !commandCheckoutSource.includes('confirmação na mão') ||
+    commandCheckoutSource.includes("toast('Fluxo PDV selecionado.")) {
+  throw new Error('Ranking must offer PDV Nubank (link manual) and PDV dinheiro as manual options, without the old PDV stub.');
+}
+console.log('PDV manual (Nubank link + dinheiro) QA: PASS');
 // Frente 7 (dez/2026): foto de referência no agendamento do visitante.
 const visitorRefSource = await readFile('master/runtime-visitor-reference.js','utf8');
 // (photoUploadSource / photoDownloadSource já declarados no bloco das frentes 1–6 acima.)

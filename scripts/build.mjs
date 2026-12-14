@@ -20,6 +20,9 @@ if(/@supabase|VITE_SUPABASE|supabase\.co/i.test(legacyFree)) throw new Error('Le
 const validationFiles=[
   'master/runtime-navigation-hardening.js',
   'master/runtime-real-checkout.js',
+  'master/runtime-pdv-manual.js',
+  'functions/api/manual-payments.js',
+  'functions/api/_lib/manual-payment.js',
   'master/runtime-production-guard.js',
   'master/neon-live-bridge.js',
   'master/runtime-neon-persistence.js',
@@ -104,6 +107,7 @@ const runtimeFiles=[
   'master/neon-live-bridge.js',
   'master/runtime-neon-persistence.js',
   'master/runtime-real-checkout.js',
+  'master/runtime-pdv-manual.js',
   'master/runtime-production-guard.js',
   'master/runtime-navigation-hardening.js',
   'master/runtime-agenda-sync.js',
