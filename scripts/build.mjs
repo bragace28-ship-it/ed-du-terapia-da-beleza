@@ -60,6 +60,7 @@ const validationFiles=[
   'functions/api/assistant.js',
   'master/runtime-visitor-reference.js',
   'master/runtime-acabamento.js',
+  'master/runtime-correcoes.js',
   'functions/api/_lib/assistant-core.js',
   'functions/api/_lib/agenda-availability.js',
   'functions/api/_lib/agenda-reservations.js',
@@ -133,7 +134,8 @@ const runtimeFiles=[
   'master/runtime-assistant.js',
   'master/runtime-visitor-reference.js',
   'master/runtime-agenda-aprovacoes.js',
-  'master/runtime-acabamento.js'
+  'master/runtime-acabamento.js',
+  'master/runtime-correcoes.js'
 ];
 const runtimeBlocks=[];
 for(const file of runtimeFiles){
