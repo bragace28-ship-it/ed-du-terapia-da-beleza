@@ -27,9 +27,32 @@ async function applicationAdmin(sql, authUser) {
   return user;
 }
 
+const driveConfigured = env => Boolean(env.GOOGLE_DRIVE_CLIENT_ID && env.GOOGLE_DRIVE_CLIENT_SECRET && env.GOOGLE_DRIVE_REFRESH_TOKEN);
+const DRIVE_NOT_CONFIGURED_MESSAGE = 'O Drive do salão ainda não está ligado neste app. A anamnese é salva e a foto fica pendente na ficha para enviar depois — ela não some.';
+
+// Estado honesto para a tela avisar ANTES de a foto ser escolhida.
+// Sem credencial: configured:false (nenhum segredo é exposto).
+// Com credencial: só administrador ativo confirma o estado.
+export async function onRequestGet({ request, env }) {
+  if (!driveConfigured(env)) {
+    return json({ ok: true, configured: false, folderConfigured: Boolean(env.GOOGLE_DRIVE_FOLDER_ID), message: DRIVE_NOT_CONFIGURED_MESSAGE });
+  }
+  if (!env.NEON_DATABASE_URL) return json({ ok: false, error: 'NEON_DATABASE_URL_MISSING' }, 500);
+  try {
+    const sql = neon(env.NEON_DATABASE_URL);
+    const authUser = await getNeonAuthUser(request, env);
+    if (!authUser) return json({ ok: false, error: 'UNAUTHORIZED' }, 401);
+    const admin = await applicationAdmin(sql, authUser);
+    if (!admin) return json({ ok: false, error: 'FORBIDDEN' }, 403);
+    return json({ ok: true, configured: true, folderConfigured: Boolean(env.GOOGLE_DRIVE_FOLDER_ID) });
+  } catch (e) {
+    return json({ ok: false, error: 'DRIVE_STATUS_ERROR', detail: String((e && e.message) || e || '').slice(0, 200) }, 500);
+  }
+}
+
 export async function onRequestPost({ request, env }) {
-  if (!env.GOOGLE_DRIVE_CLIENT_ID || !env.GOOGLE_DRIVE_CLIENT_SECRET || !env.GOOGLE_DRIVE_REFRESH_TOKEN) {
-    return json({ ok: false, error: 'DRIVE_NOT_CONFIGURED' }, 503);
+  if (!driveConfigured(env)) {
+    return json({ ok: false, error: 'DRIVE_NOT_CONFIGURED', message: DRIVE_NOT_CONFIGURED_MESSAGE }, 503);
   }
   if (!env.NEON_DATABASE_URL) return json({ ok: false, error: 'NEON_DATABASE_URL_MISSING' }, 500);
   if (!checkOrigin(request)) return json({ ok: false, error: 'INVALID_ORIGIN' }, 403);

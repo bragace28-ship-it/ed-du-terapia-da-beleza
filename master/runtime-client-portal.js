@@ -26,6 +26,10 @@
   data.services=[...services.values()];
   data.appointmentServices=appointmentServices;
   data.notifications=payload.notifications||[];
+  // Etapa 3: anamnese (só a parte do cliente, já filtrada no servidor) e
+  // galeria antes/depois do próprio cliente, para a tela de documentos.
+  data.anamneses=Array.isArray(payload.anamneses)?payload.anamneses:[];
+  data.beforeAfterGallery=Array.isArray(payload.beforeAfterGallery)?payload.beforeAfterGallery:[];
   window.__EDDU_CLIENT_DATA=payload;
   window.dispatchEvent(new CustomEvent('eddu-client-data-loaded',{detail:payload}));
   window.dispatchEvent(new CustomEvent('eddu-neon-data-loaded',{detail:{entity:'clients',rows:data.clients}}));
@@ -290,7 +294,7 @@
   const dateOf=v=>{try{return new Date(v).toLocaleDateString('pt-BR')}catch(_){return ''}};
   const rows=[];
   for(const a of anamneses.slice().sort((x,y)=>String(y.created_at||'').localeCompare(String(x.created_at||'')))){
-   rows.push('<div class="option"><span><b>Anamnese e histórico</b><small>Registro do atendimento'+(a.created_at?' · '+esc(dateOf(a.created_at)):'')+'</small></span></div>');
+   rows.push('<div class="option" onclick="openSheet(\'clientAnamnesis\')" style="cursor:pointer"><span><b>Anamnese e histórico</b><small>Registro do atendimento'+(a.created_at?' · '+esc(dateOf(a.created_at)):'')+' · toque para abrir</small></span><b>›</b></div>');
   }
   for(const t of terms.slice().sort((x,y)=>String(y.created_at||'').localeCompare(String(x.created_at||'')))){
    rows.push('<div class="option"><span><b>Termo de responsabilidade</b><small>'+esc(t.status||'Registrado')+(t.created_at?' · '+esc(dateOf(t.created_at)):'')+'</small></span></div>');

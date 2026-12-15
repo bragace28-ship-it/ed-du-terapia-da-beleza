@@ -1,5 +1,6 @@
 import { neon } from '@neondatabase/serverless';
 import { getNeonAuthUser } from '../_lib/neon-jwt.js';
+import { clientSafeAnamnesis, clientSafeGalleryRow } from '../_lib/anamnesis-media.js';
 const json=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store, private','Vary':'Cookie, Authorization'}});
 async function isLinkedClient(sql,user){
  const rows=await sql`SELECT id FROM public.app_users
@@ -34,11 +35,25 @@ export async function onRequestGet({request,env}){
  const notifications=await sql`SELECT id,type,title,message,metadata,read_at,created_at
    FROM public.notifications WHERE user_id=${user.id} ORDER BY created_at DESC LIMIT 50`;
  const loyalty=await sql`SELECT points_balance FROM public.loyalty_accounts WHERE client_id=${client.id} LIMIT 1`;
- return json({ok:true,client,appointments,commands,notifications,loyaltyPoints:loyalty.length?Number(loyalty[0].points_balance||0):0});
+ // Anamnese do cliente (etapa 3): SÓ a parte feita para ele — nota do
+ // profissional para o cliente (objective), data, vínculo com o atendimento
+ // e referências de mídia já no Drive. Relato do dia/análise (analysis),
+ // fórmula e anotações privadas nem são selecionados aqui; clientSafe*
+ // filtra de novo na saída (defesa em profundidade).
+ const anamnesisRows=await sql`SELECT id,client_id,objective,files,created_at
+   FROM public.anamneses WHERE client_id=${client.id}
+   ORDER BY created_at DESC LIMIT 100`;
+ const galleryRows=await sql`SELECT id,client_id,title,caption,before_ref,after_ref,collage_ref,created_at
+   FROM public.before_after_gallery WHERE client_id=${client.id}
+   ORDER BY created_at DESC LIMIT 100`;
+ return json({ok:true,client,appointments,commands,notifications,
+  anamneses:anamnesisRows.map(clientSafeAnamnesis).filter(Boolean),
+  beforeAfterGallery:galleryRows.map(clientSafeGalleryRow).filter(Boolean),
+  loyaltyPoints:loyalty.length?Number(loyalty[0].points_balance||0):0});
 }
 export async function onRequestPatch({request,env}){
  if(!env.NEON_DATABASE_URL)return json({ok:false,error:'DATABASE_NOT_CONFIGURED'},503);
- const user=await auth(request,env);if(!user)return json({ok:false,error:'UNAUTHORIZED'},401);if(!user.emailVerified)return json({ok:false,error:'EMAIL_NOT_VERIFIED'},403);
+ const user=await getNeonAuthUser(request,env);if(!user)return json({ok:false,error:'UNAUTHORIZED'},401);if(!user.emailVerified)return json({ok:false,error:'EMAIL_NOT_VERIFIED'},403);
  const origin=request.headers.get('Origin');try{if(!origin||new URL(origin).origin!==new URL(request.url).origin)return json({ok:false,error:'INVALID_ORIGIN'},403);}catch{return json({ok:false,error:'INVALID_ORIGIN'},403);}
  let body;try{body=await request.json()}catch{return json({ok:false,error:'INVALID_BODY'},400);}
  if(!body.id)return json({ok:false,error:'NOTIFICATION_ID_REQUIRED'},400);

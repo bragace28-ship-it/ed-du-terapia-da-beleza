@@ -49,7 +49,8 @@ const runtimeFiles=[
   'master/runtime-correcoes.js',
   'master/runtime-bank-reconciliation.js',
   'master/runtime-ajustes-teste.js',
-  'master/runtime-ux-dribbble-behance.js'
+  'master/runtime-ux-dribbble-behance.js',
+  'master/runtime-anamnese-drive.js'
 ];
 
 const apiFiles=[
@@ -81,7 +82,8 @@ const apiFiles=[
   'functions/api/_lib/google-calendar.js',
   'functions/api/whatsapp/availability.js',
   'functions/api/agenda-approvals.js',
-  'functions/api/webhooks/asaas.js'
+  'functions/api/webhooks/asaas.js',
+  'functions/api/_lib/anamnesis-media.js'
 ];
 
 const dir=await mkdtemp(resolve(tmpdir(),'eddu-master-v46-check-'));
