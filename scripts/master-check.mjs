@@ -47,7 +47,9 @@ const runtimeFiles=[
   'master/runtime-agenda-aprovacoes.js',
   'master/runtime-acabamento.js',
   'master/runtime-correcoes.js',
-  'master/runtime-bank-reconciliation.js'
+  'master/runtime-bank-reconciliation.js',
+  'master/runtime-ajustes-teste.js',
+  'master/runtime-ux-dribbble-behance.js'
 ];
 
 const apiFiles=[
@@ -71,6 +73,8 @@ const apiFiles=[
   'functions/api/_lib/gateway-reference.js',
   'functions/api/_lib/gateway-rates.js',
   'functions/api/assistant.js',
+  'functions/api/client-assistant.js',
+  'functions/api/_lib/client-assistant-core.js',
   'functions/api/_lib/assistant-core.js',
   'functions/api/_lib/agenda-availability.js',
   'functions/api/_lib/agenda-reservations.js',

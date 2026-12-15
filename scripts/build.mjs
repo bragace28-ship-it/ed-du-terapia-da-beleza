@@ -60,6 +60,10 @@ const validationFiles=[
   'functions/api/drive/photo-download.js',
   'master/runtime-invoice-ocr.js',
   'functions/api/assistant.js',
+  'functions/api/client-assistant.js',
+  'functions/api/_lib/client-assistant-core.js',
+  'master/runtime-ajustes-teste.js',
+  'master/runtime-ux-dribbble-behance.js',
   'master/runtime-visitor-reference.js',
   'master/runtime-acabamento.js',
   'master/runtime-correcoes.js',
@@ -138,7 +142,9 @@ const runtimeFiles=[
   'master/runtime-agenda-aprovacoes.js',
   'master/runtime-acabamento.js',
   'master/runtime-correcoes.js',
-  'master/runtime-bank-reconciliation.js'
+  'master/runtime-bank-reconciliation.js',
+  'master/runtime-ajustes-teste.js',
+  'master/runtime-ux-dribbble-behance.js'
 ];
 const runtimeBlocks=[];
 for(const file of runtimeFiles){
