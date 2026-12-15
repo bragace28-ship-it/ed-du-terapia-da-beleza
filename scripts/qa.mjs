@@ -781,3 +781,33 @@ if (clientDashboardApiSource.includes('a.notes')) {
   throw new Error('Client dashboard must never select appointments.notes (internal staff notes).');
 }
 console.log('Varredura A navegação/documentos/agenda QA: PASS');
+
+// Importador do Google Agenda -> fila de aprovações (15/12/2026): IA do
+// WhatsApp agenda no calendário do Carlos, app importa pelo endereço
+// secreto iCal (segredo GOOGLE_CALENDAR_ICS_URL, nunca logado/devolvido),
+// dedupe por UID, pendente até aprovar, recusar não apaga o Google.
+const calendarImportSource = await readFile('functions/api/_lib/calendar-import.js','utf8');
+if (!calendarImportSource.includes('GOOGLE_CALENDAR_ICS_URL') ||
+    !calendarImportSource.includes('parseICS') ||
+    !calendarImportSource.includes('planImport') ||
+    !calendarImportSource.includes('validCpf') ||
+    !calendarImportSource.includes('Calendário não ligado') ||
+    !calendarImportSource.includes('WHATSAPP_IA_INSTRUCTION') ||
+    !calendarImportSource.includes("'whatsapp-calendario'")) {
+  throw new Error('Calendar importer must parse ICS, dedupe by UID, validate CPF and stay honest without the secret.');
+}
+if (!agendaApprovalsSource.includes('import_calendar') ||
+    !agendaApprovalsSource.includes('completeClientForApproval') ||
+    !agendaApprovalsSource.includes('calendar_import_detail') ||
+    !agendaAprovacoesSource.includes('Importar do calendário agora') ||
+    !agendaAprovacoesSource.includes('calendário não ligado') ||
+    !agendaAprovacoesSource.includes('Instrução pronta para a IA do WhatsApp') ||
+    !html.includes('Importar do calendário agora')) {
+  throw new Error('Approvals queue must expose calendar import, honest connection state and the copyable WhatsApp instruction.');
+}
+if (!agendaReservationsSource.includes('[calendario-ia:') ||
+    !agendaReservationsSource.includes('OUTSIDE_WORKING_HOURS') ||
+    !agendaReservationsSource.includes('não aprovei por cima')) {
+  throw new Error('Calendar approval must respect working hours/rest/conflict and never duplicate the Google event.');
+}
+console.log('Importador calendário Google -> aprovações QA: PASS');

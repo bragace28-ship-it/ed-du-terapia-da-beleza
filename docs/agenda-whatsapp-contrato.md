@@ -119,6 +119,47 @@ para avisar aprovação fora da janela. É uma frente própria (webhook +
 conversa + envio), maior que a rota A — decidir só se a Meta não
 aceitar conector externo na rota A.
 
+## Rota C — IA agenda no Google Calendar, app importa (ideia do Carlos, 15/12/2026)
+
+A conta Meta do Carlos não tem conector personalizado, mas a IA do
+WhatsApp já está conectada ao Google Calendar dele (`bragace28@gmail.com`).
+Então: a IA pede **nome completo, CPF e e-mail**, cria o evento nesse
+calendário com os três na descrição (instrução pronta na tela de
+conexões da fila, botão de copiar; texto também em
+`WHATSAPP_IA_INSTRUCTION` em `functions/api/_lib/calendar-import.js`), e o
+app puxa o calendário pelo **endereço secreto no formato iCal**, lançando
+cada evento novo como pendente na fila "Aprovações da IA do WhatsApp".
+
+- O endereço secreto vive só no segredo `GOOGLE_CALENDAR_ICS_URL` da
+  Cloudflare (Carlos cadastra no painel, nunca no chat). Nunca é logado,
+  nunca volta para a tela, nunca aparece em erro. Sem o segredo, a tela
+  mostra "calendário não ligado" e nada é importado.
+- Gatilhos: botão "Importar do calendário agora" na fila + importação ao
+  abrir a agenda/fila (cache curto de 60s, sem cron pago).
+- Dedupe pelo UID do evento (ocorrência recorrente tem chave própria):
+  reimportar não duplica. Evento cancelado/apagado no Google sai da fila
+  como cancelado, com histórico; alterado atualiza a pendência. Depois de
+  aprovado, cancelamento/alteração no Google só gera aviso — o
+  agendamento confirmado e o histórico não são tocados.
+- Só entra o que parece agendamento do salão (dados rotulados ou palavras
+  do salão): evento pessoal e de dia inteiro ficam fora, e o espelho que
+  o próprio app cria no Google não volta como pedido novo. Eventos do
+  Edgard compartilhados nesse calendário entram igual, sem conectar a
+  conta dele.
+- Campo ausente (nome/CPF/e-mail) é pendência visível no cartão, para
+  completar na aprovação; CPF é conferido pelo dígito verificador. Nome
+  faltando ou CPF inválido bloqueia a aprovação com erro claro.
+- Aprovar (um toque) cadastra/vincula a cliente por CPF → e-mail → nome,
+  confirma no Neon respeitando expediente, descanso e conflito (conflito
+  = erro claro, nunca aprova por cima), marca origem
+  `whatsapp-calendario` e **não** cria outro evento no Google (o evento já
+  está lá). Recusar só tira da fila, registrado — o evento continua no
+  Google e a reimportação não o traz de volta.
+- Prova: `scripts/smoke-calendario-importacao.mjs` (parse ICS, extração,
+  dedupe, cancelado/alterado, conflito, sem segredo honesto, segredo
+  nunca vazado). Prova real depende do Carlos cadastrar o segredo e da
+  IA criar o primeiro evento.
+
 ## Defaults aguardando confirmação do Carlos
 
 Descanso de 15 min após cada cliente · reserva segura por 2h ·

@@ -226,11 +226,21 @@ export async function decideReservation(sql, env, { appointmentId, decision, dec
     WHERE a.id = ${appointmentId} LIMIT 1`;
   if (!rows.length) return { ok: false, error: 'NOT_FOUND', message: 'Reserva não encontrada.' };
   const appointment = rows[0];
+  // Origem calendário: pedido que a IA do WhatsApp agendou no Google
+  // Agenda do Carlos e o importador trouxe para a fila (calendar-import).
+  const fromCalendar = String(appointment.notes || '').includes('[calendario-ia:');
   const state = reservationState(appointment);
   if (state === null) return { ok: false, error: 'NOT_A_RESERVATION', message: 'Este agendamento não é uma reserva da IA do WhatsApp.' };
   if (state === 'aprovada') return { ok: false, error: 'ALREADY_APPROVED', message: 'Esta reserva já foi aprovada.' };
   if (state === 'recusada') return { ok: false, error: 'ALREADY_REJECTED', message: 'Esta reserva já foi recusada.' };
-  if (state === 'expirada') return { ok: false, error: 'RESERVATION_EXPIRED', message: 'A reserva expirou e o horário foi liberado. Peça para a cliente chamar de novo no WhatsApp.' };
+  if (state === 'expirada') {
+    // Pedido do calendário fica pendente até o horário; se o Carlos só
+    // abrir a fila no dia, ainda pode aprovar nas 12h seguintes ao início.
+    const startMs = Date.parse(appointment.starts_at);
+    if (!(fromCalendar && Number.isFinite(startMs) && startMs > Date.now() - 12 * 3600_000)) {
+      return { ok: false, error: 'RESERVATION_EXPIRED', message: 'A reserva expirou e o horário foi liberado. Peça para a cliente chamar de novo no WhatsApp.' };
+    }
+  }
 
   const nowIso = new Date().toISOString();
   if (decision === 'reject') {
@@ -238,7 +248,9 @@ export async function decideReservation(sql, env, { appointmentId, decision, dec
     const updated = await sql`UPDATE public.appointments SET status = 'cancelled', notes = ${notes}
       WHERE id = ${appointmentId} AND status = 'requested' RETURNING id, status, notes`;
     if (!updated.length) return { ok: false, error: 'STATE_CHANGED', message: 'A reserva mudou de estado; atualize a fila.' };
-    return { ok: true, decision: 'rejected', appointment: updated[0] };
+    // Recusar NÃO apaga o evento do Google Agenda: só sai da fila, e o
+    // dedupe por UID impede que a próxima importação o traga de volta.
+    return { ok: true, decision: 'rejected', appointment: updated[0], fromCalendar };
   }
 
   // Aprovar: conflito refeito excluindo a própria reserva.
@@ -252,15 +264,24 @@ export async function decideReservation(sql, env, { appointmentId, decision, dec
     fromMs: startMs - 12 * 3600_000, toMs: endMs + 12 * 3600_000
   });
   const busy = busyIntervals({ appointments, blocks, restMinutes: config.restMinutes, excludeAppointmentId: appointmentId });
+  if (!window || startMs < window.start || endMs > window.end) {
+    return { ok: false, error: 'OUTSIDE_WORKING_HOURS', message: 'Esse horário está fora do expediente do salão, então não aprovei por cima. Ajuste o evento no Google Agenda (a fila atualiza na próxima importação) ou recuse e peça outro horário à cliente.' };
+  }
   if (!fitsAt({ startMs, durationMinutes, busy, dayWindow: window, restMinutes: config.restMinutes })) {
-    return { ok: false, error: 'SLOT_CONFLICT', message: 'O horário entrou em conflito com outro compromisso (ou com o descanso). Recuse e peça outro horário à cliente.' };
+    return { ok: false, error: 'SLOT_CONFLICT', message: 'O horário entrou em conflito com outro compromisso (ou com o descanso entre clientes), então não aprovei por cima. Recuse e peça outro horário à cliente, ou ajuste o evento no Google Agenda.' };
   }
 
   const serviceRows = await sql`SELECT s.name FROM public.appointment_services aps
     JOIN public.services s ON s.id = aps.service_id WHERE aps.appointment_id = ${appointmentId}`;
   const serviceNames = serviceRows.map(r => r.name).join(' + ');
   const googleMarker = parseMarker(appointment.notes, GOOGLE_MARKER);
-  const mirror = await mirrorAppointmentToGoogle(env, {
+  // Origem calendário: o evento JÁ está no Google Agenda do Carlos —
+  // espelhar de novo duplicaria o compromisso lá. Marca sincronizado
+  // com o UID de origem e não cria nada.
+  const calendarKey = /\[calendario-ia:[a-z-]+\s[^\]]*chave=([^\s\]]+)/.exec(String(appointment.notes || ''))?.[1];
+  const mirror = fromCalendar
+    ? { status: 'synced', eventId: calendarKey ? decodeURIComponent(calendarKey).split('@')[0] : null, reason: 'evento já está no Google Agenda (origem do pedido)' }
+    : await mirrorAppointmentToGoogle(env, {
     id: appointment.id,
     startsAt: appointment.starts_at,
     endsAt: appointment.ends_at,
@@ -277,5 +298,5 @@ export async function decideReservation(sql, env, { appointmentId, decision, dec
   const updated = await sql`UPDATE public.appointments SET status = 'confirmed', notes = ${notes}
     WHERE id = ${appointmentId} AND status = 'requested' RETURNING id, status, notes, starts_at, ends_at`;
   if (!updated.length) return { ok: false, error: 'STATE_CHANGED', message: 'A reserva mudou de estado; atualize a fila.' };
-  return { ok: true, decision: 'approved', appointment: updated[0], google: mirror };
+  return { ok: true, decision: 'approved', appointment: updated[0], google: mirror, fromCalendar };
 }
