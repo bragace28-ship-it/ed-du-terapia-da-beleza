@@ -137,8 +137,10 @@ async function handler({ request, env, params }) {
       const order = hasCreatedAt.length ? 'created_at DESC NULLS LAST' : 'id';
       const rows = id
         ? await sql.query(`SELECT * FROM public.${table} WHERE id = $1 LIMIT 1`, [id])
-        : await sql.query(`SELECT * FROM public.${table} ORDER BY ${order} LIMIT ${limit}`, []);
-      return json({ ok:true, entity:table, data:rows });
+        : await sql.query(`SELECT * FROM public.${table} ORDER BY ${order} LIMIT ${limit + 1}`, []);
+      const truncated = !id && rows.length > limit;
+      return json({ ok:true, entity:table, data:truncated ? rows.slice(0, limit) : rows,
+        count:Math.min(rows.length, limit), limit, truncated });
     }
     let body = {};
     if (method !== 'DELETE') {
@@ -148,7 +150,23 @@ async function handler({ request, env, params }) {
       try { body = await request.json(); } catch { body = {}; }
     }
     if (method === 'POST') {
+      /* Seed/legado local (SRV-001, r1, p1…) nunca entra no Neon por
+         esta porta: id presente e não-UUID em catálogo/financeiro é
+         recusado com erro visível, em vez de virar registro duplicado. */
+      const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+      if (body.id != null && String(body.id).trim() !== '' && !UUID_RE.test(String(body.id)) &&
+          ['services','receivables','payables','commissions','card_invoices'].includes(table)) {
+        return json({ ok:false, error:'NON_UUID_ID_REJECTED',
+          message:'Registro local/seed (id ' + String(body.id).slice(0, 40) + ') não é gravado no Neon. Cadastre pela tela do módulo para gerar o registro real.' }, 400);
+      }
       const row = cleanPayload(table, body);
+      if (table === 'services' && row.name) {
+        const dup = await sql`SELECT id,name FROM public.services
+          WHERE lower(trim(name)) = lower(trim(${String(row.name)})) AND COALESCE(active,true) = true LIMIT 1`;
+        if (dup.length) return json({ ok:false, error:'SERVICE_ALREADY_EXISTS',
+          message:'Já existe serviço ativo com esse nome no catálogo do Neon. Edite o existente em vez de duplicar.',
+          existing_id:dup[0].id }, 409);
+      }
       const keys = Object.keys(row);
       if (!keys.length) return json({ ok:false, error:'EMPTY_PAYLOAD' }, 400);
       const columns = keys.join(', ');

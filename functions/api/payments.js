@@ -120,6 +120,10 @@ export async function onRequestPost({request,env}){
  if(!(amount>0)||!provider||!['pix','debit_card','card','wallet'].includes(method)||!commandId||idem.length>200)return json({ok:false,error:'Dados de cobrança inválidos'},400);
  if(method==='debit_card')return json({ok:false,error:'Débito online não possui tarifa homologada nem rota de checkout validada.'},400);
  if(provider==='Asaas'||provider==='Stripe')return json({ok:false,error:provider+' está fora da cobrança por enquanto (decisão do Carlos, 15/12/2026). Cobre pelo PagBank, Nubank ou PicPay no fluxo manual, ou em dinheiro.'},409);
+ // Varredura 15/12/2026: PagBank automático também fora — a cobrança é
+ // só manual (link gerado no app do banco e colado na comanda). O código
+ // do checkout automático fica para histórico, mas não cria cobrança.
+ if(provider==='PagBank')return json({ok:false,error:'PagBank automático está fora da cobrança por enquanto (decisão do Carlos, 15/12/2026). Cobre pelo PagBank no fluxo manual: gere o link no app do PagBank e cole na comanda.'},409);
  if(provider==='PicPay')return json({ok:false,error:'PicPay automático permanece desabilitado. Cobre pelo PicPay no fluxo manual: gere o link no app do PicPay e cole na comanda.'},409);
  if(method==='card'&&![1,12].includes(installments))return json({ok:false,error:'O Smart Gateway só libera parcelamentos com taxa homologada: 1x ou 12x.'},400);
  if(method==='wallet')return json({ok:false,error:'Carteira digital ainda não está habilitada neste fluxo.'},400);

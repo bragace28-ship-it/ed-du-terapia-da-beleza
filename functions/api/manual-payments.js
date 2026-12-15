@@ -69,7 +69,7 @@ async function createManual({sql,auth,user,body,request}){
  }
  const channels=Array.isArray(body.channels)?[...new Set(body.channels.map(c=>clean(c).toLowerCase()).filter(c=>['whatsapp','app'].includes(c)))]:(isManualLinkKind(kind)?['whatsapp','app']:[]);
  if(isManualLinkKind(kind)&&!channels.length)return json({ok:false,error:'Escolha ao menos um canal de envio: WhatsApp ou app do cliente.'},400);
- const [command]=await sql`SELECT id,client_id,professional_id,total,status FROM public.commands WHERE id=${commandId} LIMIT 1`;
+ const [command]=await sql`SELECT c.id,c.client_id,c.professional_id,c.total,c.status,cl.user_id AS client_user_id FROM public.commands c LEFT JOIN public.clients cl ON cl.id=c.client_id WHERE c.id=${commandId} LIMIT 1`;
  if(!command)return json({ok:false,error:'COMMAND_NOT_FOUND',message:'Comanda não encontrada no Neon. Recarregue o aplicativo e abra a comanda de novo.'},404);
  if(['paid','closed','cancelled','refunded'].includes(String(command.status).toLowerCase()))return json({ok:false,error:'COMMAND_NOT_PAYABLE',message:'Esta comanda já foi encerrada e não pode ser cobrada novamente.'},409);
  if(Math.abs(Number(command.total)-amount)>0.009)return json({ok:false,error:'AMOUNT_MISMATCH',message:'O valor enviado não bate com o total da comanda no Neon. Recarregue a comanda e tente de novo.'},409);
@@ -94,7 +94,20 @@ async function createManual({sql,auth,user,body,request}){
   const metadata={...existing.metadata,checkoutUrl,channels,installments,bank:spec.bank,chargeMethod,feeEstimate,linkWarning,updatedBy:actorOf(auth,user),updatedAt:new Date().toISOString()};
   const [updated]=await sql`UPDATE public.payments SET installments=${installments},metadata=${JSON.stringify(metadata)}::jsonb,updated_at=now() WHERE id=${existing.id} RETURNING *`;
   await sql`UPDATE public.commands SET status='payment_pending',payment_gateway=${spec.gateway},payment_installments=${installments},payment_estimated_fee=COALESCE(${feeEstimate.fee_amount},0),payment_estimated_net=COALESCE(${feeEstimate.net_amount},0),payment_link=${checkoutUrl},updated_at=now() WHERE id=${commandId}`;
-  return json({ok:true,replayed:true,payment:updated,checkoutUrl,linkWarning});
+  // Reenvio/correção de link RENOTIFICA a cliente no app (antes o replay
+  // atualizava o link em silêncio e a cliente ficava com o aviso velho).
+  // Sem conta vinculada (clients.user_id nulo) nada é entregue — e a
+  // resposta diz isso, para a tela não afirmar entrega que não houve.
+  let notifiedApp=false;
+  if(isManualLinkKind(kind)&&channels.includes('app')&&command.client_user_id){
+   const note=await sql`INSERT INTO public.notifications(user_id,type,title,message,metadata)
+    VALUES(${command.client_user_id},'payment_request','Nova comanda para pagamento',
+     'Uma comanda foi enviada para pagamento no aplicativo ED & DU.',
+     ${JSON.stringify({command_id:String(commandId),payment_id:String(existing.id),gateway:spec.gateway,checkout_url:checkoutUrl,manual:true,kind,resent:true,resent_at:new Date().toISOString()})}::jsonb)
+    RETURNING id`;
+   notifiedApp=note.length>0;
+  }
+  return json({ok:true,replayed:true,payment:updated,checkoutUrl,linkWarning,notifiedApp,clientHasAppAccount:!!command.client_user_id});
  }
  const idem=clean(request.headers.get('Idempotency-Key')||'EDDU-MANUAL-'+commandId+'-'+kind+'-'+crypto.randomUUID());
  if(idem.length>200)return json({ok:false,error:'IDEMPOTENCY_KEY_INVALID'},400);
@@ -122,9 +135,10 @@ async function createManual({sql,auth,user,body,request}){
   WHERE $14 AND cl.user_id IS NOT NULL
     AND NOT EXISTS(SELECT 1 FROM public.notifications n WHERE n.user_id=cl.user_id AND n.metadata->>'payment_id'=i.id::text)
   RETURNING id
- ) SELECT * FROM ins`,[commandId,command.client_id,amount,spec.method,spec.gateway,installments,idem,JSON.stringify(metadata),feeEstimate.fee_amount,feeEstimate.net_amount,checkoutUrl,kind,auth.id,isManualLinkKind(kind)&&channels.includes('app')]);
- if(!rows.length){const [replay]=await sql`SELECT * FROM public.payments WHERE idempotency_key=${idem} LIMIT 1`;if(replay)return json({ok:true,replayed:true,payment:replay,checkoutUrl:replay.metadata?.checkoutUrl||null});return json({ok:false,error:'IDEMPOTENCY_CONFLICT'},409);}
- return json({ok:true,payment:rows[0],checkoutUrl,linkWarning},201);
+ ) SELECT ins.*, (SELECT count(*) FROM notify)::int AS notified_app FROM ins`,[commandId,command.client_id,amount,spec.method,spec.gateway,installments,idem,JSON.stringify(metadata),feeEstimate.fee_amount,feeEstimate.net_amount,checkoutUrl,kind,auth.id,isManualLinkKind(kind)&&channels.includes('app')]);
+ if(!rows.length){const [replay]=await sql`SELECT * FROM public.payments WHERE idempotency_key=${idem} LIMIT 1`;if(replay)return json({ok:true,replayed:true,payment:replay,checkoutUrl:replay.metadata?.checkoutUrl||null,notifiedApp:false,clientHasAppAccount:!!command.client_user_id});return json({ok:false,error:'IDEMPOTENCY_CONFLICT'},409);}
+ const {notified_app:notifiedAppCount,...paymentRow}=rows[0];
+ return json({ok:true,payment:paymentRow,checkoutUrl,linkWarning,notifiedApp:Number(notifiedAppCount)>0,clientHasAppAccount:!!command.client_user_id},201);
 }
 
 async function recordDivergence({sql,payment,outcome,actor,note}){
@@ -179,7 +193,11 @@ async function confirmManual({sql,auth,user,body}){
   return json({ok:false,error:'Para baixar com divergência, escreva o motivo (ex.: desconto autorizado). A divergência continua registrada.'},400);
  let divergence=null;
  if(!outcome.settles)divergence=await recordDivergence({sql,payment,outcome,actor,note});
- const confirmation={by:actor,at:new Date().toISOString(),chargedAmount:outcome.chargedAmount,receivedAmount:outcome.receivedAmount,changeAmount:outcome.changeAmount,diffAmount:outcome.diffAmount,acceptedDivergence:!outcome.settles,note:note||null};
+ // Baixa lança o RECEBIDO no Financeiro, nunca o cobrado quando houve
+ // divergência aceita. Dinheiro: recebido é o entregue (com troco), a
+ // receita é o cobrado.
+ const settledAmount=kind==='cash'?outcome.chargedAmount:outcome.receivedAmount;
+ const confirmation={by:actor,at:new Date().toISOString(),chargedAmount:outcome.chargedAmount,receivedAmount:outcome.receivedAmount,settledAmount,changeAmount:outcome.changeAmount,diffAmount:outcome.diffAmount,acceptedDivergence:!outcome.settles,note:note||null};
  const rows=await sql.query(`
  WITH pay AS (
   UPDATE public.payments p SET status='PAID',paid_at=COALESCE(p.paid_at,now()),
@@ -188,12 +206,14 @@ async function confirmManual({sql,auth,user,body}){
   WHERE p.id=$1 AND upper(p.status)=ANY($3::text[])
   RETURNING p.id,p.command_id,p.client_id,p.amount,p.gateway
  ), fin_upd AS (
-  UPDATE public.financial_transactions f SET status='paid',paid_at=COALESCE(f.paid_at,now()),updated_at=now()
+  UPDATE public.financial_transactions f SET status='paid',amount=$4,
+   metadata=COALESCE(f.metadata,'{}'::jsonb)||jsonb_build_object('settled_amount',$4,'charged_amount',p.amount),
+   paid_at=COALESCE(f.paid_at,now()),updated_at=now()
   FROM pay p WHERE f.metadata->>'payment_id'=p.id::text AND f.status='pending' RETURNING f.id
  ), fin_ins AS (
   INSERT INTO public.financial_transactions(type,direction,command_id,client_id,description,amount,status,category,paid_at,metadata)
-  SELECT 'receivable','in',p.command_id,p.client_id,'Pagamento manual ' || p.gateway || ' — ' || p.id::text,p.amount,
-   'paid','service_payment',now(),jsonb_build_object('payment_id',p.id,'gateway',p.gateway,'manual',true)
+  SELECT 'receivable','in',p.command_id,p.client_id,'Pagamento manual ' || p.gateway || ' — ' || p.id::text,$4,
+   'paid','service_payment',now(),jsonb_build_object('payment_id',p.id,'gateway',p.gateway,'manual',true,'settled_amount',$4,'charged_amount',p.amount)
   FROM pay p WHERE NOT EXISTS(SELECT 1 FROM public.financial_transactions f WHERE f.metadata->>'payment_id'=p.id::text AND f.status<>'divergence')
   RETURNING id
  ), cmd AS (
@@ -202,20 +222,32 @@ async function confirmManual({sql,auth,user,body}){
    COALESCE((SELECT sum(x.amount) FROM public.payments x WHERE x.command_id=p.command_id AND x.id<>p.id AND upper(x.status) IN ('PAID','RECEIVED','CONFIRMED','PAYED','SETTLED')),0)+p.amount >= c.total
   RETURNING c.id,c.professional_id,c.total
  ), comm AS (
+  -- Comissão por item: Σ total do item × percentual do item, desconto da
+  -- comanda rateado (fator total líquido/soma bruta, 0–1). Nunca max%
+  -- sobre a soma. Espelho de _lib/commission.js.
   INSERT INTO public.commissions(professional_id,command_id,base_amount,commission_rate,commission_amount,status)
-  SELECT x.professional_id,x.command_id,x.base_amount,x.rate,
-   round((x.base_amount*x.rate/100)::numeric,2),'Pendente'
+  SELECT x.professional_id,x.command_id,round(x.base_amount::numeric,2),
+   CASE WHEN x.base_amount>0 THEN round((x.commission_amount/x.base_amount*100)::numeric,4) ELSE 0 END,
+   round(x.commission_amount::numeric,2),'Pendente'
   FROM (
    SELECT COALESCE(ci.professional_id,c.professional_id) AS professional_id,ci.command_id,
-    sum(COALESCE(ci.total,ci.quantity*ci.unit_price)) AS base_amount,
-    COALESCE(NULLIF(max(ci.commission_percent),0),max(pr.commission_rate),0) AS rate
+    sum(COALESCE(ci.total,ci.quantity*ci.unit_price) * x.factor) AS base_amount,
+    sum(COALESCE(ci.total,ci.quantity*ci.unit_price) * x.factor
+        * COALESCE(NULLIF(ci.commission_percent,0),pr.commission_rate,0) / 100) AS commission_amount
    FROM public.command_items ci
    JOIN cmd c ON c.id=ci.command_id
+   JOIN LATERAL (
+     SELECT CASE WHEN sum(COALESCE(i2.total,i2.quantity*i2.unit_price))>0
+       THEN LEAST(1,GREATEST(0,c.total/sum(COALESCE(i2.total,i2.quantity*i2.unit_price))))
+       ELSE 1 END AS factor
+     FROM public.command_items i2 WHERE i2.command_id=c.id
+   ) x ON true
    LEFT JOIN public.professionals pr ON pr.id=COALESCE(ci.professional_id,c.professional_id)
    WHERE COALESCE(ci.professional_id,c.professional_id) IS NOT NULL
+     AND COALESCE(NULLIF(ci.commission_percent,0),pr.commission_rate,0)>0
    GROUP BY COALESCE(ci.professional_id,c.professional_id),ci.command_id
   ) x
-  WHERE x.rate>0 AND NOT EXISTS(SELECT 1 FROM public.commissions c WHERE c.command_id=x.command_id AND c.professional_id=x.professional_id)
+  WHERE x.commission_amount>0 AND NOT EXISTS(SELECT 1 FROM public.commissions c WHERE c.command_id=x.command_id AND c.professional_id=x.professional_id)
   RETURNING id
  ), notify AS (
   INSERT INTO public.notifications(user_id,type,title,message,metadata)
@@ -229,7 +261,7 @@ async function confirmManual({sql,auth,user,body}){
  SELECT (SELECT count(*) FROM pay)::int AS settled,
         (SELECT count(*) FROM cmd)::int AS commands_paid,
         (SELECT count(*) FROM comm)::int AS commissions_created
- `,[payment.id,JSON.stringify(confirmation),PENDING_STATUSES]);
+ `,[payment.id,JSON.stringify(confirmation),PENDING_STATUSES,settledAmount]);
  const summary=rows[0]||{settled:0,commands_paid:0,commissions_created:0};
  const [fresh]=await sql`SELECT * FROM public.payments WHERE id=${payment.id} LIMIT 1`;
  if(!Number(summary.settled))return json({ok:true,replayed:true,settled:true,payment:fresh});

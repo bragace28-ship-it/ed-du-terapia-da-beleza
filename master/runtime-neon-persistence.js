@@ -15,6 +15,18 @@
     anamneses:'anamneses', terms:'terms'
   };
   const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+  /* Seed do master travado (fiado Mariana/Juliana/Camila, contas de
+     setembro/2026, catálogo SRV-001…): id local conhecido NUNCA vira
+     registro no Neon. Linha nova de verdade nasce sem id (insert) ou
+     com UUID; id temporário de outro módulo (DAY-, C-…) não é tocado
+     aqui — só catálogo/financeiro, que é o escopo desta trava. */
+  const SEED_ID = /^(p[1-4]|r[1-3]|i[1-2]|SRV-.+|INV-.+)$/;
+  const SEED_GUARDED_ENTITIES = new Set(['services','receivables','payables','commissions','card_invoices','receivable_installments']);
+  const isSeedRow = (entity, row) => SEED_GUARDED_ENTITIES.has(entity) &&
+    row && row.id != null && String(row.id).trim() !== '' &&
+    !UUID.test(String(row.id)) && SEED_ID.test(String(row.id).trim());
+  const withoutSeed = (entity, rows) => (Array.isArray(rows) ? rows : []).filter(row => !isSeedRow(entity, row));
+  window.__EDDU_IS_SEED_ROW = isSeedRow;
   let running = Promise.resolve();
   const notify = message => {
     window.dispatchEvent(new CustomEvent('eddu-neon-persistence-error', { detail:{ message } }));
@@ -150,6 +162,10 @@
       for (let index = 0; index < rows.length; index++) {
         const source = rows[index];
         if (!source || typeof source !== 'object') continue;
+        if (isSeedRow(entity, source)) {
+          report.push({ entity, id:String(source.id), operation:'seed-skipped' });
+          continue;
+        }
         const payload = normalize(entity, source);
         if (entity === 'appointments' && (!payload.starts_at || !payload.ends_at)) continue;
         if (entity === 'agenda_blocks' && (!payload.starts_at || !payload.ends_at)) continue;
@@ -223,7 +239,7 @@
       const sales = commissions.reduce((sum,row) => sum + Number(row.base_amount || 0), 0);
       const generated = commissions.reduce((sum,row) => sum + Number(row.commission_amount || 0), 0);
       const paid = commissions.reduce((sum,row) => sum + Number(row.paid_amount || 0), 0);
-      return JSON.stringify({ payables, receivables, commissions:{ sales, rate:sales ? generated / sales * 100 : 0, proDue:Math.max(0,generated-paid), ed:Math.max(0,generated-paid), du:0 }, accounts:[] });
+      return JSON.stringify({ payables, receivables, commissions:{ sales, rate:sales ? generated / sales * 100 : 0, generated, paid, proDue:Math.max(0,generated-paid) }, accounts:[] });
     }
     return nativeGetItem.call(this, key);
   };
@@ -239,26 +255,37 @@
         Object.assign(window.data, parsed);
       }
       if (key === 'eddu_masterFinance') {
-        if (Array.isArray(parsed.payables)) window.data.payables = parsed.payables;
-        if (Array.isArray(parsed.receivables)) window.data.receivables = parsed.receivables;
-        if (Array.isArray(parsed.commissions)) window.data.commissions = parsed.commissions;
+        if (Array.isArray(parsed.payables)) window.data.payables = withoutSeed('payables', parsed.payables);
+        if (Array.isArray(parsed.receivables)) window.data.receivables = withoutSeed('receivables', parsed.receivables);
+        if (Array.isArray(parsed.commissions)) window.data.commissions = withoutSeed('commissions', parsed.commissions);
       }
       if (key === 'eddu_finance') {
-        if (Array.isArray(parsed.payables)) window.data.payables = parsed.payables;
-        if (Array.isArray(parsed.receivables)) window.data.receivables = parsed.receivables;
+        if (Array.isArray(parsed.payables)) window.data.payables = withoutSeed('payables', parsed.payables);
+        if (Array.isArray(parsed.receivables)) window.data.receivables = withoutSeed('receivables', parsed.receivables);
       }
       if (key === 'eddu_state') {
         if (Array.isArray(parsed.coupons)) window.data.coupons = parsed.coupons;
         if (Array.isArray(parsed.terms)) window.data.terms = parsed.terms;
       }
       if (key.includes('coupons')) window.data.coupons = Array.isArray(parsed) ? parsed : [];
-      if (key.includes('card_invoices')) window.data.cardInvoices = Array.isArray(parsed) ? parsed : [];
+      if (key.includes('card_invoices')) window.data.cardInvoices = withoutSeed('card_invoices', Array.isArray(parsed) ? parsed : []);
       if (key === 'eddu_last_anamnesis') {
         const current = Array.isArray(window.data.anamneses) ? window.data.anamneses : [];
         window.data.anamneses = [parsed, ...current.filter(item => item.id !== parsed.id)];
       }
       if (key === 'eddu_before_after_gallery') window.data.beforeAfterGallery = Array.isArray(parsed) ? parsed : [];
-      if (key === 'eddu_catalogo_servicos_v16') window.data.services = Array.isArray(parsed) ? parsed : [];
+      if (key === 'eddu_catalogo_servicos_v16') {
+        /* Catálogo legado SRV-001… não substitui nem duplica o services
+           do Neon: só linhas UUID (reais) entram, mescladas por id. */
+        const real = withoutSeed('services', Array.isArray(parsed) ? parsed : [])
+          .filter(row => UUID.test(String(row?.id || '')));
+        if (real.length) {
+          const current = Array.isArray(window.data.services) ? window.data.services : [];
+          const byId = new Map(current.map(row => [String(row.id), row]));
+          for (const row of real) byId.set(String(row.id), { ...byId.get(String(row.id)), ...row });
+          window.data.services = [...byId.values()];
+        }
+      }
       persist();
       return;
     }

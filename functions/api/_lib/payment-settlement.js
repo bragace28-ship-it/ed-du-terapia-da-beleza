@@ -90,20 +90,32 @@ export async function settlePayment({env,provider,eventId,eventType,payload,exte
    COALESCE((SELECT sum(x.amount) FROM public.payments x WHERE x.command_id=p.command_id AND x.id<>p.id AND upper(x.status) IN ('PAID','RECEIVED','CONFIRMED','PAYED','SETTLED')),0)+p.amount >= c.total
   RETURNING c.id,c.professional_id,c.total
  ), comm AS (
+  -- Comissão por item: Σ total do item × percentual do item, desconto da
+  -- comanda rateado (fator total líquido/soma bruta, 0–1). Nunca max%
+  -- sobre a soma. Espelho de _lib/commission.js.
   INSERT INTO public.commissions(professional_id,command_id,base_amount,commission_rate,commission_amount,status)
-  SELECT x.professional_id,x.command_id,x.base_amount,x.rate,
-   round((x.base_amount*x.rate/100)::numeric,2),'Pendente'
+  SELECT x.professional_id,x.command_id,round(x.base_amount::numeric,2),
+   CASE WHEN x.base_amount>0 THEN round((x.commission_amount/x.base_amount*100)::numeric,4) ELSE 0 END,
+   round(x.commission_amount::numeric,2),'Pendente'
   FROM (
    SELECT COALESCE(ci.professional_id,c.professional_id) AS professional_id,ci.command_id,
-    sum(COALESCE(ci.total,ci.quantity*ci.unit_price)) AS base_amount,
-    COALESCE(NULLIF(max(ci.commission_percent),0),max(pr.commission_rate),0) AS rate
+    sum(COALESCE(ci.total,ci.quantity*ci.unit_price) * x.factor) AS base_amount,
+    sum(COALESCE(ci.total,ci.quantity*ci.unit_price) * x.factor
+        * COALESCE(NULLIF(ci.commission_percent,0),pr.commission_rate,0) / 100) AS commission_amount
    FROM public.command_items ci
    JOIN cmd c ON c.id=ci.command_id
+   JOIN LATERAL (
+     SELECT CASE WHEN sum(COALESCE(i2.total,i2.quantity*i2.unit_price))>0
+       THEN LEAST(1,GREATEST(0,c.total/sum(COALESCE(i2.total,i2.quantity*i2.unit_price))))
+       ELSE 1 END AS factor
+     FROM public.command_items i2 WHERE i2.command_id=c.id
+   ) x ON true
    LEFT JOIN public.professionals pr ON pr.id=COALESCE(ci.professional_id,c.professional_id)
    WHERE COALESCE(ci.professional_id,c.professional_id) IS NOT NULL
+     AND COALESCE(NULLIF(ci.commission_percent,0),pr.commission_rate,0)>0
    GROUP BY COALESCE(ci.professional_id,c.professional_id),ci.command_id
   ) x
-  WHERE x.rate>0 AND NOT EXISTS(SELECT 1 FROM public.commissions c WHERE c.command_id=x.command_id AND c.professional_id=x.professional_id)
+  WHERE x.commission_amount>0 AND NOT EXISTS(SELECT 1 FROM public.commissions c WHERE c.command_id=x.command_id AND c.professional_id=x.professional_id)
   RETURNING id
  )
  SELECT (SELECT count(*) FROM pay)::int AS matched,

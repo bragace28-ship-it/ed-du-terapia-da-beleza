@@ -4,7 +4,13 @@
 (function(){
   'use strict';
   const CLIENT_ROUTES=new Set(['agenda','booking','appointments','documents','payments','clientReferral','loyalty','giftCard','receipt','termClient','clientAnamnesis','clientHistory','command','gatewayRanking','cardDetails','tapOn']);
-  const FINANCE_ROUTES=new Set(['finance','financialReports33','dre33','reconciliation33','payables','receivables','newPayable33','ocrConfirm33','recurringPayable33','cardInvoice33','newReceivable33','commissionsFinance','openFinance','gatewaySettings','cardInvoices','bankReconciliation']);
+  /* Fonte única das rotas atrás do PIN financeiro (varredura
+     15/12/2026): inclui as que escapavam — conciliação bancária,
+     payableNew/Payment/Details, comissões (todas as telas),
+     performance, relatórios e parcelas de clientes. Comanda e
+     cobrança (gatewayRanking/pdvManual) seguem sem PIN. */
+  const FINANCE_ROUTES=new Set(['finance','financialReports33','dre33','reconciliation33','financialReconciliation','reports','performance','payables','payableNew','payablePayment','payableDetails','receivables','newReceivable33','installments33','newPayable33','ocrConfirm33','recurringPayable33','cardInvoice33','cardInvoices','commissionsFinance','commissionsFinanceV14','commissionPaymentV14','openFinance','gatewaySettings','bankReconciliation']);
+  window.__EDDU_FINANCE_ROUTES=Object.freeze([...FINANCE_ROUTES]);
 
   function getView(route){
     try{

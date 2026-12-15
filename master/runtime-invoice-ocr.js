@@ -582,7 +582,7 @@ window.edduInvoiceOcrConfirm=async function(force,forceDivergence){
   var summaryNow=reviewSummary();
   if(summaryNow&&Math.abs(summaryNow.divergence)>0.01&&forceDivergence!==true){
     var divMsg='A soma dos lançamentos ('+money(summaryNow.checked)+') não fecha com o total da fatura ('+money(summaryNow.total)+'): divergência de '+money(summaryNow.divergence)+'. Corrija os lançamentos antes de confirmar — ou lance mesmo assim, com a divergência registrada.';
-    if(errBox)errBox.innerHTML='<div class="card" style="border:1px solid #e5b4ac;background:#fff0ed;color:#a32f2f">'+esc(divMsg)+'<div class="action-row"><button class="btn" onclick="edduInvoiceOcrConfirm(false,true)">Lançar mesmo assim com divergência</button></div></div>';
+    if(errBox)errBox.innerHTML='<div class="card" style="border:1px solid #e5b4ac;background:#fff0ed;color:#a32f2f">'+esc(divMsg)+'<div class="action-row"><button class="btn" onclick="edduInvoiceOcrConfirm('+(force===true?'true':'false')+',true)">Lançar mesmo assim com divergência</button></div></div>';
     setStatus(divMsg);
     return;
   }
@@ -610,6 +610,7 @@ window.edduInvoiceOcrConfirm=async function(force,forceDivergence){
     var res=await apiPost('/api/payables',{
       action:'invoice-import',
       force:force===true,
+      forceDivergence:forceDivergence===true,
       invoice:{
         card_name:cardName,
         card_last4:String(($('edduOcrLast4')||{}).value||'').replace(/\D/g,'').slice(-4)||null,
@@ -625,13 +626,16 @@ window.edduInvoiceOcrConfirm=async function(force,forceDivergence){
     if(imp.duplicate){
       var ex=imp.existing_invoice||{};
       var msg='Esta fatura já foi lançada ('+esc(ex.card_name||cardName)+' · '+money(ex.amount)+' · vencimento '+esc(String(ex.due_at||'').slice(0,10))+'). Nada foi duplicado.';
-      if(errBox)errBox.innerHTML='<div class="card" style="border:1px solid #e8cf9a;background:#fff8e6;color:#7a5200">'+msg+'<div class="action-row"><button class="btn" onclick="edduInvoiceOcrConfirm(true)">Lançar mesmo assim</button><button class="btn" onclick="openSheet(\'payables\')">Ver Contas a Pagar</button></div></div>';
+      if(errBox)errBox.innerHTML='<div class="card" style="border:1px solid #e8cf9a;background:#fff8e6;color:#7a5200">'+msg+'<div class="action-row"><button class="btn" onclick="edduInvoiceOcrConfirm(true,true)">Lançar mesmo assim</button><button class="btn" onclick="openSheet(\'payables\')">Ver Contas a Pagar</button></div></div>';
       setStatus(msg);
       return;
     }
     var s=imp.summary||{};
     var done='Fatura lançada: '+imp.created_count+' conta(s) a pagar criada(s) — '+money(s.current_total)+' vencendo em '+dueAt.split('-').reverse().join('/')
+      +(Number(s.credits_applied||0)>0?(' (estorno de '+money(s.credits_applied)+' já abatido das contas do mês)'):'')
       +(imp.projected_count?(', mais '+imp.projected_count+' parcela(s) futura(s) projetada(s) ('+money(s.future_total)+')'):'')
+      +(imp.superseded_count?('. '+imp.superseded_count+' projeção(ões) da fatura anterior substituída(s), sem duplicar'):'')
+      +(imp.skipped_duplicate_count?('. '+imp.skipped_duplicate_count+' parcela(s) já lançada(s) não duplicada(s)'):'')
       +(Math.abs(Number(s.divergence||0))>0.01?('. Divergência registrada: '+money(s.divergence)):'')+'.';
     setStatus(done);
     toast(done);

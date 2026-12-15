@@ -682,3 +682,102 @@ if (!clientDashboardApiSource.includes('sign_term') || !clientDashboardApiSource
 if (!homeCareLibSource.includes('validateDocumentPayload') || !dataApiSource.includes('validateDocumentPayload'))
   throw new Error('Document payload validation must guard terms writes.');
 console.log('Home care guide + responsibility term QA: PASS');
+
+// Estoque/PWA/backup/horários (varredura 15/12/2026): tela de produtos na
+// entidade products existente, PWA sem cachear dado, backup export-only
+// honesto e expediente real 09–19 (não o texto fixo 09–18).
+const estoqueRuntimeSource = await readFile('master/runtime-estoque-pwa-backup.js','utf8');
+const swSource = await readFile('master/pwa/sw.js','utf8');
+const manifestSource = await readFile('master/pwa/manifest.webmanifest','utf8');
+if (!html.includes('EDDU_ESTOQUE_PWA_BACKUP_RUNTIME_READY') || !estoqueRuntimeSource.includes('productsStock') ||
+    !estoqueRuntimeSource.includes("EDDU_NEON_API.insert('products'") ||
+    !estoqueRuntimeSource.includes("EDDU_NEON_API.update('products'") ||
+    estoqueRuntimeSource.includes("EDDU_NEON_API.delete('products'")) {
+  throw new Error('Stock screen must CRUD via products entity and inactivate instead of deleting real records.');
+}
+if (!estoqueRuntimeSource.includes('Nenhum produto cadastrado ainda') || !estoqueRuntimeSource.includes('estoque baixo')) {
+  throw new Error('Stock screen must keep the honest empty state and low-stock alert.');
+}
+if (!html.includes('rel="manifest"') || !html.includes('theme-color') || !html.includes('apple-touch-icon') ||
+    !estoqueRuntimeSource.includes('beforeinstallprompt') || !estoqueRuntimeSource.includes('Instalar app') ||
+    !estoqueRuntimeSource.includes('Adicionar à Tela de Início')) {
+  throw new Error('PWA install (manifest tags + button + manual fallback) must be in the built artifact.');
+}
+const manifest = JSON.parse(manifestSource);
+if (manifest.display !== 'standalone' || manifest.icons.length < 3 || !manifest.icons.some(i => i.purpose === 'maskable')) {
+  throw new Error('PWA manifest must be standalone with maskable icon.');
+}
+if (!swSource.includes("indexOf('/api/')") || !swSource.includes("request.method !== 'GET'") ||
+    !swSource.includes('sem conexão') || swSource.includes("cache.put(request") && !swSource.includes('STATIC_ASSETS')) {
+  throw new Error('Service worker must never cache /api/ or non-GET and must keep the honest offline page.');
+}
+if (!estoqueRuntimeSource.includes('eddu-backup') || !estoqueRuntimeSource.includes('A restauração não é feita por esta tela') ||
+    !estoqueRuntimeSource.includes('possibly_truncated')) {
+  throw new Error('Backup must export real JSON and state honestly that restore is via Neon/support.');
+}
+if (!estoqueRuntimeSource.includes("['09:00', '19:00']") || !estoqueRuntimeSource.includes('AGENDA_EXPEDIENTE_JSON') ||
+    !estoqueRuntimeSource.includes('09:00–19:00')) {
+  throw new Error('Schedule screen must show the real 09-19 working hours and where they change.');
+}
+console.log('Estoque/PWA/backup/horários QA: PASS');
+// Varredura financeiro/comandas/catálogo (15/12/2026): telas reais do
+// Neon (sem window.F/meta/CPV inventados), Open Finance seed fora,
+// comissões/fiado/catálogo sobre Neon, PIN fonte única sem exibir o
+// padrão, PagBank automático bloqueado e recorte de 500 avisado.
+const varreduraFinSource = await readFile('master/runtime-varredura-financeiro.js','utf8');
+const manualPaymentsApiSource = await readFile('functions/api/manual-payments.js','utf8');
+const paymentsApiSource = await readFile('functions/api/payments.js','utf8');
+if (!html.includes('EDDU_VARREDURA_FINANCEIRO_READY') ||
+    !varreduraFinSource.includes('computeMonth') ||
+    varreduraFinSource.includes('window.F') ||
+    varreduraFinSource.includes('grossSales||1280') ||
+    varreduraFinSource.includes('Receita líquida teste') ||
+    !varreduraFinSource.includes('Open Finance não está conectado')) {
+  throw new Error('Varredura financeiro runtime must serve real Neon finance screens without legacy seed values.');
+}
+if (!navigationHardeningSource.includes("'payableNew'") ||
+    !navigationHardeningSource.includes("'commissionPaymentV14'") ||
+    !navigationHardeningSource.includes("'performance'") ||
+    !navigationHardeningSource.includes('__EDDU_FINANCE_ROUTES') ||
+    varreduraFinSource.includes("PIN inicial local: <b>1234</b>")) {
+  throw new Error('Finance PIN routes must be the single complete list and never display the default PIN.');
+}
+if (!paymentsApiSource.includes("provider==='PagBank'") ||
+    !paymentsApiSource.includes('PagBank automático está fora da cobrança') ||
+    !manualPaymentsApiSource.includes('notifiedApp') ||
+    !manualPaymentsApiSource.includes('settledAmount') ||
+    !manualPaymentsApiSource.includes('Comissão por item')) {
+  throw new Error('Manual banks: PagBank automatic blocked, replay renotifies, settled amount and per-item commission required.');
+}
+console.log('Varredura financeiro/comandas/catálogo QA: PASS');
+// Varredura área A (15/12/2026): Documentos visível, bloqueio hidratado/
+// desbloqueável, agendamento manual com descanso/expediente/reserva IA,
+// sino marcando lida, meta honesta e dashboard da cliente sem notes.
+const varreduraASource = await readFile('master/runtime-varredura-a.js','utf8');
+if (!html.includes('EDDU_VARREDURA_A_RUNTIME_READY') || !varreduraASource.includes('Documentos — guia home care e termos') ||
+    !varreduraASource.includes("openSheet('documents')") || !varreduraASource.includes('edduOpenResponsibilityTerm()')) {
+  throw new Error('Varredura A runtime must be in the built artifact with a visible Documentos entry.');
+}
+if (varreduraASource.includes("openSheet('termsManager')") || !varreduraASource.includes('views.termsManager')) {
+  throw new Error('Legacy termsManager path must be retired in favor of real documents.');
+}
+if (!varreduraASource.includes('hydrateBlock') || !varreduraASource.includes("insert('agenda_blocks'") ||
+    !varreduraASource.includes("delete('agenda_blocks'") || !varreduraASource.includes('todos os profissionais')) {
+  throw new Error('Agenda block must hydrate, persist awaiting Neon, warn on all-professionals scope and be removable.');
+}
+if (!varreduraASource.includes('checkManualSlot') || !varreduraASource.includes('REST_MINUTES = 15') ||
+    !varreduraASource.includes('reserva da IA do WhatsApp aguardando aprovação') || !varreduraASource.includes('Fora do expediente')) {
+  throw new Error('Manual booking must enforce rest, working hours, blocks and IA reservations with a reason.');
+}
+if (!varreduraASource.includes('markNotificationsRead') || !varreduraASource.includes("update('notifications'") ||
+    !varreduraASource.includes("method: 'PATCH'")) {
+  throw new Error('Bell must PATCH read_at when the list opens (staff and client routes).');
+}
+if (!varreduraASource.includes('defina sua meta') || varreduraASource.includes('7000') ||
+    !varreduraASource.includes('paidMonthTotal')) {
+  throw new Error('Goal must not be invented and home/performance must share the paid criterion.');
+}
+if (clientDashboardApiSource.includes('a.notes')) {
+  throw new Error('Client dashboard must never select appointments.notes (internal staff notes).');
+}
+console.log('Varredura A navegação/documentos/agenda QA: PASS');

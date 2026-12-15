@@ -215,11 +215,17 @@ function checkoutMessage(p,link,state){
  const method=state?methodLabelOf(state):'';
  return (first?'Olá, '+first+'! ':'Olá! ')+'Aqui é do ED & DU | Terapia da Beleza. Sua comanda ficou em '+money(p.amount)+(method?' ('+method+')':'')+'. Para pagar pelo '+bank+', é só abrir este link: '+link+' — qualquer dúvida, chama a gente por aqui.';
 }
-function sendActions(p,state,link,channels){
+function sendActions(p,state,link,channels,delivery){
  const box=document.getElementById('pdvSendActions');if(!box)return;
  const digits=whatsappDigits(p.client?.phone);
  let html='';
- if(channels.includes('app'))html+='<p class="sub">✅ Link disponível no app do cliente (Pagamentos).</p>';
+ // Só afirma entrega no app quando o servidor confirmou a notificação.
+ // Cliente sem conta vinculada (sem user_id) não recebe nada no app.
+ if(channels.includes('app')){
+  if(delivery&&delivery.notifiedApp)html+='<p class="sub">✅ Link enviado para o app do cliente (Pagamentos) — notificação registrada.</p>';
+  else if(delivery&&delivery.clientHasAppAccount===false)html+='<p class="sub">⚠️ A cliente ainda não tem conta vinculada no app, então o link <b>não foi entregue no app</b>. Envie pelo WhatsApp abaixo.</p>';
+  else html+='<p class="sub">⚠️ Não foi possível confirmar a entrega no app do cliente. Confira pelo WhatsApp abaixo para não deixar a cliente sem o link.</p>';
+ }
  if(channels.includes('whatsapp')){
   html+=digits
    ?'<a class="btn primary full" style="display:block;text-align:center;text-decoration:none" target="_blank" rel="noopener" href="https://wa.me/'+digits+'?text='+encodeURIComponent(checkoutMessage(p,link,state))+'">Abrir WhatsApp do cliente com a mensagem pronta</a>'
@@ -292,11 +298,11 @@ function bind(p,state){
    if(document.getElementById('pdvChannelApp')?.checked)channels.push('app');
    // Reenvio/correção de link passa pelo create, que atualiza o pendente.
    const d=await api('/api/manual-payments',{method:'POST',body:JSON.stringify({action:'create',commandId:p.commandId,kind:state.kind,amount:p.amount,method:state.method,checkoutUrl:check.url,installments:Number(document.getElementById('pdvInstallments')?.value||1),channels})});
-   state.payment=d.payment;state.error='';state.notice='Link do '+(BANKS[state.kind].bank||'banco')+' registrado. Comanda aguardando confirmação manual.';state.warning=d.linkWarning||state.warning||'';
+   state.payment=d.payment;state.error='';state.notice='Link do '+(BANKS[state.kind].bank||'banco')+' registrado. Comanda aguardando confirmação manual.'+(channels.includes('app')&&d.clientHasAppAccount===false?' Atenção: cliente sem conta vinculada no app — o link não chegou no app dela.':'');state.warning=d.linkWarning||state.warning||'';
    const localCommand=window.state?.commands?.find(x=>x.id===p.commandId);
    if(localCommand){localCommand.status='payment_pending';localCommand.payment_link=d.checkoutUrl||null;}
    refresh(p,state);
-   setTimeout(()=>sendActions(p,state,d.checkoutUrl||check.url,channels),60);
+   setTimeout(()=>sendActions(p,state,d.checkoutUrl||check.url,channels,{notifiedApp:d.notifiedApp===true,clientHasAppAccount:d.clientHasAppAccount}),60);
    toast('Link do '+(BANKS[state.kind].bank||'banco')+' registrado para o cliente.');
   }catch(error){setError(p,state,String(error?.message||error))}
  });

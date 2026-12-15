@@ -17,8 +17,10 @@ export async function onRequestGet({request,env}){
  const clients=await sql`SELECT id,name,email,phone FROM public.clients WHERE user_id=${user.id} LIMIT 2`;
  if(clients.length!==1)return json({ok:false,error:clients.length?'CLIENT_LINK_AMBIGUOUS':'CLIENT_NOT_LINKED'},403);
  const client=clients[0];
+ // appointments.notes é anotação interna da equipe (inclui marcadores da
+ // reserva da IA): nunca vai para a API da cliente.
  const appointments=await sql`
-  SELECT a.id,a.starts_at,a.ends_at,a.status,a.notes,
+  SELECT a.id,a.starts_at,a.ends_at,a.status,
    COALESCE((SELECT json_agg(json_build_object('id',s.id,'name',s.name) ORDER BY s.name)
     FROM public.appointment_services aps JOIN public.services s ON s.id=aps.service_id WHERE aps.appointment_id=a.id),'[]'::json) AS services,
    p.name AS professional

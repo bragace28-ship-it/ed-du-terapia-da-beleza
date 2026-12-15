@@ -51,7 +51,11 @@ const runtimeFiles=[
   'master/runtime-ajustes-teste.js',
   'master/runtime-ux-dribbble-behance.js',
   'master/runtime-anamnese-drive.js',
-  'master/runtime-ia-voz-acoes.js'
+  'master/runtime-ia-voz-acoes.js',
+  'master/runtime-estoque-pwa-backup.js',
+  'master/pwa/sw.js',
+  'master/runtime-home-care.js',
+  'master/runtime-varredura-a.js'
 ];
 
 const apiFiles=[

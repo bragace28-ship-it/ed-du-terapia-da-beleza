@@ -103,7 +103,7 @@
     state.loading=true; state.error='';
     try {
       const result=await api('/api/payables');
-      state.rows=Array.isArray(result.payables)?result.payables:[];
+      state.rows=Array.isArray(result.payables)?result.payables:[];state.truncated=result.truncated===true;
       state.loaded=true;
       try {
         const analysisResult=await api('/api/payables?analysis=1&ref='+encodeURIComponent(state.reference));
@@ -191,6 +191,7 @@
       controls()+
       '<div class="eddu-pay-list-head"><b>'+ (canceled?'Contas canceladas':'Contas por vencimento') +'</b><small>'+datePt(from)+' a '+datePt(to)+'</small></div>'+
       (state.error?'<div class="eddu-pay-error">'+esc(state.error)+'</div>':'')+
+      (state.truncated?'<div class="eddu-pay-error">⚠ Lista recortada: mostrando as 500 contas mais próximas do vencimento. Contas além desse recorte não entram nos totais desta tela.</div>':'')+
       (rows.length?rows.map(rowHtml).join(''):'<div class="eddu-pay-empty">Nenhuma conta encontrada para este filtro.</div>')+
       '<div class="eddu-pay-note">Contas canceladas ficam no fim da listagem e não entram nos totais. Exclusão definitiva só é oferecida para contas canceladas.</div></div>';
   }

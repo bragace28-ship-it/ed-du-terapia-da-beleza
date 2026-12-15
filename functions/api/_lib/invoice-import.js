@@ -29,6 +29,30 @@ export function invoiceFingerprint({ card_name, card_last4, due_at, total }) {
   return 'inv-' + hash.toString(16).padStart(8, '0');
 }
 
+/* Identidade da compra parcelada entre faturas: mesmo cartão, mesmo
+   estabelecimento, mesma data de compra (quando lida), mesmo valor da
+   parcela e mesmo total de parcelas = mesma compra. É o que permite
+   substituir a projeção do mês passado pela parcela real deste mês e
+   não duplicar as futuras ao importar a fatura seguinte. Sem data de
+   compra, a chave é mais fraca (estabelecimento+valor+parcelas) e a
+   substituição só atinge projeções ainda abertas e não pagas. */
+export function invoicePurchaseKey(invoice, purchase) {
+  const norm = value => clean(value).toLowerCase().normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9 ]/g, ' ')
+    .replace(/\s+/g, ' ').trim();
+  const base = [
+    norm(invoice.card_name), clean(invoice.card_last4),
+    norm(purchase.merchant), clean(purchase.date).slice(0, 10),
+    round2(purchase.amount).toFixed(2), String(purchase.installments || 1)
+  ].join('|');
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < base.length; i++) {
+    hash ^= base.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return 'pur-' + hash.toString(16).padStart(8, '0');
+}
+
 export function validateInvoiceImport(body) {
   const invoice = body && typeof body === 'object' ? body.invoice : null;
   if (!invoice || typeof invoice !== 'object') throw new Error('Dados da fatura ausentes.');
@@ -77,19 +101,37 @@ export function validateInvoiceImport(body) {
       mime_type: clean(invoice.mime_type).slice(0, 100) || null
     },
     purchases: items,
-    force: body.force === true
+    force: body.force === true,
+    forceDivergence: body.forceDivergence === true
   };
 }
 
 /* Gera as contas a pagar: parcela atual no vencimento da fatura e as
-   futuras projetadas. Estornos ficam de fora das contas (só conferência). */
+   futuras projetadas. Estorno ABATE as contas do mês (antes só entrava
+   na conferência e a soma das contas ficava maior que a fatura):
+   primeiro nas compras do mesmo estabelecimento, depois nas demais
+   compras do mês, sempre visível na descrição e no metadata
+   (gross_amount × credit_applied × amount líquido). Estorno maior que
+   as compras do mês fica como credits_unapplied no resumo — nunca
+   inventa conta negativa. */
 export function buildInvoiceItems(invoice, purchases, invoiceKey) {
   const items = [];
-  let currentTotal = 0, futureTotal = 0, creditsTotal = 0;
+  const credits = purchases.filter(p => p.amount < 0)
+    .map(p => ({ merchant: p.merchant, remaining: round2(-p.amount) }));
+  let grossCurrentTotal = 0, futureTotal = 0;
+  const creditsTotal = round2(purchases.filter(p => p.amount < 0)
+    .reduce((sum, p) => sum + p.amount, 0));
+  const seenInstallments = new Set();
   for (const p of purchases) {
-    if (p.amount < 0) { creditsTotal = round2(creditsTotal + p.amount); continue; }
+    if (p.amount < 0) continue;
     const totalInstallments = p.installments || 1;
     const firstNo = p.installment_no || 1;
+    const purchaseKey = invoicePurchaseKey(invoice, p);
+    if (totalInstallments > 1) {
+      const seenKey = purchaseKey + '|' + firstNo;
+      if (seenInstallments.has(seenKey)) continue; /* mesma compra/parcela repetida na leitura */
+      seenInstallments.add(seenKey);
+    }
     for (let no = firstNo; no <= totalInstallments; no++) {
       const offset = no - firstNo;
       const projected = offset > 0;
@@ -104,6 +146,7 @@ export function buildInvoiceItems(invoice, purchases, invoiceKey) {
         metadata: {
           kind: projected ? 'installment_projection' : 'invoice_purchase',
           invoice_key: invoiceKey,
+          purchase_key: totalInstallments > 1 ? purchaseKey : null,
           card_name: invoice.card_name,
           card_last4: invoice.card_last4,
           invoice_due_at: invoice.due_at,
@@ -111,19 +154,53 @@ export function buildInvoiceItems(invoice, purchases, invoiceKey) {
           installment_no: totalInstallments > 1 ? no : null,
           installments: totalInstallments > 1 ? totalInstallments : null,
           projected,
+          gross_amount: p.amount,
+          credit_applied: 0,
           ocr: true
         }
       });
       if (projected) futureTotal = round2(futureTotal + p.amount);
-      else currentTotal = round2(currentTotal + p.amount);
+      else grossCurrentTotal = round2(grossCurrentTotal + p.amount);
     }
   }
-  const checkedTotal = round2(currentTotal + creditsTotal);
+  /* Abatimento dos estornos nas contas do mês (não nas projetadas). */
+  const norm = value => clean(value).toLowerCase().normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '').trim();
+  let creditsApplied = 0;
+  for (const credit of credits) {
+    const current = items.filter(i => !i.metadata.projected && i.amount > 0);
+    const ordered = [
+      ...current.filter(i => norm(i.supplier) === norm(credit.merchant)),
+      ...current.filter(i => norm(i.supplier) !== norm(credit.merchant))
+    ];
+    for (const item of ordered) {
+      if (credit.remaining <= 0) break;
+      const applied = round2(Math.min(item.amount, credit.remaining));
+      if (applied <= 0) continue;
+      item.amount = round2(item.amount - applied);
+      item.metadata.credit_applied = round2(item.metadata.credit_applied + applied);
+      credit.remaining = round2(credit.remaining - applied);
+      creditsApplied = round2(creditsApplied + applied);
+    }
+  }
+  for (const item of items) {
+    if (item.metadata.credit_applied > 0) {
+      item.description += ' — estorno abatido R$ ' +
+        item.metadata.credit_applied.toFixed(2).replace('.', ',');
+    }
+  }
+  const creditsUnapplied = round2(credits.reduce((sum, c) => sum + c.remaining, 0));
+  const currentTotal = round2(items.filter(i => !i.metadata.projected)
+    .reduce((sum, i) => sum + i.amount, 0));
+  const checkedTotal = round2(grossCurrentTotal + creditsTotal);
   return {
     items,
     summary: {
       current_total: currentTotal,
+      gross_current_total: grossCurrentTotal,
       credits_total: creditsTotal,
+      credits_applied: creditsApplied,
+      credits_unapplied: creditsUnapplied,
       checked_total: checkedTotal,
       invoice_total: invoice.total,
       divergence: round2(checkedTotal - invoice.total),
