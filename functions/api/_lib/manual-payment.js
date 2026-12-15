@@ -1,4 +1,9 @@
-// PDV manual — Nubank (link colado) e dinheiro (balcão).
+// Bancos manuais — PagBank, Nubank e PicPay (link colado) e dinheiro.
+// Decisão do Carlos (15/12/2026): cansou dos gateways; a cobrança da comanda
+// é só nesses três bancos, no fluxo manual (abre o app do banco, gera/copia
+// o link lá, volta e cola aqui, envia ao cliente e confirma na mão).
+// Asaas/Stripe saem da tela de cobrança por enquanto — código e histórico
+// deles não são apagados.
 // Decisão do Carlos (06/12/2026): o salão não tem maquininha e cobra pelo
 // Nubank; o Nubank não tem integração/API nem link que abra a cobrança já
 // preenchida, e o tap (NuTap) só funciona dentro do app do Nubank. Então o
@@ -8,10 +13,47 @@
 // Regra de pagamento do Carlos: pago tem que ser igual ao cobrado;
 // divergência é registrada, nunca some em silêncio e nunca baixa sozinha.
 
-export const MANUAL_KINDS = {
-  nubank_link: { gateway: 'Nubank (manual)', method: 'MANUAL_LINK', label: 'PDV Nubank (link manual)' },
-  cash: { gateway: 'Dinheiro (manual)', method: 'CASH', label: 'PDV dinheiro' }
+export const MANUAL_BANKS = {
+  pagbank: {
+    bank: 'PagBank', kind: 'pagbank_link', androidPackage: 'br.com.uol.ps.myaccount',
+    knownHosts: ['pagbank.com.br', 'pagseguro.com.br', 'pagseguro.uol.com.br'],
+    instruction: 'No app do PagBank, abra a área de vendas/cobranças, gere um link de pagamento com o valor da comanda, copie o link e volte para cá para colar.'
+  },
+  nubank: {
+    bank: 'Nubank', kind: 'nubank_link', androidPackage: 'com.nu.production',
+    knownHosts: ['nubank.com.br', 'nu.com.br'],
+    instruction: 'No app do Nubank, abra a área de cobrança/link de pagamento, gere o link com o valor da comanda, copie o link e volte para cá para colar. Pix pelo Nubank é 0% de taxa.'
+  },
+  picpay: {
+    bank: 'PicPay', kind: 'picpay_link', androidPackage: 'com.picpay',
+    knownHosts: ['picpay.com', 'picpay.me'],
+    instruction: 'No app do PicPay, abra a área de cobrança/link de pagamento, gere o link com o valor da comanda, copie o link e volte para cá para colar.'
+  }
 };
+
+export const MANUAL_KINDS = {
+  pagbank_link: { gateway: 'PagBank (manual)', method: 'MANUAL_LINK', label: 'PagBank (link manual)', bank: 'PagBank', bankKey: 'pagbank' },
+  nubank_link: { gateway: 'Nubank (manual)', method: 'MANUAL_LINK', label: 'Nubank (link manual)', bank: 'Nubank', bankKey: 'nubank' },
+  picpay_link: { gateway: 'PicPay (manual)', method: 'MANUAL_LINK', label: 'PicPay (link manual)', bank: 'PicPay', bankKey: 'picpay' },
+  cash: { gateway: 'Dinheiro (manual)', method: 'CASH', label: 'PDV dinheiro', bank: null, bankKey: null }
+};
+
+export function isManualLinkKind(kind) {
+  return Object.prototype.hasOwnProperty.call(MANUAL_KINDS, kind) && kind !== 'cash';
+}
+
+/* Abrir o app do banco: no Android dá para tentar abrir o app instalado
+   pelo pacote (intent). Não há esquema iOS verificado dos três bancos, então
+   no iPhone/outros a tela mostra a instrução de abrir manualmente — nunca
+   inventamos um deep link. Abrir o app não preenche valor nem gera o link:
+   isso continua sendo feito pelo profissional dentro do app do banco. */
+export function bankAppOpenUrl(bankKey, userAgent) {
+  const spec = MANUAL_BANKS[bankKey];
+  if (!spec) return '';
+  if (!/android/i.test(String(userAgent ?? ''))) return '';
+  return 'intent:#Intent;package=' + spec.androidPackage +
+    ';action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;end';
+}
 
 export function manualMoney(value) {
   const n = Number(value);
@@ -31,22 +73,40 @@ export function parseManualAmountInput(raw) {
 
 // O link colado é validado quanto ao formato, mas NUNCA é buscado/executado
 // pelo servidor — quem abre é o cliente, no aparelho dele.
-export function validateManualLink(raw) {
+export function validateManualLink(raw, bankKey) {
+  const bank = MANUAL_BANKS[bankKey] || null;
+  const bankName = bank ? bank.bank : 'banco';
   const value = String(raw ?? '').trim();
-  if (!value) return { ok: false, error: 'Cole o link de pagamento gerado no app do Nubank.' };
+  if (!value) return { ok: false, error: 'Cole o link de pagamento gerado no app do ' + bankName + '.' };
   if (value.length > 2048) return { ok: false, error: 'O link colado é longo demais. Confira se colou só o link.' };
   let url;
-  try { url = new URL(value); } catch { return { ok: false, error: 'O texto colado não é um link válido. Gere o link no app do Nubank e cole aqui.' }; }
-  if (url.protocol !== 'https:') return { ok: false, error: 'O link precisa começar com https://. Confira o link gerado no Nubank.' };
+  try { url = new URL(value); } catch { return { ok: false, error: 'O texto colado não é um link válido. Gere o link no app do ' + bankName + ' e cole aqui.' }; }
+  if (url.protocol !== 'https:') return { ok: false, error: 'O link precisa começar com https://. Confira o link gerado no ' + bankName + '.' };
   if (url.username || url.password) return { ok: false, error: 'Link com usuário/senha embutidos não é aceito.' };
-  if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(url.hostname)) return { ok: false, error: 'O endereço do link não parece válido. Confira o link gerado no Nubank.' };
-  return { ok: true, url: url.toString() };
+  if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(url.hostname)) return { ok: false, error: 'O endereço do link não parece válido. Confira o link gerado no ' + bankName + '.' };
+  const host = url.hostname.toLowerCase();
+  const hostMatches = hosts => hosts.some(h => host === h || host.endsWith('.' + h));
+  if (bank) {
+    // Link de outro banco colado aqui é erro quase certo: recusa com o nome.
+    for (const [key, other] of Object.entries(MANUAL_BANKS)) {
+      if (key !== bankKey && hostMatches(other.knownHosts)) {
+        return { ok: false, error: 'Esse link é do ' + other.bank + ', mas você escolheu cobrar pelo ' + bank.bank + '. Cole o link gerado no app do ' + bank.bank + ' ou volte e escolha o ' + other.bank + '.' };
+      }
+    }
+    if (!hostMatches(bank.knownHosts)) {
+      // Domínio fora dos conhecidos: aceita (encurtador/link novo do banco),
+      // mas avisa na tela para conferir antes de enviar ao cliente.
+      return { ok: true, url: url.toString(), host, hostKnown: false, warning: 'O endereço do link (' + host + ') não é um domínio conhecido do ' + bank.bank + '. Confira se o link foi gerado no app do ' + bank.bank + ' antes de enviar ao cliente.' };
+    }
+    return { ok: true, url: url.toString(), host, hostKnown: true };
+  }
+  return { ok: true, url: url.toString(), host, hostKnown: null };
 }
 
 // Resultado da confirmação manual.
 // - dinheiro: recebido >= cobrado baixa e devolve o troco; recebido menor é
 //   divergência (não baixa).
-// - link Nubank: o valor que caiu tem que ser igual ao cobrado (tolerância
+// - link de banco manual: o valor que caiu tem que ser igual ao cobrado (tolerância
 //   de 1 centavo, igual ao P0 dos gateways); qualquer diferença, para mais
 //   ou para menos, é divergência registrada e não baixa sozinha.
 export function manualConfirmOutcome({ kind, charged, received }) {
@@ -78,10 +138,13 @@ export function whatsappLink(phone, message) {
   return 'https://wa.me/' + digits + '?text=' + encodeURIComponent(String(message ?? ''));
 }
 
-export function manualCheckoutMessage({ clientName, amountLabel, checkoutUrl }) {
+export function manualCheckoutMessage({ clientName, amountLabel, checkoutUrl, bankName, methodLabel }) {
   const first = String(clientName ?? '').trim().split(/\s+/)[0];
   const greeting = first ? 'Olá, ' + first + '! ' : 'Olá! ';
+  const bank = String(bankName ?? '').trim() || 'Nubank';
+  const method = String(methodLabel ?? '').trim();
   return greeting + 'Aqui é do ED & DU | Terapia da Beleza. Sua comanda ficou em ' + amountLabel +
-    '. Para pagar pelo Nubank, é só abrir este link: ' + checkoutUrl +
+    (method ? ' (' + method + ')' : '') +
+    '. Para pagar pelo ' + bank + ', é só abrir este link: ' + checkoutUrl +
     ' — qualquer dúvida, chama a gente por aqui.';
 }

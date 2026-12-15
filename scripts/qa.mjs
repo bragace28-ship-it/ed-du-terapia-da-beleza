@@ -230,6 +230,14 @@ if (!invoiceOcrSource.includes('tesseract.js') || !invoiceOcrSource.includes('pd
   throw new Error('Invoice OCR must use the free local engines (Tesseract.js / pdf.js).');
 console.log('Invoice OCR runtime and Neon payables QA: PASS');
 
+// Frente fatura de outros bancos dez/2026: layout detectado aparece na
+// revisão e layout desconhecido é avisado com honestidade.
+if (!html.includes('Banco/layout detectado') || !html.includes('Layout não reconhecido — confira com atenção'))
+  throw new Error('Invoice OCR must show the detected bank/layout or warn when the layout is not recognized.');
+if (!invoiceOcrSource.includes('detectBankLayout') || !invoiceOcrSource.includes('layout_recognized'))
+  throw new Error('Invoice OCR must detect the bank layout (Nubank, Itaú, Bradesco, Santander, Banco do Brasil, C6, PagBank, Inter).');
+console.log('Invoice OCR bank layout detection QA: PASS');
+
 // Frente fatura+análise dez/2026: importação única com dedupe e projeção de
 // parcelas + análise no Contas a Pagar calculada da API.
 const invoiceImportSource = await readFile('functions/api/_lib/invoice-import.js','utf8');
@@ -400,13 +408,33 @@ if (!pdvManualRuntimeSource.includes('EDDU_PDV_MANUAL_READY') ||
     !html.includes('EDDU_PDV_MANUAL_READY')) {
   throw new Error('Manual PDV runtime must be built into the MASTER artifact with manual-confirmation and change UI.');
 }
-if (!commandCheckoutSource.includes('data-pdv-manual="nubank_link"') ||
+if (!commandCheckoutSource.includes('data-manual-bank') ||
+    !commandCheckoutSource.includes("['PagBank','Nubank','PicPay']") ||
     !commandCheckoutSource.includes('data-pdv-manual="cash"') ||
     !commandCheckoutSource.includes('confirmação na mão') ||
+    !commandCheckoutSource.includes('Pix 0% — sem taxa') ||
     commandCheckoutSource.includes("toast('Fluxo PDV selecionado.")) {
-  throw new Error('Ranking must offer PDV Nubank (link manual) and PDV dinheiro as manual options, without the old PDV stub.');
+  throw new Error('Ranking must offer PagBank/Nubank/PicPay manual banks and PDV dinheiro, without the old PDV stub.');
 }
 console.log('PDV manual (Nubank link + dinheiro) QA: PASS');
+/* Bancos manuais (15/12/2026): só PagBank/Nubank/PicPay na cobrança, link
+   colado, confirmação na mão; Asaas/Stripe fora da tela e da criação
+   automática, sem apagar o código/histórico deles. */
+const paymentsApiBancosSource = await readFile('functions/api/payments.js','utf8');
+const gatewayRatesBancosSource = await readFile('functions/api/_lib/gateway-rates.js','utf8');
+if (!gatewayRatesBancosSource.includes('manualBankRanking') ||
+    !paymentsApiBancosSource.includes('manualBankRanking(amount,method,installments)') ||
+    !paymentsApiBancosSource.includes('está fora da cobrança por enquanto') ||
+    !paymentsApiBancosSource.includes('createAsaas') ||
+    !manualPaymentLibSource.includes('MANUAL_BANKS') ||
+    !manualPaymentLibSource.includes('bankAppOpenUrl') ||
+    !manualPaymentApiSource.includes('isManualLinkKind(kind)') ||
+    !pdvManualRuntimeSource.includes('Abrir o app do') ||
+    !pdvManualRuntimeSource.includes('Pix Nubank 0% de taxa') ||
+    !html.includes('data-manual-bank')) {
+  throw new Error('Manual banks (PagBank/Nubank/PicPay) must be the only charge options, with pasted link and manual confirmation.');
+}
+console.log('Bancos manuais PagBank/Nubank/PicPay QA: PASS');
 // Frente 7 (dez/2026): foto de referência no agendamento do visitante.
 const visitorRefSource = await readFile('master/runtime-visitor-reference.js','utf8');
 // (photoUploadSource / photoDownloadSource já declarados no bloco das frentes 1–6 acima.)
@@ -479,8 +507,9 @@ const whatsappAvailabilitySource = await readFile('functions/api/whatsapp/availa
 const agendaApprovalsSource = await readFile('functions/api/agenda-approvals.js','utf8');
 if (!html.includes('EDDU_AGENDA_APROVACOES_READY') || !html.includes('edduOpenAgendaAprovacoes') || !html.includes('Aprovações da IA do WhatsApp'))
   throw new Error('Agenda approvals runtime is missing from the built MASTER artifact.');
-if (!whatsappAvailabilitySource.includes('WHATSAPP_IA_TOKEN') || !whatsappAvailabilitySource.includes('constantTimeEqual') ||
-    !whatsappAvailabilitySource.includes('WHATSAPP_IA_NOT_CONFIGURED') || !whatsappAvailabilitySource.includes('aguardando_aprovacao'))
+const whatsappContractGateSource = await readFile('functions/api/_lib/whatsapp-contract.js','utf8');
+if (!whatsappAvailabilitySource.includes('WHATSAPP_IA_TOKEN') || !whatsappContractGateSource.includes('constantTimeEqual') ||
+    !whatsappContractGateSource.includes('WHATSAPP_IA_NOT_CONFIGURED') || !whatsappAvailabilitySource.includes('aguardando_aprovacao'))
   throw new Error('WhatsApp availability endpoint must require its token and reserve pending approval, never confirm alone.');
 if (!agendaAvailabilitySource.includes('restMinutes') || !agendaAvailabilitySource.includes('aguardando-aprovacao') ||
     !agendaReservationsSource.includes('pg_advisory_xact_lock') || !agendaReservationsSource.includes('decideReservation'))
@@ -566,3 +595,90 @@ if (!uxSource.includes("classification==='transferencia'") ||
   throw new Error('UX hero must use real Neon-backed state, exclude own-account transfers and reuse agenda selection.');
 }
 console.log('UX Dribbble e Behance (barra flutuante, herói, faixa de dias, pílula) QA: PASS');
+
+// Etapa 3 (15/12/2026) — anamnese com antes/depois + fotos no Drive:
+// separação profissional × cliente, pendência visível com retry, estado
+// sem credencial honesto e referência sem base64 no Neon.
+const anamneseRuntimeSource = await readFile('master/runtime-anamnese-drive.js','utf8');
+const anamnesisMediaSource = await readFile('functions/api/_lib/anamnesis-media.js','utf8');
+if (!html.includes('EDDU_ANAMNESE_DRIVE_RUNTIME_READY') || !html.includes('edduRetryPendingMedia') ||
+    !html.includes('Relato do dia — como está o cabelo hoje'))
+  throw new Error('Anamnesis/Drive runtime (etapa 3) is missing from the built MASTER artifact.');
+const etapa3ClientView = anamneseRuntimeSource.slice(
+  anamneseRuntimeSource.indexOf('window.views.clientAnamnesis'),
+  anamneseRuntimeSource.indexOf('var originalGallery'));
+if (!etapa3ClientView || etapa3ClientView.includes('.analysis') ||
+    etapa3ClientView.includes('private_formula') || etapa3ClientView.includes('private_notes'))
+  throw new Error('Client anamnesis view must never render relato/analysis, formula or private notes.');
+if (!clientDashboardApiSource.includes('clientSafeAnamnesis') ||
+    /SELECT[^;]*\b(analysis|private_formula|private_notes)\b[^;]*FROM public\.anamneses/.test(clientDashboardApiSource))
+  throw new Error('Client dashboard must only return the client-safe anamnesis part.');
+if (!anamnesisMediaSource.includes('clientSafeAnamnesis') || !dataApiSource.includes('INVALID_MEDIA_REFERENCE'))
+  throw new Error('Media references must be validated server-side (never base64 in Neon).');
+if (!photoUploadSource.includes('configured: false') || !photoUploadSource.includes('DRIVE_NOT_CONFIGURED_MESSAGE'))
+  throw new Error('Drive upload must report the unconfigured state honestly before the photo is chosen.');
+console.log('Anamnesis etapa 3 (client privacy, pending media, Drive state): PASS');
+
+// Agenda + IA do WhatsApp, contrato rota A (15/12/2026): catálogo real,
+// frases prontas ("já confirmo", nunca "agendado" antes da aprovação),
+// idempotência de reserva repetida, expiração visível, estado honesto
+// das ligações e webhook da rota B só com verificação (503 honesto).
+const whatsappContractSource = await readFile('functions/api/_lib/whatsapp-contract.js','utf8');
+const whatsappWebhookSource = await readFile('functions/api/whatsapp/webhook.js','utf8');
+const agendaAprovacoesSource = await readFile('master/runtime-agenda-aprovacoes.js','utf8');
+if (!whatsappAvailabilitySource.includes("action === 'catalog'") ||
+    !whatsappAvailabilitySource.includes('say_to_client') ||
+    !whatsappAvailabilitySource.includes('whatsappGate') ||
+    !whatsappAvailabilitySource.includes('idempotency_key') ||
+    !whatsappAvailabilitySource.includes('expires_at_local'))
+  throw new Error('WhatsApp endpoint must expose catalog, say_to_client, honest gate, idempotency and visible expiry.');
+if (!whatsappContractSource.includes('WHATSAPP_IA_NOT_CONFIGURED') ||
+    !whatsappContractSource.includes('findReusableReservation') ||
+    !whatsappContractSource.includes('Segurei o horário') ||
+    !whatsappContractSource.includes('já te retorno'))
+  throw new Error('WhatsApp contract must keep honest errors, idempotent reuse and never promise a booking before approval.');
+if (!agendaReservationsSource.includes('loadReusableCandidates') ||
+    !agendaReservationsSource.includes('idempotent: true') ||
+    !agendaReservationsSource.includes('loadCatalog'))
+  throw new Error('Reservation creation must be idempotent and serve the real catalog.');
+if (!whatsappWebhookSource.includes('hub.challenge') ||
+    !whatsappWebhookSource.includes('WHATSAPP_CLOUD_NOT_CONFIGURED'))
+  throw new Error('Cloud API webhook must verify honestly and never fake processing.');
+if (!agendaAprovacoesSource.includes('pronto no painel') ||
+    agendaAprovacoesSource.includes("'<b style=\"color:#1c7c3c\">ligado</b>'") ||
+    !agendaApprovalsSource.includes('whatsapp_ia_detail'))
+  throw new Error('Connection state must say what the app knows (panel-ready), never claim linked.');
+console.log('Agenda WhatsApp contrato (catálogo, say_to_client, idempotência, estado honesto) QA: PASS');
+
+// IA com voz, ações e anexos + × pequeno (15/12/2026): segurar o botão da
+// IA fala com bolinha animada; ação só grava após confirmação; anexo lido
+// no aparelho com revisão; × caixa só da bolinha, sem arrastar o layout.
+const iaVozSource = await readFile('master/runtime-ia-voz-acoes.js','utf8');
+if (!html.includes('EDDU_IA_VOZ_ACOES_RUNTIME_READY') || !html.includes('eddu-voice-ball') ||
+    !iaVozSource.includes('SpeechRecognition') || !iaVozSource.includes('requiresConfirmation:true')) {
+  throw new Error('IA voice/actions runtime must be in the built artifact with confirmation-gated actions.');
+}
+if (!iaVozSource.includes('width:36px !important') || !iaVozSource.includes('float:none !important') ||
+    !iaVozSource.includes('overflow-x:hidden') || iaVozSource.includes('width:44px')) {
+  throw new Error('Close button must be a small 36px ball that never drags the layout sideways.');
+}
+if (!iaVozSource.includes("apiPost('/api/commands'") || !iaVozSource.includes("apiPost('/api/payables'") ||
+    !iaVozSource.includes('capture="environment"') || !iaVozSource.includes('eddu-ia-pdf-password') ||
+    iaVozSource.includes('clientAssistant')) {
+  throw new Error('IA actions must reuse commands/payables APIs, support photo/PDF attach and stay staff-only.');
+}
+console.log('IA voz/ações/anexos + × pequeno QA: PASS');
+
+const homeCareRuntimeSource = await readFile('master/runtime-home-care.js','utf8');
+const homeCareLibSource = await readFile('functions/api/_lib/home-care.js','utf8');
+if (!html.includes('EDDU_HOME_CARE_RUNTIME_READY') || !homeCareRuntimeSource.includes('Gerar guia home care') || !homeCareRuntimeSource.includes('home_care_guide'))
+  throw new Error('Home care guide runtime is missing from the built MASTER artifact.');
+if (!homeCareRuntimeSource.includes('shampoo só infantil') && !homeCareRuntimeSource.includes('Shampoo só infantil'))
+  throw new Error('Home care catalog must keep the infant-shampoo-only rule.');
+if (!homeCareRuntimeSource.includes('advogado') || !homeCareRuntimeSource.includes('responsibility_term'))
+  throw new Error('Responsibility term must carry the lawyer-review notice.');
+if (!clientDashboardApiSource.includes('sign_term') || !clientDashboardApiSource.includes('clientSafeDocument'))
+  throw new Error('Client dashboard must expose own documents and term signing.');
+if (!homeCareLibSource.includes('validateDocumentPayload') || !dataApiSource.includes('validateDocumentPayload'))
+  throw new Error('Document payload validation must guard terms writes.');
+console.log('Home care guide + responsibility term QA: PASS');

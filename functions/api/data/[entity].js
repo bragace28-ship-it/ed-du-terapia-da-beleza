@@ -1,5 +1,7 @@
 import { neon } from '@neondatabase/serverless';
 import { getNeonAuthUser } from '../_lib/neon-jwt.js';
+import { validateAnamnesisFiles, isValidGalleryRef } from '../_lib/anamnesis-media.js';
+import { validateDocumentPayload } from '../_lib/home-care.js';
 
 const TABLES = {
   clients: ['name','email','phone','cpf','birth_date','notes','loyalty_points','active'],
@@ -95,6 +97,14 @@ function cleanPayload(table, body) {
     if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) throw new Error('INVALID_APPOINTMENT_PERIOD');
   }
   if (['payments','payables'].includes(table) && row.amount != null && (!Number.isFinite(Number(row.amount)) || Number(row.amount) < 0)) throw new Error('INVALID_AMOUNT');
+  // Etapa 3 (anamnese/Drive): no Neon só referência de mídia — base64 ou
+  // data URL de foto é recusado aqui, mesmo se a tela tentar.
+  if (table === 'anamneses' && row.files != null && !validateAnamnesisFiles(row.files)) throw new Error('INVALID_MEDIA_REFERENCE');
+  if (table === 'before_after_gallery') {
+    for (const field of ['before_ref','after_ref','collage_ref'])
+      if (row[field] != null && !isValidGalleryRef(row[field])) throw new Error('INVALID_MEDIA_REFERENCE');
+  }
+  if (table === 'terms') { const invalid = validateDocumentPayload(row); if (invalid) throw new Error(invalid); }
   if (table === 'commands' && row.total == null) row.total = 0;
   return row;
 }
@@ -164,7 +174,7 @@ async function handler({ request, env, params }) {
   } catch (error) {
     if (error?.name === 'AbortError') return json({ ok:false, error:'AUTH_TIMEOUT' }, 504);
     const message = String(error?.message || '');
-    if (message.endsWith('_required') || ['EMPTY_PAYLOAD','INVALID_TRANSACTION_DIRECTION','INVALID_APPOINTMENT_PERIOD','INVALID_APPOINTMENT_STATUS','INVALID_AMOUNT','INVALID_DURATION'].includes(message)) return json({ ok:false, error:message }, 400);
+    if (message.endsWith('_required') || ['EMPTY_PAYLOAD','INVALID_TRANSACTION_DIRECTION','INVALID_APPOINTMENT_PERIOD','INVALID_APPOINTMENT_STATUS','INVALID_AMOUNT','INVALID_DURATION','INVALID_MEDIA_REFERENCE','INVALID_DOCUMENT','DOCUMENT_CLIENT_REQUIRED','GUIDE_ITEMS_REQUIRED','GUIDE_ITEMS_TOO_MANY','GUIDE_ITEM_NAME_REQUIRED','GUIDE_ITEM_LINK_INVALID','GUIDE_ITEM_IMAGE_INVALID','GUIDE_SECTIONS_INVALID','TERM_PROCEDURE_REQUIRED','TERM_TEXT_REQUIRED','TERM_LAWYER_NOTICE_REQUIRED'].includes(message)) return json({ ok:false, error:message }, 400);
     console.error('EDDU_DATA_API_ERROR', { entity:table, method, error:message });
     return json({ ok:false, error:'DATABASE_OPERATION_FAILED' }, 500);
   }

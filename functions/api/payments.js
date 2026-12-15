@@ -1,7 +1,7 @@
 import { neon } from '@neondatabase/serverless';
 import { getNeonAuthUser } from './_lib/neon-jwt.js';
 import { gatewayReference, gatewayReferenceLong } from './_lib/gateway-reference.js';
-import { operativeRate, onlineChargeableGateways, manualAlternatives } from './_lib/gateway-rates.js';
+import { operativeRate, onlineChargeableGateways, manualAlternatives, manualBankRanking, MANUAL_BANK_GATEWAYS } from './_lib/gateway-rates.js';
 const json=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store, private','Vary':'Cookie, Authorization'}});
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const clean=v=>String(v??'').trim();
@@ -98,15 +98,15 @@ export async function onRequestGet({request,env}){
  const auth=await validateSession(request,env);if(!auth)return json({ok:false,error:'UNAUTHORIZED'},401);
  const sql=neon(env.NEON_DATABASE_URL),user=await applicationUser(sql,auth);if(!user||!canCharge(user))return json({ok:false,error:'FORBIDDEN'},403);
  const amount=money(u.searchParams.get('amount')),method=clean(u.searchParams.get('method')||'pix').toLowerCase(),installments=Math.max(1,Math.min(12,Number(u.searchParams.get('installments'))||1));
- if(!(amount>0)||!['pix','debit_card','card'].includes(method))return json({ok:false,error:'amount/method inválido'},400);
- /* Candidatos online vêm do registro único: PIX só PagBank (PIX Asaas fora
-    por decisão do Carlos), cartão 1x PagBank/Asaas/Stripe, parcelado
-    PagBank/Asaas. Alternativas manuais (NuTap, Link, Tap, maquininha) vão
-    separadas e identificadas — confirmação na mão, sem cobrança automática. */
- const candidates=onlineChargeableGateways(method,installments);
- const ranking=candidates.map(g=>({gateway:g,available:enabled(env,g),...estimate(amount,g,method,installments,env)})).filter(x=>x.available).sort((a,b)=>a.fee_known!==b.fee_known?(a.fee_known?-1:1):(b.net_amount??0)-(a.net_amount??0)).map((x,i)=>({...x,position:i+1}));
- const manual_alternatives=manualAlternatives(amount,method,installments);
- return json({ok:true,method,installments,currency:'BRL',ranking,manual_alternatives,generated_at:new Date().toISOString()});
+ if(!(amount>0)||!['pix','debit_card','card'].includes(method))return json({ok:false,error:'Valor ou forma de pagamento inválidos para o ranking.'},400);
+ /* Bancos manuais (decisão do Carlos, 15/12/2026): a cobrança da comanda é
+    só PagBank, Nubank e PicPay, no fluxo manual de link colado — uma linha
+    por banco, ordenada pelo maior líquido do cadastro oficial de taxas.
+    Asaas/Stripe fora da tela de cobrança por enquanto (código e histórico
+    mantidos). Pix geralmente Nubank: Pix Nubank 0% coroa o ranking. */
+ const ranking=manualBankRanking(amount,method,installments);
+ const manual_alternatives=manualAlternatives(amount,method,installments).filter(x=>MANUAL_BANK_GATEWAYS.includes(x.gateway));
+ return json({ok:true,method,installments,currency:'BRL',manual_banks:true,ranking,manual_alternatives,generated_at:new Date().toISOString()});
 }
 export async function onRequestPost({request,env}){
  if(!env.NEON_DATABASE_URL)return json({ok:false,error:'NEON_DATABASE_URL não configurada'},503);
@@ -119,7 +119,8 @@ export async function onRequestPost({request,env}){
  const commandId=clean(body.commandId||body.command_id),idem=clean(request.headers.get('Idempotency-Key')||'EDDU-'+commandId+'-'+gatewayName+'-'+method+'-'+installments);
  if(!(amount>0)||!provider||!['pix','debit_card','card','wallet'].includes(method)||!commandId||idem.length>200)return json({ok:false,error:'Dados de cobrança inválidos'},400);
  if(method==='debit_card')return json({ok:false,error:'Débito online não possui tarifa homologada nem rota de checkout validada.'},400);
- if(provider==='PicPay')return json({ok:false,error:'PicPay permanece desabilitado até a conclusão da tokenização e homologação do checkout.'},409);
+ if(provider==='Asaas'||provider==='Stripe')return json({ok:false,error:provider+' está fora da cobrança por enquanto (decisão do Carlos, 15/12/2026). Cobre pelo PagBank, Nubank ou PicPay no fluxo manual, ou em dinheiro.'},409);
+ if(provider==='PicPay')return json({ok:false,error:'PicPay automático permanece desabilitado. Cobre pelo PicPay no fluxo manual: gere o link no app do PicPay e cole na comanda.'},409);
  if(method==='card'&&![1,12].includes(installments))return json({ok:false,error:'O Smart Gateway só libera parcelamentos com taxa homologada: 1x ou 12x.'},400);
  if(method==='wallet')return json({ok:false,error:'Carteira digital ainda não está habilitada neste fluxo.'},400);
  if(method==='pix'&&provider==='Asaas')return json({ok:false,error:'PIX Asaas não é utilizado neste aplicativo (decisão do proprietário). Use PIX PagBank ou PIX Nubank manual.'},400);

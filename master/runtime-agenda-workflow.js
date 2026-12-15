@@ -207,10 +207,18 @@
   if(!client||!phone)throw new Error('Cadastre o WhatsApp do cliente para enviar o termo de responsabilidade.');
   const services=rows('appointmentServices').filter(x=>x.appointment_id===id).map(link=>rows('services').find(x=>x.id===link.service_id)).filter(Boolean).map(s=>s.name);
   const date=new Date(apt.starts_at).toLocaleDateString('pt-BR');
-  const msg='ED & DU | Terapia da Beleza — Termo de responsabilidade\n\nOlá, '+client.name+'! Antes do procedimento ('+services.join(' + ')+') realizado em '+date+', pedimos que leia e confirme o termo de responsabilidade para procedimentos químicos: o procedimento pode alterar a estrutura dos fios; siga as orientações do profissional antes e depois; informe alergias, gestação ou uso de medicamentos. Ao confirmar, você declara estar ciente e de acordo.\n\nResponda "DE ACORDO" para confirmar.';
+  /* Termo completo (frente home care/termo): mesmo texto organizado da
+     tela de Documentos, guardado no documento da cliente para assinar
+     no app. Sem o runtime do termo, cai no texto curto antigo. */
+  const termPayload=window.EDDU_HOME_CARE&&typeof window.EDDU_HOME_CARE.buildTermPayload==='function'
+   ? {...window.EDDU_HOME_CARE.buildTermPayload({clientName:client.name,procedure:services.join(' + '),risks:['Procedimento químico agendado para '+date+': '+services.join(' + ')+'. Informe alergias, gestação ou uso de medicamentos antes do procedimento.'],recommendation:''}),appointment_id:id,channel:'whatsapp',template:'responsibility_chemical'}
+   : {kind:'responsibility_term',appointment_id:id,procedure:services.join(' + '),channel:'whatsapp',template:'responsibility_chemical_legacy'};
+  const msg=window.EDDU_HOME_CARE&&typeof window.EDDU_HOME_CARE.termWhatsAppText==='function'&&termPayload.text
+   ? window.EDDU_HOME_CARE.termWhatsAppText(termPayload)
+   : 'ED & DU | Terapia da Beleza — Termo de responsabilidade\n\nOlá, '+client.name+'! Antes do procedimento ('+services.join(' + ')+') realizado em '+date+', pedimos que leia e confirme o termo de responsabilidade para procedimentos químicos: o procedimento pode alterar a estrutura dos fios; siga as orientações do profissional antes e depois; informe alergias, gestação ou uso de medicamentos. Ao confirmar, você declara estar ciente e de acordo.\n\nResponda "DE ACORDO" para confirmar.';
   let recorded=false;
   try{
-   const saved=await api().insert('terms',{client_id:client.id,status:'sent',sent_at:new Date().toISOString(),payload:{appointment_id:id,service:services.join(' + '),channel:'whatsapp',template:'responsibility_chemical'}});
+   const saved=await api().insert('terms',{client_id:client.id,status:'sent',sent_at:new Date().toISOString(),payload:termPayload});
    recorded=!!saved?.id;
   }catch(e){console.error('[EDDU] attendance term record failed',e);}
   const wa='55'+phone.replace(/^55/,'');

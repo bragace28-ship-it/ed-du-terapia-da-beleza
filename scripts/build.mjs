@@ -64,6 +64,11 @@ const validationFiles=[
   'functions/api/_lib/client-assistant-core.js',
   'master/runtime-ajustes-teste.js',
   'master/runtime-ux-dribbble-behance.js',
+  'master/runtime-anamnese-drive.js',
+  'master/runtime-ia-voz-acoes.js',
+  'master/runtime-home-care.js',
+  'functions/api/_lib/home-care.js',
+  'functions/api/_lib/anamnesis-media.js',
   'master/runtime-visitor-reference.js',
   'master/runtime-acabamento.js',
   'master/runtime-correcoes.js',
@@ -72,6 +77,8 @@ const validationFiles=[
   'functions/api/_lib/agenda-reservations.js',
   'functions/api/_lib/google-calendar.js',
   'functions/api/whatsapp/availability.js',
+  'functions/api/whatsapp/webhook.js',
+  'functions/api/_lib/whatsapp-contract.js',
   'functions/api/agenda-approvals.js',
   'master/runtime-agenda-aprovacoes.js',
   'functions/api/webhooks/asaas.js',
@@ -144,7 +151,10 @@ const runtimeFiles=[
   'master/runtime-correcoes.js',
   'master/runtime-bank-reconciliation.js',
   'master/runtime-ajustes-teste.js',
-  'master/runtime-ux-dribbble-behance.js'
+  'master/runtime-ux-dribbble-behance.js',
+  'master/runtime-anamnese-drive.js',
+  'master/runtime-home-care.js',
+  'master/runtime-ia-voz-acoes.js'
 ];
 const runtimeBlocks=[];
 for(const file of runtimeFiles){

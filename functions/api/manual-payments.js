@@ -1,9 +1,11 @@
 import { neon } from '@neondatabase/serverless';
 import { getNeonAuthUser } from './_lib/neon-jwt.js';
-import { MANUAL_KINDS, manualMoney, parseManualAmountInput, validateManualLink, manualConfirmOutcome } from './_lib/manual-payment.js';
+import { MANUAL_KINDS, isManualLinkKind, manualMoney, parseManualAmountInput, validateManualLink, manualConfirmOutcome } from './_lib/manual-payment.js';
+import { manualBankRanking } from './_lib/gateway-rates.js';
 
-// PDV manual — Nubank (link colado pelo profissional) e dinheiro (balcão).
-// O Nubank não tem integração: o link é gerado no app do Nubank, colado aqui
+// Bancos manuais — PagBank/Nubank/PicPay (link colado) e dinheiro (balcão).
+// Decisão do Carlos (15/12/2026): cobrança só nesses três bancos, sem
+// gateway automático. O link é gerado no app do banco escolhido, colado aqui
 // e enviado ao cliente como checkout (app do cliente via notifications +
 // metadata.checkoutUrl, o mesmo mecanismo dos gateways; WhatsApp é aberto
 // pelo aparelho do profissional). A confirmação é manual e registrada:
@@ -39,37 +41,47 @@ const actorOf=(auth,user)=>({authUserId:auth.id,appUserId:user.id,name:user.name
 export async function onRequestGet({request,env}){
  const ctx=await requireStaff(request,env);if(ctx.error)return ctx.error;
  const commandId=clean(new URL(request.url).searchParams.get('commandId'));
- if(!UUID.test(commandId))return json({ok:false,error:'COMMAND_ID_INVALID'},400);
+ if(!UUID.test(commandId))return json({ok:false,error:'COMMAND_ID_INVALID',message:'Comanda não identificada. Abra a comanda e tente de novo.'},400);
  const payments=await ctx.sql`
   SELECT id,command_id,client_id,amount,method,gateway,installments,status,paid_at,metadata,created_at,updated_at
   FROM public.payments
   WHERE command_id=${commandId} AND metadata->>'manual'='true'
   ORDER BY created_at DESC LIMIT 20`;
  const [command]=await ctx.sql`SELECT id,client_id,professional_id,total,status,payment_gateway,payment_link FROM public.commands WHERE id=${commandId} LIMIT 1`;
- if(!command)return json({ok:false,error:'COMMAND_NOT_FOUND'},404);
+ if(!command)return json({ok:false,error:'COMMAND_NOT_FOUND',message:'Comanda não encontrada no Neon. Recarregue o aplicativo e abra a comanda de novo.'},404);
  return json({ok:true,command,payments});
 }
 
 async function createManual({sql,auth,user,body,request}){
  const kind=clean(body.kind).toLowerCase(),spec=MANUAL_KINDS[kind];
- if(!spec)return json({ok:false,error:'Tipo de PDV manual inválido. Use nubank_link ou cash.'},400);
+ if(!spec)return json({ok:false,error:'Forma de cobrança inválida. Escolha PagBank, Nubank, PicPay ou dinheiro.'},400);
  const commandId=clean(body.commandId||body.command_id);
- if(!UUID.test(commandId))return json({ok:false,error:'COMMAND_ID_INVALID'},400);
+ if(!UUID.test(commandId))return json({ok:false,error:'COMMAND_ID_INVALID',message:'Comanda não identificada. Abra a comanda e tente de novo.'},400);
  const amount=manualMoney(parseManualAmountInput(body.amount));
- if(!(amount>0))return json({ok:false,error:'Valor da comanda inválido.'},400);
- const installments=kind==='cash'?1:Math.max(1,Math.min(12,Number(body.installments)||1));
- let checkoutUrl=null;
- if(kind==='nubank_link'){
-  const link=validateManualLink(body.checkoutUrl||body.link);
+ if(!(amount>0))return json({ok:false,error:'Valor da comanda inválido. Confira o total da comanda.'},400);
+ const chargeMethod=kind==='cash'?'cash':(clean(body.method).toLowerCase()==='card'?'card':'pix');
+ const installments=(kind==='cash'||chargeMethod==='pix')?1:Math.max(1,Math.min(12,Number(body.installments)||1));
+ let checkoutUrl=null,linkWarning=null;
+ if(isManualLinkKind(kind)){
+  const link=validateManualLink(body.checkoutUrl||body.link,spec.bankKey);
   if(!link.ok)return json({ok:false,error:link.error},400);
-  checkoutUrl=link.url;
+  checkoutUrl=link.url;linkWarning=link.warning||null;
  }
- const channels=Array.isArray(body.channels)?[...new Set(body.channels.map(c=>clean(c).toLowerCase()).filter(c=>['whatsapp','app'].includes(c)))]:(kind==='nubank_link'?['whatsapp','app']:[]);
- if(kind==='nubank_link'&&!channels.length)return json({ok:false,error:'Escolha ao menos um canal de envio: WhatsApp ou app do cliente.'},400);
+ const channels=Array.isArray(body.channels)?[...new Set(body.channels.map(c=>clean(c).toLowerCase()).filter(c=>['whatsapp','app'].includes(c)))]:(isManualLinkKind(kind)?['whatsapp','app']:[]);
+ if(isManualLinkKind(kind)&&!channels.length)return json({ok:false,error:'Escolha ao menos um canal de envio: WhatsApp ou app do cliente.'},400);
  const [command]=await sql`SELECT id,client_id,professional_id,total,status FROM public.commands WHERE id=${commandId} LIMIT 1`;
- if(!command)return json({ok:false,error:'COMMAND_NOT_FOUND'},404);
- if(['paid','closed','cancelled','refunded'].includes(String(command.status).toLowerCase()))return json({ok:false,error:'COMMAND_NOT_PAYABLE'},409);
- if(Math.abs(Number(command.total)-amount)>0.009)return json({ok:false,error:'AMOUNT_MISMATCH'},409);
+ if(!command)return json({ok:false,error:'COMMAND_NOT_FOUND',message:'Comanda não encontrada no Neon. Recarregue o aplicativo e abra a comanda de novo.'},404);
+ if(['paid','closed','cancelled','refunded'].includes(String(command.status).toLowerCase()))return json({ok:false,error:'COMMAND_NOT_PAYABLE',message:'Esta comanda já foi encerrada e não pode ser cobrada novamente.'},409);
+ if(Math.abs(Number(command.total)-amount)>0.009)return json({ok:false,error:'AMOUNT_MISMATCH',message:'O valor enviado não bate com o total da comanda no Neon. Recarregue a comanda e tente de novo.'},409);
+ // Taxa: dinheiro não tem taxa; banco manual usa o cadastro oficial de
+ // taxas (mesma linha do ranking). Pendente/incompleta fica sem líquido
+ // inventado — nunca presumir percentual.
+ const rankRow=isManualLinkKind(kind)?manualBankRanking(amount,chargeMethod,installments).find(r=>r.gateway===spec.bank):null;
+ const feeEstimate=kind==='cash'
+  ?{fee_known:true,fee_percent:0,fee_amount:0,net_amount:amount,fee_source:'cash_no_fee',rate_status:'confirmada'}
+  :rankRow&&rankRow.fee_known
+   ?{fee_known:true,fee_percent:rankRow.fee_percent,fixed_fee_amount:rankRow.fixed_fee_amount,fee_amount:rankRow.fee_amount,net_amount:rankRow.net_amount,fee_source:'gateway_rates_registry',rate_id:rankRow.rate_id,rate_status:rankRow.rate_status,modality:rankRow.modality,settlement:rankRow.settlement}
+   :{fee_known:false,fee_percent:null,fee_amount:null,net_amount:null,fee_source:'rate_pending_validation',rate_status:'pendente'};
  // Uma cobrança manual pendente por comanda: repetir o envio corrige o link
  // em vez de duplicar; trocar de tipo exige confirmar ou cancelar antes.
  const pending=await sql`
@@ -79,19 +91,14 @@ async function createManual({sql,auth,user,body,request}){
  if(pending.length){
   const existing=pending[0];
   if(existing.metadata?.kind!==kind)return json({ok:false,error:'MANUAL_PAYMENT_PENDING_EXISTS',message:'Já existe um '+(existing.metadata?.label||'pagamento manual')+' aguardando confirmação nesta comanda. Confirme ou cancele antes de trocar a forma.',payment:existing},409);
-  const metadata={...existing.metadata,checkoutUrl,channels,installments,updatedBy:actorOf(auth,user),updatedAt:new Date().toISOString()};
+  const metadata={...existing.metadata,checkoutUrl,channels,installments,bank:spec.bank,chargeMethod,feeEstimate,linkWarning,updatedBy:actorOf(auth,user),updatedAt:new Date().toISOString()};
   const [updated]=await sql`UPDATE public.payments SET installments=${installments},metadata=${JSON.stringify(metadata)}::jsonb,updated_at=now() WHERE id=${existing.id} RETURNING *`;
-  await sql`UPDATE public.commands SET status='payment_pending',payment_gateway=${spec.gateway},payment_installments=${installments},payment_link=${checkoutUrl},updated_at=now() WHERE id=${commandId}`;
-  return json({ok:true,replayed:true,payment:updated,checkoutUrl});
+  await sql`UPDATE public.commands SET status='payment_pending',payment_gateway=${spec.gateway},payment_installments=${installments},payment_estimated_fee=COALESCE(${feeEstimate.fee_amount},0),payment_estimated_net=COALESCE(${feeEstimate.net_amount},0),payment_link=${checkoutUrl},updated_at=now() WHERE id=${commandId}`;
+  return json({ok:true,replayed:true,payment:updated,checkoutUrl,linkWarning});
  }
  const idem=clean(request.headers.get('Idempotency-Key')||'EDDU-MANUAL-'+commandId+'-'+kind+'-'+crypto.randomUUID());
  if(idem.length>200)return json({ok:false,error:'IDEMPOTENCY_KEY_INVALID'},400);
- // Taxa: dinheiro não tem taxa; link Nubank fica "taxa a confirmar" até a
- // tabela oficial entrar (frente de taxas) — nunca presumir percentual.
- const feeEstimate=kind==='cash'
-  ?{fee_known:true,fee_percent:0,fee_amount:0,net_amount:amount,fee_source:'cash_no_fee'}
-  :{fee_known:false,fee_percent:null,fee_amount:null,net_amount:null,fee_source:'manual_link_fee_to_confirm'};
- const metadata={manual:true,kind,label:spec.label,checkoutUrl,channels,installments,chargedAmount:amount,feeEstimate,createdBy:actorOf(auth,user),createdAt:new Date().toISOString()};
+ const metadata={manual:true,kind,label:spec.label,bank:spec.bank,chargeMethod,checkoutUrl,channels,installments,chargedAmount:amount,feeEstimate,linkWarning,createdBy:actorOf(auth,user),createdAt:new Date().toISOString()};
  const rows=await sql.query(`WITH ins AS (
   INSERT INTO public.payments(command_id,client_id,amount,method,gateway,installments,status,external_id,idempotency_key,metadata)
   VALUES ($1,$2,$3,$4,$5,$6,'CHECKOUT_PENDING',NULL,$7,$8::jsonb)
@@ -115,9 +122,9 @@ async function createManual({sql,auth,user,body,request}){
   WHERE $14 AND cl.user_id IS NOT NULL
     AND NOT EXISTS(SELECT 1 FROM public.notifications n WHERE n.user_id=cl.user_id AND n.metadata->>'payment_id'=i.id::text)
   RETURNING id
- ) SELECT * FROM ins`,[commandId,command.client_id,amount,spec.method,spec.gateway,installments,idem,JSON.stringify(metadata),feeEstimate.fee_amount,feeEstimate.net_amount,checkoutUrl,kind,auth.id,kind==='nubank_link'&&channels.includes('app')]);
+ ) SELECT * FROM ins`,[commandId,command.client_id,amount,spec.method,spec.gateway,installments,idem,JSON.stringify(metadata),feeEstimate.fee_amount,feeEstimate.net_amount,checkoutUrl,kind,auth.id,isManualLinkKind(kind)&&channels.includes('app')]);
  if(!rows.length){const [replay]=await sql`SELECT * FROM public.payments WHERE idempotency_key=${idem} LIMIT 1`;if(replay)return json({ok:true,replayed:true,payment:replay,checkoutUrl:replay.metadata?.checkoutUrl||null});return json({ok:false,error:'IDEMPOTENCY_CONFLICT'},409);}
- return json({ok:true,payment:rows[0],checkoutUrl},201);
+ return json({ok:true,payment:rows[0],checkoutUrl,linkWarning},201);
 }
 
 async function recordDivergence({sql,payment,outcome,actor,note}){
@@ -148,13 +155,13 @@ async function recordDivergence({sql,payment,outcome,actor,note}){
 
 async function confirmManual({sql,auth,user,body}){
  const paymentId=clean(body.paymentId||body.payment_id);
- if(!UUID.test(paymentId))return json({ok:false,error:'PAYMENT_ID_INVALID'},400);
+ if(!UUID.test(paymentId))return json({ok:false,error:'PAYMENT_ID_INVALID',message:'Pagamento não identificado. Recarregue a comanda e tente de novo.'},400);
  const received=parseManualAmountInput(body.receivedAmount);
  if(!Number.isFinite(received)||received<0)return json({ok:false,error:'Informe o valor recebido para confirmar.'},400);
  const note=clean(body.note).slice(0,500);
  const acceptDivergence=body.acceptDivergence===true;
  const [payment]=await sql`SELECT * FROM public.payments WHERE id=${paymentId} AND metadata->>'manual'='true' LIMIT 1`;
- if(!payment)return json({ok:false,error:'MANUAL_PAYMENT_NOT_FOUND'},404);
+ if(!payment)return json({ok:false,error:'MANUAL_PAYMENT_NOT_FOUND',message:'Pagamento manual não encontrado. Recarregue a comanda e tente de novo.'},404);
  if(['PAID','RECEIVED','CONFIRMED','PAYED','SETTLED'].includes(String(payment.status).toUpperCase()))
   return json({ok:true,replayed:true,settled:true,payment});
  if(!PENDING_STATUSES.includes(String(payment.status).toUpperCase()))
@@ -231,9 +238,9 @@ async function confirmManual({sql,auth,user,body}){
 
 async function cancelManual({sql,auth,user,body}){
  const paymentId=clean(body.paymentId||body.payment_id);
- if(!UUID.test(paymentId))return json({ok:false,error:'PAYMENT_ID_INVALID'},400);
+ if(!UUID.test(paymentId))return json({ok:false,error:'PAYMENT_ID_INVALID',message:'Pagamento não identificado. Recarregue a comanda e tente de novo.'},400);
  const [payment]=await sql`SELECT * FROM public.payments WHERE id=${paymentId} AND metadata->>'manual'='true' LIMIT 1`;
- if(!payment)return json({ok:false,error:'MANUAL_PAYMENT_NOT_FOUND'},404);
+ if(!payment)return json({ok:false,error:'MANUAL_PAYMENT_NOT_FOUND',message:'Pagamento manual não encontrado. Recarregue a comanda e tente de novo.'},404);
  if(!PENDING_STATUSES.includes(String(payment.status).toUpperCase()))
   return json({ok:false,error:'MANUAL_PAYMENT_NOT_PENDING',message:'Só dá para cancelar pagamento manual aguardando confirmação (status '+payment.status+').'},409);
  const cancellation={by:actorOf(auth,user),at:new Date().toISOString(),note:clean(body.note).slice(0,500)||null};
