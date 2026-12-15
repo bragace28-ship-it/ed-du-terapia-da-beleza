@@ -125,7 +125,21 @@ function merchantPlausible(merchant){
   return words.some(function(w){return /[A-Za-zÀ-ÿ]{3,}/.test(w)&&!MERCHANT_STOP.test(w);});
 }
 var TOTAL_LINE=/\b(total da fatura|valor total|total a pagar|saldo da fatura|valor da fatura|total desta fatura)\b/i;
-var CREDIT_LINE=/\b(estorno|cr[eé]dito de|devolu[cç][aã]o|reembolso|ajuste a cr[eé]dito|cancelamento de compra)\b/i;
+var CREDIT_LINE=/\b(estorno|cr[eé]dito de|devolu[cç][aã]o|reembolso|ajuste a cr[eé]dito|cancelamento de compra|pagamento recebido|pagamento da fatura)\b/i;
+/* Correção 14/12/2026 (2º teste real Inter): o traço SEPARADOR da linha
+   ("28/11 MERCADOLIVRE * AMERIC OSASCO BR - Virtual - 1742 - 34,82") não
+   é sinal — compra é positiva. Negativo só com marcador explícito de
+   crédito: palavra de estorno/crédito/pagamento, "CR" junto ao valor,
+   valor entre parênteses ou sinal colado ao número ("-34,82", "34,82-").
+   Traço com espaço antes do valor ("- 34,82") é separador do layout. */
+function explicitCredit(line){
+  if(CREDIT_LINE.test(line))return true;
+  if(/\d{1,3}(?:\.\d{3})*,\d{2}\s*CR\b/i.test(line))return true;
+  if(/\(\s*\d{1,3}(?:\.\d{3})*,\d{2}\s*\)/.test(line))return true;
+  if(/(?:^|[\s(])-\d{1,3}(?:\.\d{3})*,\d{2}/.test(line))return true;
+  if(/\d{1,3}(?:\.\d{3})*,\d{2}-(\s|$)/.test(line))return true;
+  return false;
+}
 var CARD_NAMES=[['nubank','Nubank'],['picpay','PicPay'],['inter','Inter'],['bradesco','Bradesco'],['ita[uú]','Itaú'],['santander','Santander'],['caixa','Caixa'],['banco do brasil','Banco do Brasil'],['c6','C6 Bank'],['neon','Neon'],['pagbank','PagBank'],['mercado pago','Mercado Pago'],['original','Original'],['safra','Safra'],['bmg','BMG']];
 function edduInvoiceOcrParse(text,fileName){
   var raw=String(text||'');
@@ -180,13 +194,15 @@ function edduInvoiceOcrParse(text,fileName){
     var dInfo=dateOf(line),date=dInfo.date,dateMatch=dInfo.match;
     if(/\b(vencimento|vence em|data de vencimento)\b/i.test(line)){ignored++;continue;}
     if(TOTAL_LINE.test(line)||(/\b(total|subtotal)\b/i.test(line)&&!date)){ignored++;continue;}
-    if(SKIP_LINE.test(line)){ignored++;continue;}
+    /* Pagamento recebido/estorno é crédito de verdade: entra negativo,
+       não cai na lista de avisos ignorados. */
+    if(SKIP_LINE.test(line)&&!explicitCredit(line)){ignored++;continue;}
     if(/%/.test(line)&&!date){ignored++;continue;}
     /* Linha idêntica repetida (cabeçalho/rodapé/página) não duplica. */
     var lineKey=line.toLowerCase();
     if(seenLines[lineKey]){ignored++;continue;}
     seenLines[lineKey]=true;
-    var isCredit=CREDIT_LINE.test(line)||/-\s*\d{1,3}(?:\.\d{3})*,\d{2}/.test(line)||/\d{1,3}(?:\.\d{3})*,\d{2}\s*-/.test(line);
+    var isCredit=explicitCredit(line);
     if(isCredit)amount=-Math.abs(amount);
     var instMatch=line.match(/parc(?:ela)?\.?\s*(\d{1,2})\s*(?:de|\/)\s*(\d{1,2})/i);
     if(!instMatch){
@@ -215,6 +231,7 @@ function edduInvoiceOcrParse(text,fileName){
       .replace(/parc(?:ela)?\.?\s*\d{1,2}\s*(?:de|\/)\s*\d{1,2}/gi,' ')
       .replace(/\b\d{1,2}\s*\/\s*\d{1,2}\b/g,' ')
       .replace(/\b\d{1,2}x\b/gi,' ')
+      .replace(/\bCR\b/gi,' ')
       .replace(/[^A-Za-zÀ-ÿ0-9 &.'\-]/g,' ')
       .replace(/\s+/g,' ').trim();
     var plausible=merchantPlausible(merchant);

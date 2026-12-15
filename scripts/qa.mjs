@@ -526,3 +526,24 @@ if (!bankRuntimeSource.includes('Sem correspondente no app') ||
   throw new Error('Reconciliation states must be honest: matched, statement-only, app-only divergence, own-account transfers.');
 }
 console.log('Bank reconciliation + history (statement upload, dedupe, matching) QA: PASS');
+// Ajustes do teste real (14/12/2026): fatura Inter com traço separador não
+// vira negativo; assistente do cliente separada e restrita; IA no centro da
+// órbita de atalhos; cartão fidelidade logo/nome; fechar dentro da tela.
+const ajustesSource = await readFile('master/runtime-ajustes-teste.js','utf8');
+const clientAssistantApiSource = await readFile('functions/api/client-assistant.js','utf8');
+const clientAssistantCoreSource = await readFile('functions/api/_lib/client-assistant-core.js','utf8');
+if (!html.includes('EDDU_AJUSTES_TESTE_RUNTIME_READY') || !html.includes('eddu-orbit-ai') ||
+    !ajustesSource.includes('clientAssistant') || !ajustesSource.includes('/api/client-assistant')) {
+  throw new Error('Ajustes runtime (orbit AI + client assistant) must be in the built artifact.');
+}
+if (!invoiceOcrSource.includes('explicitCredit') ||
+    invoiceOcrSource.includes('/-\\s*\\d{1,3}(?:\\.\\d{3})*,\\d{2}/')) {
+  throw new Error('Invoice parser must not treat the Inter dash separator as a negative sign.');
+}
+if (!clientAssistantApiSource.includes('CLIENT_ROLE_REQUIRED') ||
+    clientAssistantApiSource.includes('payables') || clientAssistantApiSource.includes('anamneses') ||
+    !clientAssistantCoreSource.includes('99210-2905') ||
+    !clientAssistantCoreSource.includes('nunca invente')) {
+  throw new Error('Client assistant must be client-only, restricted-context and never invent prices/times.');
+}
+console.log('Ajustes do teste (fatura sinal, IA cliente, órbita, cartão, fechar) QA: PASS');
