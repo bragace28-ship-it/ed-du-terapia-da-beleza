@@ -62,15 +62,28 @@ async function listQueue(sql, env) {
       google: google ? { state: google.state, reason: google.fields?.motivo || null } : null
     };
   }).filter(item => item.state === 'aguardando' || item.state === 'expirada');
+  // Expirada só aparece se for recente (7 dias): sem isso a fila acumula
+  // reserva velha para sempre e empurra as aguardando para fora do LIMIT.
+  const recentExpired = items.filter(i => i.state === 'expirada'
+    && Date.parse(i.expires_at || '') > now - 7 * 24 * 3600_000);
   return json({
     ok: true,
     pending: items.filter(i => i.state === 'aguardando'),
-    expired: items.filter(i => i.state === 'expirada'),
-    // Estado honesto das integrações: a tela mostra o que falta configurar
-    // no painel em vez de fingir que está tudo ligado.
+    expired: recentExpired,
+    // Estado honesto das integrações: token/credencial no painel NÃO é o
+    // mesmo que "ligado e funcionando" do outro lado (Meta/Google). A
+    // tela mostra exatamente o que o app consegue saber.
     integrations: {
       whatsapp_ia: Boolean(env.WHATSAPP_IA_TOKEN),
+      whatsapp_ia_detail: env.WHATSAPP_IA_TOKEN
+        ? 'token pronto no painel — confirme a ligação no painel da Meta'
+        : 'falta o token WHATSAPP_IA_TOKEN no painel',
+      whatsapp_cloud: Boolean(env.WHATSAPP_CLOUD_VERIFY_TOKEN && env.WHATSAPP_CLOUD_APP_SECRET
+        && env.WHATSAPP_CLOUD_ACCESS_TOKEN && env.WHATSAPP_CLOUD_PHONE_NUMBER_ID),
       google_calendar: Boolean(env.GOOGLE_CALENDAR_CLIENT_ID && env.GOOGLE_CALENDAR_CLIENT_SECRET && env.GOOGLE_CALENDAR_REFRESH_TOKEN),
+      google_calendar_detail: (env.GOOGLE_CALENDAR_CLIENT_ID && env.GOOGLE_CALENDAR_CLIENT_SECRET && env.GOOGLE_CALENDAR_REFRESH_TOKEN)
+        ? 'credenciais no painel — o espelho prova na primeira aprovação'
+        : 'falta o OAuth GOOGLE_CALENDAR_* no painel',
       google_drive: Boolean(env.GOOGLE_DRIVE_CLIENT_ID && env.GOOGLE_DRIVE_CLIENT_SECRET && env.GOOGLE_DRIVE_REFRESH_TOKEN)
     }
   });

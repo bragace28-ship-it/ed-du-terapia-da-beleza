@@ -8,21 +8,14 @@ import {
   parseMarker, reservationState, setMarker, WHATSAPP_MARKER, GOOGLE_MARKER
 } from './agenda-availability.js';
 import { mirrorAppointmentToGoogle } from './google-calendar.js';
+import { findReusableReservation, reservationExpiry } from './whatsapp-contract.js';
+
+export { constantTimeEqual } from './whatsapp-contract.js';
 
 export const json = (data, status = 200) => Response.json(data, {
   status,
   headers: { 'Cache-Control': 'no-store, private', 'X-Content-Type-Options': 'nosniff', 'Vary': 'Cookie, Authorization' }
 });
-
-// Comparação em tempo constante (token da IA nunca vaza por timing).
-export function constantTimeEqual(a, b) {
-  const left = String(a || '');
-  const right = String(b || '');
-  if (!left || !right || left.length !== right.length) return false;
-  let diff = 0;
-  for (let i = 0; i < left.length; i++) diff |= left.charCodeAt(i) ^ right.charCodeAt(i);
-  return diff === 0;
-}
 
 export async function loadProfessionals(sql) {
   return sql`SELECT id, name, active FROM public.professionals WHERE active IS DISTINCT FROM false ORDER BY name`;
@@ -32,6 +25,33 @@ export async function loadServices(sql, serviceIds) {
   const ids = (Array.isArray(serviceIds) ? serviceIds : []).map(String).filter(Boolean);
   if (!ids.length) return [];
   return sql`SELECT id, name, duration_minutes, price_base, price FROM public.services WHERE id = ANY(${ids}::uuid[])`;
+}
+
+// Catálogo real para a IA do WhatsApp não adivinhar IDs nem inventar
+// serviço: profissionais ativos + serviços ativos do cadastro.
+export async function loadCatalog(sql) {
+  const professionals = await loadProfessionals(sql);
+  const services = await sql`SELECT id, name, duration_minutes, price_base, price
+    FROM public.services WHERE active IS DISTINCT FROM false ORDER BY name`;
+  return { professionals, services };
+}
+
+// Reservas aguardando que podem ser a MESMA de um pedido repetido
+// (idempotência): mesma chave, ou mesma cliente+profissional+início.
+async function loadReusableCandidates(sql, { clientId, professionalId, startMs, idempotencyKey }) {
+  const startIso = new Date(startMs).toISOString();
+  const keyPattern = idempotencyKey ? `%chave=${idempotencyKey}%` : null;
+  return sql`SELECT id, client_id, professional_id, starts_at, ends_at, status, notes
+    FROM public.appointments
+    WHERE status = 'requested'
+      AND notes LIKE '%[whatsapp-ia:aguardando-aprovacao%'
+      AND (
+        (${keyPattern}::text IS NOT NULL AND notes LIKE ${keyPattern})
+        OR (client_id = ${clientId}::uuid
+            AND professional_id IS NOT DISTINCT FROM ${professionalId}::uuid
+            AND starts_at = ${startIso}::timestamptz)
+      )
+    ORDER BY starts_at ASC LIMIT 10`;
 }
 
 // Appointments + bloqueios que tocam a janela [fromMs, toMs), de um
@@ -83,13 +103,29 @@ export async function findOrCreateClientByPhone(sql, { name, phone }) {
 
 // Cria a reserva aguardando aprovação, com a checagem de conflito refeita
 // dentro da transação (nunca confiar só na consulta de disponibilidade).
-// Retorna { ok:true, appointment, expiresAt } ou { ok:false, error }.
-export async function createReservation(sql, env, { client, professionalId, services, duration, startMs }) {
+// Idempotente: pedido repetido (retry do conector, cliente chamando de
+// novo) devolve a MESMA reserva aguardando com idempotent:true — nunca
+// duplica e nunca dá 409 contra a própria reserva.
+// Retorna { ok:true, appointment, expiresAt, idempotent } ou { ok:false, error }.
+export async function createReservation(sql, env, { client, professionalId, services, duration, startMs, idempotencyKey = null }) {
   const config = agendaConfig(env);
   const endMs = startMs + duration.minutes * 60_000;
   const dateStr = epochToLocal(startMs).date;
   const window = dayWindow(dateStr, config);
   if (!window) return { ok: false, error: 'SALON_CLOSED', message: 'O salão não abre nesse dia.' };
+
+  const reusable = async () => {
+    const candidates = await loadReusableCandidates(sql, {
+      clientId: client.id, professionalId, startMs, idempotencyKey
+    });
+    return findReusableReservation(candidates, {
+      clientId: client.id, professionalId, startMs, idempotencyKey
+    });
+  };
+  const existing = await reusable();
+  if (existing) {
+    return { ok: true, appointment: existing, expiresAt: reservationExpiry(existing), idempotent: true, config };
+  }
 
   const expiresAt = new Date(Date.now() + config.holdMinutes * 60_000);
   const serviceNames = services.map(s => s.name).join(' + ');
@@ -100,7 +136,8 @@ export async function createReservation(sql, env, { client, professionalId, serv
       expira: expiresAt.toISOString(),
       descanso: config.restMinutes,
       duracao: duration.minutes,
-      estimada: duration.estimated ? 1 : 0
+      estimada: duration.estimated ? 1 : 0,
+      chave: idempotencyKey || undefined
     }
   );
 
@@ -155,6 +192,12 @@ export async function createReservation(sql, env, { client, professionalId, serv
     )
     SELECT * FROM apt`;
   if (!inserted.length) {
+    // Corrida entre dois pedidos iguais: quem perdeu reaproveita a reserva
+    // de quem ganhou em vez de responder conflito para a mesma cliente.
+    const raced = await reusable().catch(() => null);
+    if (raced) {
+      return { ok: true, appointment: raced, expiresAt: reservationExpiry(raced), idempotent: true, config };
+    }
     return { ok: false, error: 'SLOT_UNAVAILABLE', message: 'Esse horário acabou de ser ocupado ou não respeita o descanso entre clientes.' };
   }
   const result = { ok: true, appointment: inserted[0] };
@@ -167,7 +210,7 @@ export async function createReservation(sql, env, { client, professionalId, serv
     metadata: { appointment_id: result.appointment.id, expires_at: expiresAt.toISOString() }
   }).catch(error => console.error('[EDDU] notifyAdmins reserva falhou', error));
 
-  return { ok: true, appointment: result.appointment, expiresAt: expiresAt.toISOString(), config };
+  return { ok: true, appointment: result.appointment, expiresAt: expiresAt.toISOString(), idempotent: false, config };
 }
 
 // Aprova ou recusa uma reserva. Aprovar refaz a checagem de conflito

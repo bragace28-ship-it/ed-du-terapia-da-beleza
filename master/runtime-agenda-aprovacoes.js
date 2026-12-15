@@ -47,9 +47,10 @@
     return min >= 60 ? 'segura por mais ' + Math.floor(min / 60) + 'h' + String(min % 60).padStart(2, '0') : 'segura por mais ' + min + ' min';
   }
 
-  function integrationLine(label, on, hint) {
+  function integrationLine(label, on, hint, onHint) {
     return '<div class="row" style="align-items:flex-start;gap:8px"><span>' + esc(label) + '</span>' +
-      (on ? '<b style="color:#1c7c3c">ligado</b>'
+      (on ? '<b style="color:#1c7c3c;text-align:right">pronto no painel' +
+            (onHint ? '<br><small style="font-weight:400;color:inherit">' + esc(onHint) + '</small>' : '') + '</b>'
           : '<b style="color:#b42318;text-align:right">pendente<br><small style="font-weight:400;color:inherit">' + esc(hint) + '</small></b>') +
       '</div>';
   }
@@ -88,8 +89,8 @@
     }
     if (state.integrations) {
       h += '<div class="card" style="margin-top:18px"><h3 style="margin-top:0">Ligações da agenda inteligente</h3>' +
-        integrationLine('IA do WhatsApp', state.integrations.whatsapp_ia, 'falta o token WHATSAPP_IA_TOKEN no painel') +
-        integrationLine('Google Agenda (espelho)', state.integrations.google_calendar, 'falta o OAuth GOOGLE_CALENDAR_* no painel') +
+        integrationLine('IA do WhatsApp', state.integrations.whatsapp_ia, 'falta o token WHATSAPP_IA_TOKEN no painel', state.integrations.whatsapp_ia_detail) +
+        integrationLine('Google Agenda (espelho)', state.integrations.google_calendar, 'falta o OAuth GOOGLE_CALENDAR_* no painel', state.integrations.google_calendar_detail) +
         integrationLine('Google Drive (fotos)', state.integrations.google_drive, 'falta o OAuth GOOGLE_DRIVE_* no painel') +
         '<p class="sub">A agenda oficial é a do app (Neon). O Google Agenda é espelho; as fotos ficam no Drive da conta do salão.</p></div>';
     }
