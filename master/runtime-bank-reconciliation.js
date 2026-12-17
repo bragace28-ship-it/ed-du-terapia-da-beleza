@@ -356,8 +356,11 @@ function historySection(){
   if(!h)return '<div class="eddu-bank-empty">'+(state.loading?'Carregando o histórico do Neon…':'Histórico ainda não carregado.')+'</div>';
   var month=state.reference.slice(0,7);
   var monthEntries=h.entries.filter(function(e){return String(e.date).slice(0,7)===month;});
-  var counts=h.counts||{};
+  /* Contadores do MESMO recorte da lista (mês), nunca globais. */
+  var counts=h.counts_month||monthEntries.reduce(function(acc,e){acc[e.state]=(acc[e.state]||0)+1;return acc;},
+    {conciliado:0,sem_correspondente:0,transferencia:0});
   var html='<section class="eddu-bank-history"><b>Histórico — '+esc(monthLabel(month))+'</b>'
+    +(h.truncated?'<div class="eddu-bank-error">⚠ Histórico recortado: mostrando as 5.000 movimentações mais recentes. Meses antigos podem estar fora desta lista.</div>':'')
     +'<div class="eddu-bank-summary"><span>✓ Conciliadas <b>'+(counts.conciliado||0)+'</b></span>'
     +'<span>Sem correspondente <b>'+(counts.sem_correspondente||0)+'</b></span>'
     +'<span>⇄ Transferências <b>'+(counts.transferencia||0)+'</b></span></div>';

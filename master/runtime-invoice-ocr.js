@@ -16,7 +16,21 @@
    Sem conexão, o leitor avisa e o profissional lança manualmente.
    Correção 14/12/2026: PDF protegido por senha tem campo próprio na
    tela. A senha é usada só pelo pdf.js neste aparelho, nunca é salva,
-   nunca vai para API/log e o campo é limpo ao fim de cada tentativa. */
+   nunca vai para API/log e o campo é limpo ao fim de cada tentativa.
+   Ampliação 15/12/2026 (fatura de outros bancos): parsers tolerantes
+   para os layouts comuns de Nubank, Itaú, Bradesco, Santander, Banco
+   do Brasil, C6 e PagBank (mantendo Inter e os demais já reconhecidos):
+   detecta o banco/layout e mostra na revisão — se não reconhecer, diz
+   "layout não reconhecido, confira com atenção", nunca finge. Seção de
+   lançamentos de cada layout (lançamentos atuais, transações, compras
+   e saques, detalhamento, movimentação…), lançamentos futuros/próximas
+   faturas fora, compra positiva, negativo só com marcador explícito de
+   crédito, parcela nos formatos de cada banco ("Parcela 3 de 10",
+   "PARC 03/10", "3/10", "3x"), total/vencimento/final do cartão e
+   linhas quebradas em duas (estabelecimento numa, valor na outra)
+   juntadas com cautela. Sem exemplo real de cada banco, o layout é
+   coberto por fixture sintética e a soma×total continua travando a
+   confirmação quando não fecha — nada é inventado para fechar. */
 (function(){
 'use strict';
 window.EDDU_INVOICE_OCR_RUNTIME_READY=true;
@@ -115,67 +129,189 @@ function toISODate(d,m,y){
    linha de aviso/resumo é ignorada, fragmento sem estabelecimento não
    vira compra solta, linha idêntica não duplica e, quando a fatura tem
    seção de lançamentos, só ela é lida como compra. */
-var SKIP_LINE=/\b(subtotal|pagamento m[ií]nimo|saldo anterior|saldo dispon[ií]vel|saldo devedor|juros|multa|\biof\b|anuidade|pagamento recebido|fatura anterior|encargos|limite|dispon[ií]vel para saque|\bcet\b|fatura fechada|fechamento da fatura|melhor dia de compra|taxa|valor m[ií]nimo|por atraso|d[eé]bito autom[aá]tico|[aá]rea do cart[aã]o|abaixo do m[ií]nimo|acima do m[ií]nimo|total de compras|parcelamento da fatura|parcele|entrada de|op[cç][oõ]es de pagamento|como pagar|c[oó]digo de barras|linha digit[aá]vel|rotativo|cr[eé]dito rotativo|valor dispon[ií]vel|utilizado do limite|vencimento da fatura|data de vencimento)\b/i;
-var SECTION_START=/^(lan[cç]amentos|compras nacionais|compras internacionais|compras do m[eê]s|compras realizadas|detalhamento|extrato|movimenta[cç][oõ]es|despesas do m[eê]s|hist[oó]rico de compras)\b/i;
-var SECTION_END=/^(resumo|informa[cç][oõ]es|encargos|limites|como pagar|op[cç][oõ]es de pagamento|parcelamento|canais|central|ouvidoria|importante|fique atento|aten[cç][aã]o)\b/i;
-var MERCHANT_STOP=/^(entrada|total|valor|parcela|parcelas|compra|compras|cart[aã]o|fatura|pagamento|saldo|limite|resumo|de|do|da|em|no|na|x)$/i;
+var SKIP_LINE=/\b(subtotal|pagamento m[ií]nimo|valor m[ií]nimo|saldo anterior|saldo atual|saldo dispon[ií]vel|saldo devedor|saldo financiado|juros|multa|\biof\b|anuidade|fatura anterior|encargos|limite|dispon[ií]vel para saque|\bcet\b|fatura fechada|fechamento da fatura|melhor dia de compra|data de corte|taxa de juros|juros de mora|por atraso|em caso de atraso|d[eé]bito autom[aá]tico|[aá]rea do cart[aã]o|abaixo do m[ií]nimo|acima do m[ií]nimo|total de compras|total de lan[cç]amentos|total de encargos|total de pagamentos|total de cr[eé]ditos|pagamentos efetuados|parcelamento da fatura|financiamento da fatura|parcele|entrada de|op[cç][oõ]es de pagamento|como pagar|c[oó]digo de barras|linha digit[aá]vel|autentica[cç][aã]o|ouvidoria|central de atendimento|\bsac\b|procon|rotativo|cr[eé]dito rotativo|valor dispon[ií]vel|cr[eé]dito dispon[ií]vel|utilizado do limite|vencimento da fatura|data de vencimento|lan[cç]amentos futuros|pr[oó]ximas faturas|resumo da fatura|demonstrativo de encargos)\b/i;
+/* Seções de lançamentos dos layouts comuns (15/12/2026): Itaú usa
+   "Lançamentos atuais", Nubank/C6/PagBank "Transações", Santander
+   "Detalhamento da fatura"/"Compras e saques", BB "Movimentação",
+   Bradesco/Inter "Lançamentos". Cabeçalho pode trazer o final do
+   cartão e até o subtotal — continua sendo cabeçalho, não compra. */
+var SECTION_START=/^(lan[cç]amentos(?!\s+futuros)(\s+atuais|\s+do m[eê]s|\s+nacionais|\s+internacionais|\s+no cart[aã]o|\s+do cart[aã]o|\s*:\s*compras.*)?|transa[cç][oõ]es(?!\s+futuras)(\s+do m[eê]s|\s+da fatura)?|compras e saques|compras nacionais|compras internacionais|compras do m[eê]s|compras realizadas|detalhamento(\s+da fatura|\s+das compras|\s+dos lan[cç]amentos)?|extrato(\s+de compras|\s+do cart[aã]o|\s+da fatura)?|movimenta[cç][aã]o(\s+do cart[aã]o|\s+da fatura)?|movimenta[cç][oõ]es|despesas do m[eê]s|hist[oó]rico(\s+de compras|\s+de transa[cç][oõ]es|\s+de lan[cç]amentos)?)\b/i;
+/* Fim da seção: resumo/encargos/limites e, crucial, lançamentos
+   FUTUROS/próximas faturas (Itaú e outros listam as parcelas a vencer
+   depois das atuais) — parcela futura não é compra deste mês. */
+var SECTION_END=/^(resumo|informa[cç][oõ]es|encargos|taxas e encargos|demonstrativo|limites?(\s+de cr[eé]dito)?|como pagar|op[cç][oõ]es de pagamento|op[cç][oõ]es de parcelamento|parcelamento(\s+da fatura)?|financiamento(\s+da fatura)?|cr[eé]dito rotativo|canais|central|ouvidoria|importante|fique atento|aten[cç][aã]o|lan[cç]amentos futuros|pr[oó]ximas faturas|pr[oó]ximas parcelas|compras parceladas a vencer|parcelas a vencer|total da fatura|total desta fatura|valor total da fatura|total a pagar)\b/i;
+var MERCHANT_STOP=/^(entrada|total|valor|parcela|parcelas|compra|compras|cart[aã]o|fatura|pagamento|saldo|limite|resumo|final|titular|adicional|data|estabelecimento|descri[cç][aã]o|hist[oó]rico|de|do|da|em|no|na|x|cr)$/i;
 function merchantPlausible(merchant){
   if(!merchant||merchant==='A conferir')return false;
   var words=merchant.split(/\s+/).filter(Boolean);
   return words.some(function(w){return /[A-Za-zÀ-ÿ]{3,}/.test(w)&&!MERCHANT_STOP.test(w);});
 }
-var TOTAL_LINE=/\b(total da fatura|valor total|total a pagar|saldo da fatura|valor da fatura|total desta fatura)\b/i;
-var CREDIT_LINE=/\b(estorno|cr[eé]dito de|devolu[cç][aã]o|reembolso|ajuste a cr[eé]dito|cancelamento de compra|pagamento recebido|pagamento da fatura)\b/i;
+var TOTAL_LINE=/\b(total da fatura|valor total da fatura|valor total|total a pagar|valor a pagar|saldo da fatura|valor da fatura|total desta fatura|saldo total da fatura|total geral da fatura)\b/i;
+var CREDIT_LINE=/\b(estorno|cr[eé]dito de|cr[eé]dito em|devolu[cç][aã]o|reembolso|ajuste a cr[eé]dito|cancelamento de compra|cancelamento|pagamento recebido|pagamento efetuado|pagamento da fatura|pagamento anterior|pagto\.?|abatimento)\b/i;
 /* Correção 14/12/2026 (2º teste real Inter): o traço SEPARADOR da linha
    ("28/11 MERCADOLIVRE * AMERIC OSASCO BR - Virtual - 1742 - 34,82") não
    é sinal — compra é positiva. Negativo só com marcador explícito de
    crédito: palavra de estorno/crédito/pagamento, "CR" junto ao valor,
    valor entre parênteses ou sinal colado ao número ("-34,82", "34,82-").
-   Traço com espaço antes do valor ("- 34,82") é separador do layout. */
+   Traço com espaço antes do valor ("- 34,82") é separador do layout.
+   Ampliação 15/12: "-R$ 29,45", "(R$ 29,45)", valor seguido de "C"
+   (coluna D/C de alguns bancos) e "CRÉDITO" no início da linha também
+   são crédito explícito. Agregados de resumo ("Pagamentos efetuados",
+   "Total de créditos"), "pagamento mínimo", "limite de crédito" e
+   "crédito rotativo" nunca são crédito de lançamento. */
 function explicitCredit(line){
-  if(CREDIT_LINE.test(line))return true;
+  var aggregate=/^(pagamentos efetuados|total de pagamentos|total de cr[eé]ditos)\b/i.test(line)
+    ||/\b(pagamento m[ií]nimo|limite de cr[eé]dito|cr[eé]dito rotativo|cart[aã]o de cr[eé]dito)\b/i.test(line);
+  if(!aggregate&&CREDIT_LINE.test(line))return true;
+  if(!aggregate&&/\bcr[eé]dito\b/i.test(line))return true;
   if(/\d{1,3}(?:\.\d{3})*,\d{2}\s*CR\b/i.test(line))return true;
-  if(/\(\s*\d{1,3}(?:\.\d{3})*,\d{2}\s*\)/.test(line))return true;
+  if(/\d{1,3}(?:\.\d{3})*,\d{2}\s+C\s*$/i.test(line))return true;
+  if(/\(\s*(?:R\$\s*)?\d{1,3}(?:\.\d{3})*,\d{2}\s*\)/.test(line))return true;
+  if(/-\s*R\$\s*\d{1,3}(?:\.\d{3})*,\d{2}/.test(line))return true;
   if(/(?:^|[\s(])-\d{1,3}(?:\.\d{3})*,\d{2}/.test(line))return true;
   if(/\d{1,3}(?:\.\d{3})*,\d{2}-(\s|$)/.test(line))return true;
   return false;
 }
-var CARD_NAMES=[['nubank','Nubank'],['picpay','PicPay'],['inter','Inter'],['bradesco','Bradesco'],['ita[uú]','Itaú'],['santander','Santander'],['caixa','Caixa'],['banco do brasil','Banco do Brasil'],['c6','C6 Bank'],['neon','Neon'],['pagbank','PagBank'],['mercado pago','Mercado Pago'],['original','Original'],['safra','Safra'],['bmg','BMG']];
+/* Detecção de banco/layout por pontuação (15/12/2026): nome no
+   cabeçalho/rodapé ou no nome do arquivo pesa; menção solta no meio
+   dos lançamentos (estabelecimento chamado "Santander", por exemplo)
+   não basta. Abaixo do limiar, layout não reconhecido — a revisão
+   avisa para conferir com atenção em vez de chutar um banco. */
+var BANK_LAYOUTS=[
+  {id:'nubank',name:'Nubank',patterns:[/\bnubank\b/i,/nu pagamentos/i,/nu financeira/i]},
+  {id:'itau',name:'Itaú',patterns:[/\bita[uú]\b/i,/ita[uú] unibanco/i,/\bitaucard\b/i]},
+  {id:'bradesco',name:'Bradesco',patterns:[/\bbradesco\b/i,/bradesco cart[oõ]es/i]},
+  {id:'santander',name:'Santander',patterns:[/\bsantander\b/i,/santander brasil/i]},
+  {id:'bb',name:'Banco do Brasil',patterns:[/banco do brasil/i,/\bourocard\b/i]},
+  {id:'c6',name:'C6 Bank',patterns:[/\bc6 bank\b/i,/\bc6 carbon\b/i,/banco c6/i]},
+  {id:'pagbank',name:'PagBank',patterns:[/\bpagbank\b/i,/\bpagseguro\b/i]},
+  {id:'inter',name:'Inter',patterns:[/banco inter\b/i,/\binter\b/i]},
+  {id:'picpay',name:'PicPay',patterns:[/\bpicpay\b/i]},
+  {id:'caixa',name:'Caixa',patterns:[/caixa econ[oô]mica/i,/\bcaixa\b/i]},
+  {id:'mercado-pago',name:'Mercado Pago',patterns:[/mercado pago/i]},
+  {id:'neon',name:'Neon',patterns:[/banco neon/i,/\bneon\b/i]},
+  {id:'original',name:'Original',patterns:[/banco original/i]},
+  {id:'safra',name:'Safra',patterns:[/banco safra/i]},
+  {id:'bmg',name:'BMG',patterns:[/banco bmg/i,/\bbmg\b/i]}
+];
+function detectBankLayout(lines,fileName){
+  var notPurchase=function(l){return !(/\d{1,2}\/\d{1,2}/.test(l)&&/\d{1,3}(?:\.\d{3})*,\d{2}/.test(l));};
+  var head=lines.slice(0,15).filter(notPurchase).join('\n');
+  var tail=lines.slice(-8).filter(notPurchase).join('\n');
+  var whole=lines.join('\n');
+  var file=String(fileName||'');
+  var best=null,bestScore=0;
+  for(var i=0;i<BANK_LAYOUTS.length;i++){
+    var bank=BANK_LAYOUTS[i],score=0;
+    for(var j=0;j<bank.patterns.length;j++){
+      var re=bank.patterns[j];
+      if(re.test(head))score+=5;
+      if(re.test(tail))score+=4;
+      if(re.test(file))score+=4;
+      if(re.test(whole))score+=1;
+    }
+    if(score>bestScore){bestScore=score;best=bank;}
+  }
+  if(best&&bestScore>=4)return {id:best.id,name:best.name,recognized:true,score:bestScore};
+  return {id:null,name:'',recognized:false,score:bestScore};
+}
+var MONTH_NAMES={jan:1,fev:2,mar:3,abr:4,mai:5,jun:6,jul:7,ago:8,set:9,out:10,nov:11,dez:12,
+  janeiro:1,fevereiro:2,marco:3,'março':3,abril:4,maio:5,junho:6,julho:7,agosto:8,setembro:9,outubro:10,novembro:11,dezembro:12};
 function edduInvoiceOcrParse(text,fileName){
   var raw=String(text||'');
-  var lines=raw.split(/\r?\n/).map(function(l){return l.replace(/\s+/g,' ').trim();}).filter(Boolean);
-  var purchases=[],total=null,totalExplicit=false,due_at=null,card_name='',card_last4=null,ignored=0;
-  var hay=raw.toLowerCase()+' '+String(fileName||'').toLowerCase();
-  for(var ci=0;ci<CARD_NAMES.length;ci++){if(new RegExp(CARD_NAMES[ci][0],'i').test(hay)){card_name=CARD_NAMES[ci][1];break;}}
-  var last4Match=raw.match(/(?:final|terminado em|cart[aã]o)[^\d]{0,12}(\d{4})\b/i)||raw.match(/(?:••••|\*\*\*\*|xxxx|••)\s*(\d{4})\b/i);
-  if(last4Match)card_last4=last4Match[1];
+  var rawLines=raw.split(/\r?\n/).map(function(l){return l.replace(/\s+/g,' ').trim();}).filter(Boolean);
+  var purchases=[],total=null,totalExplicit=false,due_at=null,card_last4=null,ignored=0;
+  var layout=detectBankLayout(rawLines,fileName);
+  var card_name=layout.recognized?layout.name:'';
+  var last4Match=raw.match(/(?:final|terminado em|termina em)[^\d]{0,8}(\d{4})\b/i)
+    ||raw.match(/(?:\*{2,}|x{2,}|•{2,}|·{2,})[\s*•·xX-]*(\d{4})\b/i)
+    ||raw.match(/cart[aã]o[^\d]{0,16}(\d{4})\b/i);
+  if(last4Match&&!/^(19|20)\d{2}$/.test(last4Match[1]))card_last4=last4Match[1];
   var moneyOf=function(line){
-    var mm=line.match(/\d{1,3}(?:\.\d{3})*,\d{2}/g)||[];
+    var mm=String(line).match(/\d{1,3}(?:\.\d{3})*,\d{2}/g)||[];
     return mm.length?parseBRL(mm[mm.length-1]):null;
   };
+  /* Data nos formatos dos bancos: 05/12, 05/12/2026, 05 dez, 05 de
+     dezembro de 2026, 05-dez-2026. Parcela com palavra ("PARC 03/10",
+     "Parcela 3/10") nunca é data. */
   var dateOf=function(line){
-    var dm=line.match(/(\d{2})\/(\d{2})(?:\/(\d{2,4}))?/);
-    return dm?{date:toISODate(Number(dm[1]),Number(dm[2]),dm[3]),match:dm}:{date:null,match:null};
+    var str=String(line);
+    var slashRe=/(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?/g,m;
+    while((m=slashRe.exec(str))!==null){
+      var prefix=str.slice(Math.max(0,m.index-14),m.index);
+      if(/parc(?:ela)?\.?\s*$/i.test(prefix))continue;
+      var d=Number(m[1]),mo=Number(m[2]);
+      if(d>=1&&d<=31&&mo>=1&&mo<=12)return {date:toISODate(d,mo,m[3]),match:m};
+    }
+    var named=str.match(/\b(\d{1,2})(?:\s+de)?[\s/-]+(jan(?:eiro)?|fev(?:ereiro)?|mar(?:[cç]o)?|abr(?:il)?|mai(?:o)?|jun(?:ho)?|jul(?:ho)?|ago(?:sto)?|set(?:embro)?|out(?:ubro)?|nov(?:embro)?|dez(?:embro)?)\b(?:\s+de)?[\s/-]*(\d{4})?/i);
+    if(named){
+      var key=named[2].toLowerCase().replace('ç','c');
+      var month=MONTH_NAMES[key]||MONTH_NAMES[key.slice(0,3)];
+      if(month)return {date:toISODate(Number(named[1]),month,named[3]),match:named};
+    }
+    return {date:null,match:null};
   };
-  /* 1ª passagem: vencimento e total (podem vir antes ou depois das compras). */
+  var merchantTextOf=function(line){
+    return String(line)
+      .replace(/(?:R|US)\$\s*/gi,' ').replace(/\b(?:USD|EUR)\b/gi,' ')
+      .replace(/parc(?:ela)?\.?\s*\d{1,2}\s*(?:de|\/|-)\s*\d{1,2}/gi,' ')
+      .replace(/\b\d{1,2}\s+de\s+\d{1,2}\s+parcelas?\b/gi,' ')
+      .replace(/-?\d{1,3}(?:\.\d{3})*,\d{2}-?/g,' ')
+      .replace(/(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?/g,' ')
+      .replace(/\b\d{1,2}(?:\s+de)?[\s/-]+(?:jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez)[a-zç]*\b(?:\s+de\s+\d{4})?/gi,' ')
+      .replace(/\b\d{1,2}\s*\/\s*\d{1,2}\b/g,' ')
+      .replace(/\b\d{1,2}x\b/gi,' ')
+      .replace(/\b(?:final|terminado em)\s*\d{4}\b/gi,' ')
+      .replace(/\b\d{6,}\b/g,' ')
+      .replace(/(^|\s)CR(?=\s|$)/gi,' ')
+      .replace(/[^A-Za-zÀ-ÿ0-9 &.'\-]/g,' ')
+      .replace(/\s+/g,' ').trim()
+      .replace(/^[-–—•·|]+|[-–—•·|]+$/g,'').trim();
+  };
+  /* Linhas quebradas (app/print de Nubank, C6, PagBank): estabelecimento
+     numa linha e data/valor na outra, ou data+estabelecimento numa e só
+     o valor na outra. Junta com cautela: nunca junta cabeçalho de seção,
+     resumo, texto legal, total ou vencimento com a linha seguinte. */
+  var lines=[];
+  for(var ji=0;ji<rawLines.length;ji++){
+    var cur=rawLines[ji],next=rawLines[ji+1];
+    if(next&&moneyOf(cur)===null&&moneyOf(next)!==null
+      &&!SECTION_START.test(cur)&&!SECTION_END.test(cur)
+      &&!SKIP_LINE.test(cur)&&!TOTAL_LINE.test(cur)
+      &&!/\b(vencimento|vence em|data de vencimento)\b/i.test(cur)
+      &&!/^(data|estabelecimento|descri[cç][aã]o|hist[oó]rico|valor|titular|adicional|cliente|nome)\b/i.test(cur)
+      &&!/\b(fatura|cart[aã]o|banco)\b/i.test(cur)&&!detectBankLayout([cur],'').recognized
+      &&(dateOf(cur).date||merchantPlausible(merchantTextOf(cur)))
+      &&(dateOf(cur).date||!merchantPlausible(merchantTextOf(next)))){
+      lines.push(cur+' '+next);ji++;continue;
+    }
+    lines.push(cur);
+  }
+  /* 1ª passagem: vencimento e total (podem vir antes ou depois das
+     compras; rótulo numa linha e valor/data na seguinte também vale). */
   for(var pi=0;pi<lines.length;pi++){
     var pline=lines[pi],pamount=moneyOf(pline),pdate=dateOf(pline).date;
     if(/\b(vencimento|vence em|data de vencimento)\b/i.test(pline)&&!due_at){
       if(pdate)due_at=pdate;
       else if(lines[pi+1])due_at=dateOf(lines[pi+1]).date;
     }
-    if(TOTAL_LINE.test(pline)&&pamount!==null&&!/parcela/i.test(pline)){
-      if(total===null||!totalExplicit){total=pamount;totalExplicit=true;}
-    }else if(/\btotal\b/i.test(pline)&&pamount!==null&&total===null&&!/parcela/i.test(pline)&&!SKIP_LINE.test(pline)){
+    var totalAmount=pamount;
+    if(totalAmount===null&&TOTAL_LINE.test(pline)&&lines[pi+1]&&moneyOf(lines[pi+1])!==null
+      &&!merchantPlausible(merchantTextOf(lines[pi+1])))totalAmount=moneyOf(lines[pi+1]);
+    if(TOTAL_LINE.test(pline)&&totalAmount!==null&&!/parcela/i.test(pline)){
+      if(total===null||!totalExplicit){total=totalAmount;totalExplicit=true;}
+    }else if(/\btotal\b/i.test(pline)&&pamount!==null&&total===null&&!/parcela/i.test(pline)
+      &&!SKIP_LINE.test(pline)&&!/\btotal\s+(de|do|dos|das)\b/i.test(pline)&&!dateOf(pline).date){
       total=pamount;
     }
   }
   /* Seção de lançamentos: se a fatura tem cabeçalho de seção com compras
      depois dele, só dentro da seção vira lançamento (resumo e avisos ficam
-     fora). Sem cabeçalho, vale a regra linha a linha. */
+     fora). Sem cabeçalho, vale a regra linha a linha. Cabeçalho com
+     subtotal na mesma linha também abre a seção. */
   var hasSection=false;
   for(var si=0;si<lines.length&&!hasSection;si++){
-    if(SECTION_START.test(lines[si])&&moneyOf(lines[si])===null){
+    if(SECTION_START.test(lines[si])&&!dateOf(lines[si]).date){
       for(var sj=si+1;sj<lines.length;sj++){
         if(SECTION_END.test(lines[sj]))break;
         if(moneyOf(lines[sj])!==null&&!SKIP_LINE.test(lines[sj])){hasSection=true;break;}
@@ -186,14 +322,29 @@ function edduInvoiceOcrParse(text,fileName){
   var seenLines={};
   for(var li=0;li<lines.length;li++){
     var line=lines[li];
-    if(hasSection&&SECTION_START.test(line)&&moneyOf(line)===null){inSection=true;continue;}
-    if(hasSection&&inSection&&SECTION_END.test(line)){inSection=false;continue;}
+    if(hasSection&&SECTION_END.test(line)){
+      /* Cabeçalho de fim fecha a seção; linha solta de limite/encargo
+         com valor no meio dos lançamentos é só ignorada, sem fechar —
+         senão a compra seguinte sumiria. Futuros/próximas e total
+         fecham sempre, mesmo com valor na linha. */
+      if(moneyOf(line)===null||TOTAL_LINE.test(line)||/futuros|pr[oó]ximas|a vencer/i.test(line))inSection=false;
+      continue;
+    }
+    if(hasSection&&SECTION_START.test(line)&&!dateOf(line).date){inSection=true;continue;}
     var amount=moneyOf(line);
     if(amount===null||amount===0)continue;
     if(!inSection){ignored++;continue;}
     var dInfo=dateOf(line),date=dInfo.date,dateMatch=dInfo.match;
+    /* Compra sem ano lida em janeiro com data de dezembro é do ano
+       anterior, não do futuro: ajusta pelo vencimento conhecido. */
+    if(date&&due_at&&date>due_at){
+      var diffDays=(new Date(date+'T12:00:00')-new Date(due_at+'T12:00:00'))/86400000;
+      if(diffDays>60)date=(Number(date.slice(0,4))-1)+date.slice(4);
+    }
     if(/\b(vencimento|vence em|data de vencimento)\b/i.test(line)){ignored++;continue;}
     if(TOTAL_LINE.test(line)||(/\b(total|subtotal)\b/i.test(line)&&!date)){ignored++;continue;}
+    /* Cabeçalho de cartão/titular com subtotal não é compra. */
+    if(/^(cart[aã]o|titular|adicional|dependente)\b/i.test(line)&&!date){ignored++;continue;}
     /* Pagamento recebido/estorno é crédito de verdade: entra negativo,
        não cai na lista de avisos ignorados. */
     if(SKIP_LINE.test(line)&&!explicitCredit(line)){ignored++;continue;}
@@ -204,7 +355,11 @@ function edduInvoiceOcrParse(text,fileName){
     seenLines[lineKey]=true;
     var isCredit=explicitCredit(line);
     if(isCredit)amount=-Math.abs(amount);
-    var instMatch=line.match(/parc(?:ela)?\.?\s*(\d{1,2})\s*(?:de|\/)\s*(\d{1,2})/i);
+    /* Parcela nos formatos de cada banco: "Parcela 3 de 10",
+       "PARC 03/10", "3 de 10 parcelas", "3/10" (com a data da compra
+       na linha, o outro par com barra é a parcela), "3x". */
+    var instMatch=line.match(/parc(?:ela)?\.?\s*(\d{1,2})\s*(?:de|\/|-)\s*(\d{1,2})/i);
+    if(!instMatch)instMatch=line.match(/\b(\d{1,2})\s+de\s+(\d{1,2})\s+parcelas?\b/i);
     if(!instMatch){
       var allSlash=Array.from(line.matchAll(/(\d{1,2})\s*\/\s*(\d{1,2})/g));
       for(var s=0;s<allSlash.length;s++){
@@ -224,16 +379,7 @@ function edduInvoiceOcrParse(text,fileName){
       if(Number.isFinite(a2)&&a2>=1&&a2<=b2&&b2>=2&&b2<=48){installments=b2;installmentNo=a2;}
       else if(instMatch[2]&&Number(instMatch[2])>=2&&!instMatch[1]){installments=Number(instMatch[2]);installmentNo=null;}
     }
-    var merchant=line
-      .replace(/R\$\s*/gi,' ')
-      .replace(/-?\d{1,3}(?:\.\d{3})*,\d{2}-?/g,' ')
-      .replace(/(\d{2})\/(\d{2})(?:\/(\d{2,4}))?/g,' ')
-      .replace(/parc(?:ela)?\.?\s*\d{1,2}\s*(?:de|\/)\s*\d{1,2}/gi,' ')
-      .replace(/\b\d{1,2}\s*\/\s*\d{1,2}\b/g,' ')
-      .replace(/\b\d{1,2}x\b/gi,' ')
-      .replace(/\bCR\b/gi,' ')
-      .replace(/[^A-Za-zÀ-ÿ0-9 &.'\-]/g,' ')
-      .replace(/\s+/g,' ').trim();
+    var merchant=merchantTextOf(line);
     var plausible=merchantPlausible(merchant);
     if(!plausible){
       /* Fragmento sem estabelecimento ("2 x", "Entrada de") não vira compra
@@ -252,7 +398,10 @@ function edduInvoiceOcrParse(text,fileName){
   }
   var sum=purchases.reduce(function(s,p){return s+Number(p.amount||0);},0);
   if(total===null)total=Math.round(sum*100)/100;
-  return {purchases:purchases,total:total,total_explicit:totalExplicit,due_at:due_at,card_name:card_name,card_last4:card_last4,ignored_lines:ignored,divergence:round2(sum-total),raw_text:raw.slice(0,4000),lines:lines.length};
+  return {purchases:purchases,total:total,total_explicit:totalExplicit,due_at:due_at,card_name:card_name,card_last4:card_last4,
+    bank_id:layout.id,layout_label:layout.recognized?layout.name:null,layout_recognized:layout.recognized,
+    layout_message:layout.recognized?('Banco/layout detectado: '+layout.name):'Layout não reconhecido — confira com atenção',
+    ignored_lines:ignored,divergence:round2(sum-total),raw_text:raw.slice(0,4000),lines:lines.length};
 }
 window.edduInvoiceOcrParse=edduInvoiceOcrParse;
 
@@ -350,6 +499,9 @@ function renderReview(parsed){
   var cats=['Cartão','Cosméticos','Produtos','Aluguel','Supermercado','Folha','Impostos','Marketing','Serviços','Outros'];
   var html='<h3>Conferência da fatura — nada é lançado sem a sua confirmação</h3>'
     +'<p class="sub">Corrija cartão, vencimento, total e cada lançamento. As compras do mês vencem no vencimento da fatura; as parcelas futuras são projetadas mês a mês no Contas a Pagar.</p>'
+    +(parsed.layout_recognized
+      ?'<p class="sub">Banco/layout detectado: <b>'+esc(parsed.layout_label)+'</b>. Confira mesmo assim cada lançamento e o total antes de lançar.</p>'
+      :'<p class="sub" style="color:#b94332;font-weight:700">Layout não reconhecido — confira com atenção cada lançamento, o total e o vencimento antes de lançar. Se faltou ou entrou linha errada, corrija ou desmarque aqui.</p>')
     +(parsed.ignored_lines?'<p class="sub">'+parsed.ignored_lines+' linha(s) de resumo, avisos e textos da fatura foram ignoradas — não são compras.</p>':'')
     +'<div class="card">'
     +'<label>Cartão<input id="edduOcrCard" value="'+esc(parsed.card_name||'')+'" placeholder="Ex.: Nubank" maxlength="120"></label>'
@@ -400,7 +552,7 @@ window.edduInvoiceOcrStart=async function(){
     window.__EDDU_OCR_CURRENT={fileName:file.name,mimeType:file.type||'',parsed:parsed};
     renderReview(parsed);
     setStatus(parsed.purchases.length
-      ?('Leitura concluída: '+parsed.purchases.length+' lançamento(s) encontrado(s). Confira cada um e o total antes de lançar.')
+      ?('Leitura concluída: '+parsed.purchases.length+' lançamento(s) encontrado(s). '+(parsed.layout_recognized?('Banco/layout detectado: '+parsed.layout_label+'.'):'Layout não reconhecido — confira com atenção.')+' Confira cada um e o total antes de lançar.')
       :'Leitura concluída, mas nenhum lançamento foi encontrado. Confira o arquivo ou lance manualmente.');
   }catch(e){
     var message=invoiceReadErrorMessage(e,hasPassword);
@@ -430,7 +582,7 @@ window.edduInvoiceOcrConfirm=async function(force,forceDivergence){
   var summaryNow=reviewSummary();
   if(summaryNow&&Math.abs(summaryNow.divergence)>0.01&&forceDivergence!==true){
     var divMsg='A soma dos lançamentos ('+money(summaryNow.checked)+') não fecha com o total da fatura ('+money(summaryNow.total)+'): divergência de '+money(summaryNow.divergence)+'. Corrija os lançamentos antes de confirmar — ou lance mesmo assim, com a divergência registrada.';
-    if(errBox)errBox.innerHTML='<div class="card" style="border:1px solid #e5b4ac;background:#fff0ed;color:#a32f2f">'+esc(divMsg)+'<div class="action-row"><button class="btn" onclick="edduInvoiceOcrConfirm(false,true)">Lançar mesmo assim com divergência</button></div></div>';
+    if(errBox)errBox.innerHTML='<div class="card" style="border:1px solid #e5b4ac;background:#fff0ed;color:#a32f2f">'+esc(divMsg)+'<div class="action-row"><button class="btn" onclick="edduInvoiceOcrConfirm('+(force===true?'true':'false')+',true)">Lançar mesmo assim com divergência</button></div></div>';
     setStatus(divMsg);
     return;
   }
@@ -458,6 +610,7 @@ window.edduInvoiceOcrConfirm=async function(force,forceDivergence){
     var res=await apiPost('/api/payables',{
       action:'invoice-import',
       force:force===true,
+      forceDivergence:forceDivergence===true,
       invoice:{
         card_name:cardName,
         card_last4:String(($('edduOcrLast4')||{}).value||'').replace(/\D/g,'').slice(-4)||null,
@@ -473,13 +626,16 @@ window.edduInvoiceOcrConfirm=async function(force,forceDivergence){
     if(imp.duplicate){
       var ex=imp.existing_invoice||{};
       var msg='Esta fatura já foi lançada ('+esc(ex.card_name||cardName)+' · '+money(ex.amount)+' · vencimento '+esc(String(ex.due_at||'').slice(0,10))+'). Nada foi duplicado.';
-      if(errBox)errBox.innerHTML='<div class="card" style="border:1px solid #e8cf9a;background:#fff8e6;color:#7a5200">'+msg+'<div class="action-row"><button class="btn" onclick="edduInvoiceOcrConfirm(true)">Lançar mesmo assim</button><button class="btn" onclick="openSheet(\'payables\')">Ver Contas a Pagar</button></div></div>';
+      if(errBox)errBox.innerHTML='<div class="card" style="border:1px solid #e8cf9a;background:#fff8e6;color:#7a5200">'+msg+'<div class="action-row"><button class="btn" onclick="edduInvoiceOcrConfirm(true,true)">Lançar mesmo assim</button><button class="btn" onclick="openSheet(\'payables\')">Ver Contas a Pagar</button></div></div>';
       setStatus(msg);
       return;
     }
     var s=imp.summary||{};
     var done='Fatura lançada: '+imp.created_count+' conta(s) a pagar criada(s) — '+money(s.current_total)+' vencendo em '+dueAt.split('-').reverse().join('/')
+      +(Number(s.credits_applied||0)>0?(' (estorno de '+money(s.credits_applied)+' já abatido das contas do mês)'):'')
       +(imp.projected_count?(', mais '+imp.projected_count+' parcela(s) futura(s) projetada(s) ('+money(s.future_total)+')'):'')
+      +(imp.superseded_count?('. '+imp.superseded_count+' projeção(ões) da fatura anterior substituída(s), sem duplicar'):'')
+      +(imp.skipped_duplicate_count?('. '+imp.skipped_duplicate_count+' parcela(s) já lançada(s) não duplicada(s)'):'')
       +(Math.abs(Number(s.divergence||0))>0.01?('. Divergência registrada: '+money(s.divergence)):'')+'.';
     setStatus(done);
     toast(done);

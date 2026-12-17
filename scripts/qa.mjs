@@ -230,6 +230,14 @@ if (!invoiceOcrSource.includes('tesseract.js') || !invoiceOcrSource.includes('pd
   throw new Error('Invoice OCR must use the free local engines (Tesseract.js / pdf.js).');
 console.log('Invoice OCR runtime and Neon payables QA: PASS');
 
+// Frente fatura de outros bancos dez/2026: layout detectado aparece na
+// revisão e layout desconhecido é avisado com honestidade.
+if (!html.includes('Banco/layout detectado') || !html.includes('Layout não reconhecido — confira com atenção'))
+  throw new Error('Invoice OCR must show the detected bank/layout or warn when the layout is not recognized.');
+if (!invoiceOcrSource.includes('detectBankLayout') || !invoiceOcrSource.includes('layout_recognized'))
+  throw new Error('Invoice OCR must detect the bank layout (Nubank, Itaú, Bradesco, Santander, Banco do Brasil, C6, PagBank, Inter).');
+console.log('Invoice OCR bank layout detection QA: PASS');
+
 // Frente fatura+análise dez/2026: importação única com dedupe e projeção de
 // parcelas + análise no Contas a Pagar calculada da API.
 const invoiceImportSource = await readFile('functions/api/_lib/invoice-import.js','utf8');
@@ -400,13 +408,33 @@ if (!pdvManualRuntimeSource.includes('EDDU_PDV_MANUAL_READY') ||
     !html.includes('EDDU_PDV_MANUAL_READY')) {
   throw new Error('Manual PDV runtime must be built into the MASTER artifact with manual-confirmation and change UI.');
 }
-if (!commandCheckoutSource.includes('data-pdv-manual="nubank_link"') ||
+if (!commandCheckoutSource.includes('data-manual-bank') ||
+    !commandCheckoutSource.includes("['PagBank','Nubank','PicPay']") ||
     !commandCheckoutSource.includes('data-pdv-manual="cash"') ||
     !commandCheckoutSource.includes('confirmação na mão') ||
+    !commandCheckoutSource.includes('Pix 0% — sem taxa') ||
     commandCheckoutSource.includes("toast('Fluxo PDV selecionado.")) {
-  throw new Error('Ranking must offer PDV Nubank (link manual) and PDV dinheiro as manual options, without the old PDV stub.');
+  throw new Error('Ranking must offer PagBank/Nubank/PicPay manual banks and PDV dinheiro, without the old PDV stub.');
 }
 console.log('PDV manual (Nubank link + dinheiro) QA: PASS');
+/* Bancos manuais (15/12/2026): só PagBank/Nubank/PicPay na cobrança, link
+   colado, confirmação na mão; Asaas/Stripe fora da tela e da criação
+   automática, sem apagar o código/histórico deles. */
+const paymentsApiBancosSource = await readFile('functions/api/payments.js','utf8');
+const gatewayRatesBancosSource = await readFile('functions/api/_lib/gateway-rates.js','utf8');
+if (!gatewayRatesBancosSource.includes('manualBankRanking') ||
+    !paymentsApiBancosSource.includes('manualBankRanking(amount,method,installments)') ||
+    !paymentsApiBancosSource.includes('está fora da cobrança por enquanto') ||
+    !paymentsApiBancosSource.includes('createAsaas') ||
+    !manualPaymentLibSource.includes('MANUAL_BANKS') ||
+    !manualPaymentLibSource.includes('bankAppOpenUrl') ||
+    !manualPaymentApiSource.includes('isManualLinkKind(kind)') ||
+    !pdvManualRuntimeSource.includes('Abrir o app do') ||
+    !pdvManualRuntimeSource.includes('Pix Nubank 0% de taxa') ||
+    !html.includes('data-manual-bank')) {
+  throw new Error('Manual banks (PagBank/Nubank/PicPay) must be the only charge options, with pasted link and manual confirmation.');
+}
+console.log('Bancos manuais PagBank/Nubank/PicPay QA: PASS');
 // Frente 7 (dez/2026): foto de referência no agendamento do visitante.
 const visitorRefSource = await readFile('master/runtime-visitor-reference.js','utf8');
 // (photoUploadSource / photoDownloadSource já declarados no bloco das frentes 1–6 acima.)
@@ -479,8 +507,9 @@ const whatsappAvailabilitySource = await readFile('functions/api/whatsapp/availa
 const agendaApprovalsSource = await readFile('functions/api/agenda-approvals.js','utf8');
 if (!html.includes('EDDU_AGENDA_APROVACOES_READY') || !html.includes('edduOpenAgendaAprovacoes') || !html.includes('Aprovações da IA do WhatsApp'))
   throw new Error('Agenda approvals runtime is missing from the built MASTER artifact.');
-if (!whatsappAvailabilitySource.includes('WHATSAPP_IA_TOKEN') || !whatsappAvailabilitySource.includes('constantTimeEqual') ||
-    !whatsappAvailabilitySource.includes('WHATSAPP_IA_NOT_CONFIGURED') || !whatsappAvailabilitySource.includes('aguardando_aprovacao'))
+const whatsappContractGateSource = await readFile('functions/api/_lib/whatsapp-contract.js','utf8');
+if (!whatsappAvailabilitySource.includes('WHATSAPP_IA_TOKEN') || !whatsappContractGateSource.includes('constantTimeEqual') ||
+    !whatsappContractGateSource.includes('WHATSAPP_IA_NOT_CONFIGURED') || !whatsappAvailabilitySource.includes('aguardando_aprovacao'))
   throw new Error('WhatsApp availability endpoint must require its token and reserve pending approval, never confirm alone.');
 if (!agendaAvailabilitySource.includes('restMinutes') || !agendaAvailabilitySource.includes('aguardando-aprovacao') ||
     !agendaReservationsSource.includes('pg_advisory_xact_lock') || !agendaReservationsSource.includes('decideReservation'))
@@ -566,3 +595,219 @@ if (!uxSource.includes("classification==='transferencia'") ||
   throw new Error('UX hero must use real Neon-backed state, exclude own-account transfers and reuse agenda selection.');
 }
 console.log('UX Dribbble e Behance (barra flutuante, herói, faixa de dias, pílula) QA: PASS');
+
+// Etapa 3 (15/12/2026) — anamnese com antes/depois + fotos no Drive:
+// separação profissional × cliente, pendência visível com retry, estado
+// sem credencial honesto e referência sem base64 no Neon.
+const anamneseRuntimeSource = await readFile('master/runtime-anamnese-drive.js','utf8');
+const anamnesisMediaSource = await readFile('functions/api/_lib/anamnesis-media.js','utf8');
+if (!html.includes('EDDU_ANAMNESE_DRIVE_RUNTIME_READY') || !html.includes('edduRetryPendingMedia') ||
+    !html.includes('Relato do dia — como está o cabelo hoje'))
+  throw new Error('Anamnesis/Drive runtime (etapa 3) is missing from the built MASTER artifact.');
+const etapa3ClientView = anamneseRuntimeSource.slice(
+  anamneseRuntimeSource.indexOf('window.views.clientAnamnesis'),
+  anamneseRuntimeSource.indexOf('var originalGallery'));
+if (!etapa3ClientView || etapa3ClientView.includes('.analysis') ||
+    etapa3ClientView.includes('private_formula') || etapa3ClientView.includes('private_notes'))
+  throw new Error('Client anamnesis view must never render relato/analysis, formula or private notes.');
+if (!clientDashboardApiSource.includes('clientSafeAnamnesis') ||
+    /SELECT[^;]*\b(analysis|private_formula|private_notes)\b[^;]*FROM public\.anamneses/.test(clientDashboardApiSource))
+  throw new Error('Client dashboard must only return the client-safe anamnesis part.');
+if (!anamnesisMediaSource.includes('clientSafeAnamnesis') || !dataApiSource.includes('INVALID_MEDIA_REFERENCE'))
+  throw new Error('Media references must be validated server-side (never base64 in Neon).');
+if (!photoUploadSource.includes('configured: false') || !photoUploadSource.includes('DRIVE_NOT_CONFIGURED_MESSAGE'))
+  throw new Error('Drive upload must report the unconfigured state honestly before the photo is chosen.');
+console.log('Anamnesis etapa 3 (client privacy, pending media, Drive state): PASS');
+
+// Agenda + IA do WhatsApp, contrato rota A (15/12/2026): catálogo real,
+// frases prontas ("já confirmo", nunca "agendado" antes da aprovação),
+// idempotência de reserva repetida, expiração visível, estado honesto
+// das ligações e webhook da rota B só com verificação (503 honesto).
+const whatsappContractSource = await readFile('functions/api/_lib/whatsapp-contract.js','utf8');
+const whatsappWebhookSource = await readFile('functions/api/whatsapp/webhook.js','utf8');
+const agendaAprovacoesSource = await readFile('master/runtime-agenda-aprovacoes.js','utf8');
+if (!whatsappAvailabilitySource.includes("action === 'catalog'") ||
+    !whatsappAvailabilitySource.includes('say_to_client') ||
+    !whatsappAvailabilitySource.includes('whatsappGate') ||
+    !whatsappAvailabilitySource.includes('idempotency_key') ||
+    !whatsappAvailabilitySource.includes('expires_at_local'))
+  throw new Error('WhatsApp endpoint must expose catalog, say_to_client, honest gate, idempotency and visible expiry.');
+if (!whatsappContractSource.includes('WHATSAPP_IA_NOT_CONFIGURED') ||
+    !whatsappContractSource.includes('findReusableReservation') ||
+    !whatsappContractSource.includes('Segurei o horário') ||
+    !whatsappContractSource.includes('já te retorno'))
+  throw new Error('WhatsApp contract must keep honest errors, idempotent reuse and never promise a booking before approval.');
+if (!agendaReservationsSource.includes('loadReusableCandidates') ||
+    !agendaReservationsSource.includes('idempotent: true') ||
+    !agendaReservationsSource.includes('loadCatalog'))
+  throw new Error('Reservation creation must be idempotent and serve the real catalog.');
+if (!whatsappWebhookSource.includes('hub.challenge') ||
+    !whatsappWebhookSource.includes('WHATSAPP_CLOUD_NOT_CONFIGURED'))
+  throw new Error('Cloud API webhook must verify honestly and never fake processing.');
+if (!agendaAprovacoesSource.includes('pronto no painel') ||
+    agendaAprovacoesSource.includes("'<b style=\"color:#1c7c3c\">ligado</b>'") ||
+    !agendaApprovalsSource.includes('whatsapp_ia_detail'))
+  throw new Error('Connection state must say what the app knows (panel-ready), never claim linked.');
+console.log('Agenda WhatsApp contrato (catálogo, say_to_client, idempotência, estado honesto) QA: PASS');
+
+// IA com voz, ações e anexos + × pequeno (15/12/2026): segurar o botão da
+// IA fala com bolinha animada; ação só grava após confirmação; anexo lido
+// no aparelho com revisão; × caixa só da bolinha, sem arrastar o layout.
+const iaVozSource = await readFile('master/runtime-ia-voz-acoes.js','utf8');
+if (!html.includes('EDDU_IA_VOZ_ACOES_RUNTIME_READY') || !html.includes('eddu-voice-ball') ||
+    !iaVozSource.includes('SpeechRecognition') || !iaVozSource.includes('requiresConfirmation:true')) {
+  throw new Error('IA voice/actions runtime must be in the built artifact with confirmation-gated actions.');
+}
+if (!iaVozSource.includes('width:36px !important') || !iaVozSource.includes('float:none !important') ||
+    !iaVozSource.includes('overflow-x:hidden') || iaVozSource.includes('width:44px')) {
+  throw new Error('Close button must be a small 36px ball that never drags the layout sideways.');
+}
+if (!iaVozSource.includes("apiPost('/api/commands'") || !iaVozSource.includes("apiPost('/api/payables'") ||
+    !iaVozSource.includes('capture="environment"') || !iaVozSource.includes('eddu-ia-pdf-password') ||
+    iaVozSource.includes('clientAssistant')) {
+  throw new Error('IA actions must reuse commands/payables APIs, support photo/PDF attach and stay staff-only.');
+}
+console.log('IA voz/ações/anexos + × pequeno QA: PASS');
+
+const homeCareRuntimeSource = await readFile('master/runtime-home-care.js','utf8');
+const homeCareLibSource = await readFile('functions/api/_lib/home-care.js','utf8');
+if (!html.includes('EDDU_HOME_CARE_RUNTIME_READY') || !homeCareRuntimeSource.includes('Gerar guia home care') || !homeCareRuntimeSource.includes('home_care_guide'))
+  throw new Error('Home care guide runtime is missing from the built MASTER artifact.');
+if (!homeCareRuntimeSource.includes('shampoo só infantil') && !homeCareRuntimeSource.includes('Shampoo só infantil'))
+  throw new Error('Home care catalog must keep the infant-shampoo-only rule.');
+if (!homeCareRuntimeSource.includes('advogado') || !homeCareRuntimeSource.includes('responsibility_term'))
+  throw new Error('Responsibility term must carry the lawyer-review notice.');
+if (!clientDashboardApiSource.includes('sign_term') || !clientDashboardApiSource.includes('clientSafeDocument'))
+  throw new Error('Client dashboard must expose own documents and term signing.');
+if (!homeCareLibSource.includes('validateDocumentPayload') || !dataApiSource.includes('validateDocumentPayload'))
+  throw new Error('Document payload validation must guard terms writes.');
+console.log('Home care guide + responsibility term QA: PASS');
+
+// Estoque/PWA/backup/horários (varredura 15/12/2026): tela de produtos na
+// entidade products existente, PWA sem cachear dado, backup export-only
+// honesto e expediente real 09–19 (não o texto fixo 09–18).
+const estoqueRuntimeSource = await readFile('master/runtime-estoque-pwa-backup.js','utf8');
+const swSource = await readFile('master/pwa/sw.js','utf8');
+const manifestSource = await readFile('master/pwa/manifest.webmanifest','utf8');
+if (!html.includes('EDDU_ESTOQUE_PWA_BACKUP_RUNTIME_READY') || !estoqueRuntimeSource.includes('productsStock') ||
+    !estoqueRuntimeSource.includes("EDDU_NEON_API.insert('products'") ||
+    !estoqueRuntimeSource.includes("EDDU_NEON_API.update('products'") ||
+    estoqueRuntimeSource.includes("EDDU_NEON_API.delete('products'")) {
+  throw new Error('Stock screen must CRUD via products entity and inactivate instead of deleting real records.');
+}
+if (!estoqueRuntimeSource.includes('Nenhum produto cadastrado ainda') || !estoqueRuntimeSource.includes('estoque baixo')) {
+  throw new Error('Stock screen must keep the honest empty state and low-stock alert.');
+}
+if (!html.includes('rel="manifest"') || !html.includes('theme-color') || !html.includes('apple-touch-icon') ||
+    !estoqueRuntimeSource.includes('beforeinstallprompt') || !estoqueRuntimeSource.includes('Instalar app') ||
+    !estoqueRuntimeSource.includes('Adicionar à Tela de Início')) {
+  throw new Error('PWA install (manifest tags + button + manual fallback) must be in the built artifact.');
+}
+const manifest = JSON.parse(manifestSource);
+if (manifest.display !== 'standalone' || manifest.icons.length < 3 || !manifest.icons.some(i => i.purpose === 'maskable')) {
+  throw new Error('PWA manifest must be standalone with maskable icon.');
+}
+if (!swSource.includes("indexOf('/api/')") || !swSource.includes("request.method !== 'GET'") ||
+    !swSource.includes('sem conexão') || swSource.includes("cache.put(request") && !swSource.includes('STATIC_ASSETS')) {
+  throw new Error('Service worker must never cache /api/ or non-GET and must keep the honest offline page.');
+}
+if (!estoqueRuntimeSource.includes('eddu-backup') || !estoqueRuntimeSource.includes('A restauração não é feita por esta tela') ||
+    !estoqueRuntimeSource.includes('possibly_truncated')) {
+  throw new Error('Backup must export real JSON and state honestly that restore is via Neon/support.');
+}
+if (!estoqueRuntimeSource.includes("['09:00', '19:00']") || !estoqueRuntimeSource.includes('AGENDA_EXPEDIENTE_JSON') ||
+    !estoqueRuntimeSource.includes('09:00–19:00')) {
+  throw new Error('Schedule screen must show the real 09-19 working hours and where they change.');
+}
+console.log('Estoque/PWA/backup/horários QA: PASS');
+// Varredura financeiro/comandas/catálogo (15/12/2026): telas reais do
+// Neon (sem window.F/meta/CPV inventados), Open Finance seed fora,
+// comissões/fiado/catálogo sobre Neon, PIN fonte única sem exibir o
+// padrão, PagBank automático bloqueado e recorte de 500 avisado.
+const varreduraFinSource = await readFile('master/runtime-varredura-financeiro.js','utf8');
+const manualPaymentsApiSource = await readFile('functions/api/manual-payments.js','utf8');
+const paymentsApiSource = await readFile('functions/api/payments.js','utf8');
+if (!html.includes('EDDU_VARREDURA_FINANCEIRO_READY') ||
+    !varreduraFinSource.includes('computeMonth') ||
+    varreduraFinSource.includes('window.F') ||
+    varreduraFinSource.includes('grossSales||1280') ||
+    varreduraFinSource.includes('Receita líquida teste') ||
+    !varreduraFinSource.includes('Open Finance não está conectado')) {
+  throw new Error('Varredura financeiro runtime must serve real Neon finance screens without legacy seed values.');
+}
+if (!navigationHardeningSource.includes("'payableNew'") ||
+    !navigationHardeningSource.includes("'commissionPaymentV14'") ||
+    !navigationHardeningSource.includes("'performance'") ||
+    !navigationHardeningSource.includes('__EDDU_FINANCE_ROUTES') ||
+    varreduraFinSource.includes("PIN inicial local: <b>1234</b>")) {
+  throw new Error('Finance PIN routes must be the single complete list and never display the default PIN.');
+}
+if (!paymentsApiSource.includes("provider==='PagBank'") ||
+    !paymentsApiSource.includes('PagBank automático está fora da cobrança') ||
+    !manualPaymentsApiSource.includes('notifiedApp') ||
+    !manualPaymentsApiSource.includes('settledAmount') ||
+    !manualPaymentsApiSource.includes('Comissão por item')) {
+  throw new Error('Manual banks: PagBank automatic blocked, replay renotifies, settled amount and per-item commission required.');
+}
+console.log('Varredura financeiro/comandas/catálogo QA: PASS');
+// Varredura área A (15/12/2026): Documentos visível, bloqueio hidratado/
+// desbloqueável, agendamento manual com descanso/expediente/reserva IA,
+// sino marcando lida, meta honesta e dashboard da cliente sem notes.
+const varreduraASource = await readFile('master/runtime-varredura-a.js','utf8');
+if (!html.includes('EDDU_VARREDURA_A_RUNTIME_READY') || !varreduraASource.includes('Documentos — guia home care e termos') ||
+    !varreduraASource.includes("openSheet('documents')") || !varreduraASource.includes('edduOpenResponsibilityTerm()')) {
+  throw new Error('Varredura A runtime must be in the built artifact with a visible Documentos entry.');
+}
+if (varreduraASource.includes("openSheet('termsManager')") || !varreduraASource.includes('views.termsManager')) {
+  throw new Error('Legacy termsManager path must be retired in favor of real documents.');
+}
+if (!varreduraASource.includes('hydrateBlock') || !varreduraASource.includes("insert('agenda_blocks'") ||
+    !varreduraASource.includes("delete('agenda_blocks'") || !varreduraASource.includes('todos os profissionais')) {
+  throw new Error('Agenda block must hydrate, persist awaiting Neon, warn on all-professionals scope and be removable.');
+}
+if (!varreduraASource.includes('checkManualSlot') || !varreduraASource.includes('REST_MINUTES = 15') ||
+    !varreduraASource.includes('reserva da IA do WhatsApp aguardando aprovação') || !varreduraASource.includes('Fora do expediente')) {
+  throw new Error('Manual booking must enforce rest, working hours, blocks and IA reservations with a reason.');
+}
+if (!varreduraASource.includes('markNotificationsRead') || !varreduraASource.includes("update('notifications'") ||
+    !varreduraASource.includes("method: 'PATCH'")) {
+  throw new Error('Bell must PATCH read_at when the list opens (staff and client routes).');
+}
+if (!varreduraASource.includes('defina sua meta') || varreduraASource.includes('7000') ||
+    !varreduraASource.includes('paidMonthTotal')) {
+  throw new Error('Goal must not be invented and home/performance must share the paid criterion.');
+}
+if (clientDashboardApiSource.includes('a.notes')) {
+  throw new Error('Client dashboard must never select appointments.notes (internal staff notes).');
+}
+console.log('Varredura A navegação/documentos/agenda QA: PASS');
+
+// Importador do Google Agenda -> fila de aprovações (15/12/2026): IA do
+// WhatsApp agenda no calendário do Carlos, app importa pelo endereço
+// secreto iCal (segredo GOOGLE_CALENDAR_ICS_URL, nunca logado/devolvido),
+// dedupe por UID, pendente até aprovar, recusar não apaga o Google.
+const calendarImportSource = await readFile('functions/api/_lib/calendar-import.js','utf8');
+if (!calendarImportSource.includes('GOOGLE_CALENDAR_ICS_URL') ||
+    !calendarImportSource.includes('parseICS') ||
+    !calendarImportSource.includes('planImport') ||
+    !calendarImportSource.includes('validCpf') ||
+    !calendarImportSource.includes('Calendário não ligado') ||
+    !calendarImportSource.includes('WHATSAPP_IA_INSTRUCTION') ||
+    !calendarImportSource.includes("'whatsapp-calendario'")) {
+  throw new Error('Calendar importer must parse ICS, dedupe by UID, validate CPF and stay honest without the secret.');
+}
+if (!agendaApprovalsSource.includes('import_calendar') ||
+    !agendaApprovalsSource.includes('completeClientForApproval') ||
+    !agendaApprovalsSource.includes('calendar_import_detail') ||
+    !agendaAprovacoesSource.includes('Importar do calendário agora') ||
+    !agendaAprovacoesSource.includes('calendário não ligado') ||
+    !agendaAprovacoesSource.includes('Instrução pronta para a IA do WhatsApp') ||
+    !html.includes('Importar do calendário agora')) {
+  throw new Error('Approvals queue must expose calendar import, honest connection state and the copyable WhatsApp instruction.');
+}
+if (!agendaReservationsSource.includes('[calendario-ia:') ||
+    !agendaReservationsSource.includes('OUTSIDE_WORKING_HOURS') ||
+    !agendaReservationsSource.includes('não aprovei por cima')) {
+  throw new Error('Calendar approval must respect working hours/rest/conflict and never duplicate the Google event.');
+}
+console.log('Importador calendário Google -> aprovações QA: PASS');

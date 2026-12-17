@@ -79,12 +79,14 @@ async function loadEntries(sql, account) {
     ? await sql`SELECT id,description,amount,direction,paid_at,due_date,category,metadata,created_at
         FROM public.financial_transactions
         WHERE type='bank_statement' AND metadata->>'account'=${account}
-        ORDER BY paid_at DESC NULLS LAST, created_at DESC LIMIT 5000`
+        ORDER BY paid_at DESC NULLS LAST, created_at DESC LIMIT 5001`
     : await sql`SELECT id,description,amount,direction,paid_at,due_date,category,metadata,created_at
         FROM public.financial_transactions
         WHERE type='bank_statement'
-        ORDER BY paid_at DESC NULLS LAST, created_at DESC LIMIT 5000`;
-  return rows.map(rowToEntry);
+        ORDER BY paid_at DESC NULLS LAST, created_at DESC LIMIT 5001`;
+  const entries = rows.slice(0, 5000).map(rowToEntry);
+  entries.truncated = rows.length > 5000;
+  return entries;
 }
 
 /* Registros do app para casar: pagamentos quitados (comandas/gateways/
@@ -108,12 +110,12 @@ async function loadAppRecords(sql) {
   return [
     ...payments.map(p => ({
       kind: 'payment', id: p.id, date: String(p.paid_at).slice(0, 10),
-      amount: Number(p.amount),
+      amount: Number(p.amount), gateway: p.gateway || null, method: p.method || null,
       description: ['Pagamento', p.gateway || p.method || '', p.client_name].filter(Boolean).join(' · ')
     })),
     ...payablePayments.map(p => ({
       kind: 'payable_payment', id: p.id, date: String(p.paid_at).slice(0, 10),
-      amount: Number(p.amount),
+      amount: Number(p.amount), method: p.method || null,
       description: 'Conta paga · ' + (p.payable_description || '')
     }))
   ];
@@ -137,12 +139,20 @@ async function history(sql, url) {
   const reference = /^\d{4}-\d{2}-\d{2}$/.test(refParam) ? refParam : new Date().toISOString().slice(0, 10);
   const [entries, appRecords] = await Promise.all([loadEntries(sql, account), loadAppRecords(sql)]);
   const { entries: decorated, unmatched_app, counts } = reconcile(entries, appRecords);
+  const month = reference.slice(0, 7);
+  const counts_month = { conciliado: 0, sem_correspondente: 0, transferencia: 0 };
+  for (const e of decorated) {
+    if (String(e.date).slice(0, 7) === month) counts_month[e.state] = (counts_month[e.state] || 0) + 1;
+  }
   return {
     account: account || 'Todas',
     accounts: BANK_ACCOUNTS,
     entries: decorated,
+    truncated: entries.truncated === true,
+    limit: 5000,
     unmatched_app,
     counts,
+    counts_month,
     analysis: computeHistoryAnalysis(entries, reference)
   };
 }

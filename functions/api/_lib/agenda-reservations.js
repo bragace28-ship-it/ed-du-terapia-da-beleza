@@ -8,21 +8,14 @@ import {
   parseMarker, reservationState, setMarker, WHATSAPP_MARKER, GOOGLE_MARKER
 } from './agenda-availability.js';
 import { mirrorAppointmentToGoogle } from './google-calendar.js';
+import { findReusableReservation, reservationExpiry } from './whatsapp-contract.js';
+
+export { constantTimeEqual } from './whatsapp-contract.js';
 
 export const json = (data, status = 200) => Response.json(data, {
   status,
   headers: { 'Cache-Control': 'no-store, private', 'X-Content-Type-Options': 'nosniff', 'Vary': 'Cookie, Authorization' }
 });
-
-// Comparação em tempo constante (token da IA nunca vaza por timing).
-export function constantTimeEqual(a, b) {
-  const left = String(a || '');
-  const right = String(b || '');
-  if (!left || !right || left.length !== right.length) return false;
-  let diff = 0;
-  for (let i = 0; i < left.length; i++) diff |= left.charCodeAt(i) ^ right.charCodeAt(i);
-  return diff === 0;
-}
 
 export async function loadProfessionals(sql) {
   return sql`SELECT id, name, active FROM public.professionals WHERE active IS DISTINCT FROM false ORDER BY name`;
@@ -32,6 +25,33 @@ export async function loadServices(sql, serviceIds) {
   const ids = (Array.isArray(serviceIds) ? serviceIds : []).map(String).filter(Boolean);
   if (!ids.length) return [];
   return sql`SELECT id, name, duration_minutes, price_base, price FROM public.services WHERE id = ANY(${ids}::uuid[])`;
+}
+
+// Catálogo real para a IA do WhatsApp não adivinhar IDs nem inventar
+// serviço: profissionais ativos + serviços ativos do cadastro.
+export async function loadCatalog(sql) {
+  const professionals = await loadProfessionals(sql);
+  const services = await sql`SELECT id, name, duration_minutes, price_base, price
+    FROM public.services WHERE active IS DISTINCT FROM false ORDER BY name`;
+  return { professionals, services };
+}
+
+// Reservas aguardando que podem ser a MESMA de um pedido repetido
+// (idempotência): mesma chave, ou mesma cliente+profissional+início.
+async function loadReusableCandidates(sql, { clientId, professionalId, startMs, idempotencyKey }) {
+  const startIso = new Date(startMs).toISOString();
+  const keyPattern = idempotencyKey ? `%chave=${idempotencyKey}%` : null;
+  return sql`SELECT id, client_id, professional_id, starts_at, ends_at, status, notes
+    FROM public.appointments
+    WHERE status = 'requested'
+      AND notes LIKE '%[whatsapp-ia:aguardando-aprovacao%'
+      AND (
+        (${keyPattern}::text IS NOT NULL AND notes LIKE ${keyPattern})
+        OR (client_id = ${clientId}::uuid
+            AND professional_id IS NOT DISTINCT FROM ${professionalId}::uuid
+            AND starts_at = ${startIso}::timestamptz)
+      )
+    ORDER BY starts_at ASC LIMIT 10`;
 }
 
 // Appointments + bloqueios que tocam a janela [fromMs, toMs), de um
@@ -83,13 +103,29 @@ export async function findOrCreateClientByPhone(sql, { name, phone }) {
 
 // Cria a reserva aguardando aprovação, com a checagem de conflito refeita
 // dentro da transação (nunca confiar só na consulta de disponibilidade).
-// Retorna { ok:true, appointment, expiresAt } ou { ok:false, error }.
-export async function createReservation(sql, env, { client, professionalId, services, duration, startMs }) {
+// Idempotente: pedido repetido (retry do conector, cliente chamando de
+// novo) devolve a MESMA reserva aguardando com idempotent:true — nunca
+// duplica e nunca dá 409 contra a própria reserva.
+// Retorna { ok:true, appointment, expiresAt, idempotent } ou { ok:false, error }.
+export async function createReservation(sql, env, { client, professionalId, services, duration, startMs, idempotencyKey = null }) {
   const config = agendaConfig(env);
   const endMs = startMs + duration.minutes * 60_000;
   const dateStr = epochToLocal(startMs).date;
   const window = dayWindow(dateStr, config);
   if (!window) return { ok: false, error: 'SALON_CLOSED', message: 'O salão não abre nesse dia.' };
+
+  const reusable = async () => {
+    const candidates = await loadReusableCandidates(sql, {
+      clientId: client.id, professionalId, startMs, idempotencyKey
+    });
+    return findReusableReservation(candidates, {
+      clientId: client.id, professionalId, startMs, idempotencyKey
+    });
+  };
+  const existing = await reusable();
+  if (existing) {
+    return { ok: true, appointment: existing, expiresAt: reservationExpiry(existing), idempotent: true, config };
+  }
 
   const expiresAt = new Date(Date.now() + config.holdMinutes * 60_000);
   const serviceNames = services.map(s => s.name).join(' + ');
@@ -100,7 +136,8 @@ export async function createReservation(sql, env, { client, professionalId, serv
       expira: expiresAt.toISOString(),
       descanso: config.restMinutes,
       duracao: duration.minutes,
-      estimada: duration.estimated ? 1 : 0
+      estimada: duration.estimated ? 1 : 0,
+      chave: idempotencyKey || undefined
     }
   );
 
@@ -155,6 +192,12 @@ export async function createReservation(sql, env, { client, professionalId, serv
     )
     SELECT * FROM apt`;
   if (!inserted.length) {
+    // Corrida entre dois pedidos iguais: quem perdeu reaproveita a reserva
+    // de quem ganhou em vez de responder conflito para a mesma cliente.
+    const raced = await reusable().catch(() => null);
+    if (raced) {
+      return { ok: true, appointment: raced, expiresAt: reservationExpiry(raced), idempotent: true, config };
+    }
     return { ok: false, error: 'SLOT_UNAVAILABLE', message: 'Esse horário acabou de ser ocupado ou não respeita o descanso entre clientes.' };
   }
   const result = { ok: true, appointment: inserted[0] };
@@ -167,7 +210,7 @@ export async function createReservation(sql, env, { client, professionalId, serv
     metadata: { appointment_id: result.appointment.id, expires_at: expiresAt.toISOString() }
   }).catch(error => console.error('[EDDU] notifyAdmins reserva falhou', error));
 
-  return { ok: true, appointment: result.appointment, expiresAt: expiresAt.toISOString(), config };
+  return { ok: true, appointment: result.appointment, expiresAt: expiresAt.toISOString(), idempotent: false, config };
 }
 
 // Aprova ou recusa uma reserva. Aprovar refaz a checagem de conflito
@@ -183,11 +226,21 @@ export async function decideReservation(sql, env, { appointmentId, decision, dec
     WHERE a.id = ${appointmentId} LIMIT 1`;
   if (!rows.length) return { ok: false, error: 'NOT_FOUND', message: 'Reserva não encontrada.' };
   const appointment = rows[0];
+  // Origem calendário: pedido que a IA do WhatsApp agendou no Google
+  // Agenda do Carlos e o importador trouxe para a fila (calendar-import).
+  const fromCalendar = String(appointment.notes || '').includes('[calendario-ia:');
   const state = reservationState(appointment);
   if (state === null) return { ok: false, error: 'NOT_A_RESERVATION', message: 'Este agendamento não é uma reserva da IA do WhatsApp.' };
   if (state === 'aprovada') return { ok: false, error: 'ALREADY_APPROVED', message: 'Esta reserva já foi aprovada.' };
   if (state === 'recusada') return { ok: false, error: 'ALREADY_REJECTED', message: 'Esta reserva já foi recusada.' };
-  if (state === 'expirada') return { ok: false, error: 'RESERVATION_EXPIRED', message: 'A reserva expirou e o horário foi liberado. Peça para a cliente chamar de novo no WhatsApp.' };
+  if (state === 'expirada') {
+    // Pedido do calendário fica pendente até o horário; se o Carlos só
+    // abrir a fila no dia, ainda pode aprovar nas 12h seguintes ao início.
+    const startMs = Date.parse(appointment.starts_at);
+    if (!(fromCalendar && Number.isFinite(startMs) && startMs > Date.now() - 12 * 3600_000)) {
+      return { ok: false, error: 'RESERVATION_EXPIRED', message: 'A reserva expirou e o horário foi liberado. Peça para a cliente chamar de novo no WhatsApp.' };
+    }
+  }
 
   const nowIso = new Date().toISOString();
   if (decision === 'reject') {
@@ -195,7 +248,9 @@ export async function decideReservation(sql, env, { appointmentId, decision, dec
     const updated = await sql`UPDATE public.appointments SET status = 'cancelled', notes = ${notes}
       WHERE id = ${appointmentId} AND status = 'requested' RETURNING id, status, notes`;
     if (!updated.length) return { ok: false, error: 'STATE_CHANGED', message: 'A reserva mudou de estado; atualize a fila.' };
-    return { ok: true, decision: 'rejected', appointment: updated[0] };
+    // Recusar NÃO apaga o evento do Google Agenda: só sai da fila, e o
+    // dedupe por UID impede que a próxima importação o traga de volta.
+    return { ok: true, decision: 'rejected', appointment: updated[0], fromCalendar };
   }
 
   // Aprovar: conflito refeito excluindo a própria reserva.
@@ -209,15 +264,24 @@ export async function decideReservation(sql, env, { appointmentId, decision, dec
     fromMs: startMs - 12 * 3600_000, toMs: endMs + 12 * 3600_000
   });
   const busy = busyIntervals({ appointments, blocks, restMinutes: config.restMinutes, excludeAppointmentId: appointmentId });
+  if (!window || startMs < window.start || endMs > window.end) {
+    return { ok: false, error: 'OUTSIDE_WORKING_HOURS', message: 'Esse horário está fora do expediente do salão, então não aprovei por cima. Ajuste o evento no Google Agenda (a fila atualiza na próxima importação) ou recuse e peça outro horário à cliente.' };
+  }
   if (!fitsAt({ startMs, durationMinutes, busy, dayWindow: window, restMinutes: config.restMinutes })) {
-    return { ok: false, error: 'SLOT_CONFLICT', message: 'O horário entrou em conflito com outro compromisso (ou com o descanso). Recuse e peça outro horário à cliente.' };
+    return { ok: false, error: 'SLOT_CONFLICT', message: 'O horário entrou em conflito com outro compromisso (ou com o descanso entre clientes), então não aprovei por cima. Recuse e peça outro horário à cliente, ou ajuste o evento no Google Agenda.' };
   }
 
   const serviceRows = await sql`SELECT s.name FROM public.appointment_services aps
     JOIN public.services s ON s.id = aps.service_id WHERE aps.appointment_id = ${appointmentId}`;
   const serviceNames = serviceRows.map(r => r.name).join(' + ');
   const googleMarker = parseMarker(appointment.notes, GOOGLE_MARKER);
-  const mirror = await mirrorAppointmentToGoogle(env, {
+  // Origem calendário: o evento JÁ está no Google Agenda do Carlos —
+  // espelhar de novo duplicaria o compromisso lá. Marca sincronizado
+  // com o UID de origem e não cria nada.
+  const calendarKey = /\[calendario-ia:[a-z-]+\s[^\]]*chave=([^\s\]]+)/.exec(String(appointment.notes || ''))?.[1];
+  const mirror = fromCalendar
+    ? { status: 'synced', eventId: calendarKey ? decodeURIComponent(calendarKey).split('@')[0] : null, reason: 'evento já está no Google Agenda (origem do pedido)' }
+    : await mirrorAppointmentToGoogle(env, {
     id: appointment.id,
     startsAt: appointment.starts_at,
     endsAt: appointment.ends_at,
@@ -234,5 +298,5 @@ export async function decideReservation(sql, env, { appointmentId, decision, dec
   const updated = await sql`UPDATE public.appointments SET status = 'confirmed', notes = ${notes}
     WHERE id = ${appointmentId} AND status = 'requested' RETURNING id, status, notes, starts_at, ends_at`;
   if (!updated.length) return { ok: false, error: 'STATE_CHANGED', message: 'A reserva mudou de estado; atualize a fila.' };
-  return { ok: true, decision: 'approved', appointment: updated[0], google: mirror };
+  return { ok: true, decision: 'approved', appointment: updated[0], google: mirror, fromCalendar };
 }

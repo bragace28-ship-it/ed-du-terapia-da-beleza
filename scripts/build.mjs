@@ -1,4 +1,4 @@
-import {rm,mkdir,readFile,writeFile,readdir} from 'node:fs/promises';
+import {rm,mkdir,readFile,writeFile,readdir,copyFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {resolve} from 'node:path';
 import {spawnSync} from 'node:child_process';
@@ -64,14 +64,26 @@ const validationFiles=[
   'functions/api/_lib/client-assistant-core.js',
   'master/runtime-ajustes-teste.js',
   'master/runtime-ux-dribbble-behance.js',
+  'master/runtime-anamnese-drive.js',
+  'master/runtime-ia-voz-acoes.js',
+  'master/runtime-home-care.js',
+  'master/runtime-estoque-pwa-backup.js',
+  'master/pwa/sw.js',
+  'master/runtime-varredura-a.js',
+  'functions/api/_lib/home-care.js',
+  'functions/api/_lib/anamnesis-media.js',
   'master/runtime-visitor-reference.js',
   'master/runtime-acabamento.js',
   'master/runtime-correcoes.js',
+  'master/runtime-varredura-financeiro.js',
+  'functions/api/_lib/commission.js',
   'functions/api/_lib/assistant-core.js',
   'functions/api/_lib/agenda-availability.js',
   'functions/api/_lib/agenda-reservations.js',
   'functions/api/_lib/google-calendar.js',
   'functions/api/whatsapp/availability.js',
+  'functions/api/whatsapp/webhook.js',
+  'functions/api/_lib/whatsapp-contract.js',
   'functions/api/agenda-approvals.js',
   'master/runtime-agenda-aprovacoes.js',
   'functions/api/webhooks/asaas.js',
@@ -144,7 +156,13 @@ const runtimeFiles=[
   'master/runtime-correcoes.js',
   'master/runtime-bank-reconciliation.js',
   'master/runtime-ajustes-teste.js',
-  'master/runtime-ux-dribbble-behance.js'
+  'master/runtime-ux-dribbble-behance.js',
+  'master/runtime-anamnese-drive.js',
+  'master/runtime-home-care.js',
+  'master/runtime-ia-voz-acoes.js',
+  'master/runtime-estoque-pwa-backup.js',
+  'master/runtime-varredura-financeiro.js',
+  'master/runtime-varredura-a.js'
 ];
 const runtimeBlocks=[];
 for(const file of runtimeFiles){
@@ -163,7 +181,37 @@ const sdkBuild=spawnSync('npx',['--no-install','esbuild','master/neon-auth-sdk-e
 if(sdkBuild.status!==0) throw new Error('Neon Auth SDK local bundle failed: '+(sdkBuild.stderr||sdkBuild.stdout||'unknown error'));
 const sdkBundle=await readFile(resolve(dist,'neon-auth-sdk.bundle.js'),'utf8');
 if(sdkBundle.length<10000 || !sdkBundle.includes('createClient')) throw new Error('Neon Auth SDK bundle is missing or incomplete.');
+// PWA (15/12/2026): manifest/ícones/SW entram só no artefato; o master
+// travado não muda. Ícones gerados do lótus dourado já existente no master.
+const pwaHead=[
+  '<link rel="manifest" href="/manifest.webmanifest">',
+  '<meta name="theme-color" content="#22103d">',
+  '<meta name="mobile-web-app-capable" content="yes">',
+  '<meta name="apple-mobile-web-app-capable" content="yes">',
+  '<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">',
+  '<meta name="apple-mobile-web-app-title" content="ED & DU">',
+  '<link rel="apple-touch-icon" href="/apple-touch-icon.png">',
+  '<link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">'
+].join('\n');
+if(!output.includes('</head>')) throw new Error('MASTER build has no closing head tag for PWA tags.');
+output=output.replace('</head>',pwaHead+'\n</head>');
 await writeFile(resolve(dist,'index.html'),output,'utf8');
+for(const file of ['manifest.webmanifest','sw.js']) await copyFile(resolve(root,'master','pwa',file),resolve(dist,file));
+// Ícones guardados em base64 texto (master/pwa/icons.json): o snapshot-push
+// do GitHub só aceita UTF-8, binário rejeitaria o push inteiro. Bytes idênticos.
+const pwaIcons=JSON.parse(await readFile(resolve(root,'master','pwa','icons.json'),'utf8')).icons;
+for(const file of ['icon-192.png','icon-512.png','icon-maskable-512.png','apple-touch-icon.png']){
+  const bytes=Buffer.from(pwaIcons[file]||'','base64');
+  if(bytes.length<1000||bytes[0]!==0x89||bytes[1]!==0x50||bytes[2]!==0x4e||bytes[3]!==0x47)
+    throw new Error('PWA icon missing or not PNG: '+file);
+  await writeFile(resolve(dist,file),bytes);
+}
+const manifest=JSON.parse(await readFile(resolve(dist,'manifest.webmanifest'),'utf8'));
+if(manifest.name!=='ED & DU | Terapia da Beleza'||manifest.display!=='standalone'||!Array.isArray(manifest.icons)||manifest.icons.length<3)
+  throw new Error('PWA manifest is incomplete.');
+const swSource=await readFile(resolve(dist,'sw.js'),'utf8');
+if(!swSource.includes("indexOf('/api/')")||!swSource.includes('offlinePage'))
+  throw new Error('PWA service worker must bypass /api/ and keep the honest offline page.');
 
 const built=await readFile(resolve(dist,'index.html'),'utf8');
 if(/Pagamento\s+em\s+modo\s+de\s+teste\s*,?\s*sem\s+cobrança\s+real/i.test(built)) throw new Error('Legacy test-payment screen remains in production artifact.');
@@ -194,6 +242,20 @@ await writeFile(resolve(dist,'_headers'),[
   '/version.json',
   '  Cache-Control: no-store, no-cache, must-revalidate, max-age=0',
   '  Pragma: no-cache',
+  '/sw.js',
+  '  Cache-Control: no-cache, must-revalidate, max-age=0',
+  '  Service-Worker-Allowed: /',
+  '/manifest.webmanifest',
+  '  Content-Type: application/manifest+json',
+  '  Cache-Control: no-cache, must-revalidate, max-age=0',
+  '/icon-192.png',
+  '  Cache-Control: public, max-age=604800',
+  '/icon-512.png',
+  '  Cache-Control: public, max-age=604800',
+  '/icon-maskable-512.png',
+  '  Cache-Control: public, max-age=604800',
+  '/apple-touch-icon.png',
+  '  Cache-Control: public, max-age=604800',
   ''
 ].join('\n'));
 await writeFile(resolve(dist,'_routes.json'),JSON.stringify({version:1,include:['/api/*'],exclude:[]}));
@@ -207,6 +269,6 @@ await writeFile(resolve(dist,'version.json'),JSON.stringify({
   legacyRuntime:'DISABLED'
 },null,2));
 const distFiles=await readdir(dist);
-const allowed=new Set(['index.html','_redirects','_headers','_routes.json','version.json','neon-auth-sdk.bundle.js']);
-if(distFiles.length!==6||distFiles.some(x=>!allowed.has(x))) throw new Error('Unexpected dist files: '+distFiles.join(','));
+const allowed=new Set(['index.html','_redirects','_headers','_routes.json','version.json','neon-auth-sdk.bundle.js','manifest.webmanifest','sw.js','icon-192.png','icon-512.png','icon-maskable-512.png','apple-touch-icon.png']);
+if(distFiles.length!==allowed.size||distFiles.some(x=>!allowed.has(x))) throw new Error('Unexpected dist files: '+distFiles.join(','));
 console.log('Built canonical Master only.');

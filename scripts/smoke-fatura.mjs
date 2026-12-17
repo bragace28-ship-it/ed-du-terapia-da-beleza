@@ -99,12 +99,12 @@ const rows = [
   { description: 'Cancelada teste', supplier: 'X', amount: 9999, paid_amount: 0, due_at: '2027-01-05', status: 'Cancelada', category: 'Outros', card_invoice: false, metadata: {} }
 ];
 const a = computePayablesAnalysis(rows, '2027-01-05');
-check('análise: total jan/2027', eq(a.month_total, 1279.95 + 300), String(a.month_total)); /* compras atuais 1.279,95 + conta parcial 300 */
+check('análise: total jan/2027', eq(a.month_total, 1250.50 + 300), String(a.month_total)); /* compras atuais líquidas do estorno abatido (1.250,50 = total da fatura) + conta parcial 300 — varredura 15/12/2026 */
 check('análise: cancelada fora', a.month_total < 9000);
 check('análise: vencida 200 restante', eq(a.overdue_total, 200) && a.overdue_count === 1, String(a.overdue_total));
-check('análise: próximos 7 dias inclui fatura dia 10', eq(a.upcoming.next_7.total, 1279.95), String(a.upcoming.next_7.total));
+check('análise: próximos 7 dias inclui fatura dia 10', eq(a.upcoming.next_7.total, 1250.50), String(a.upcoming.next_7.total));
 check('análise: parcelas futuras 7 meses', a.future_installments.length === 7 && eq(a.future_installments_total, 630.35));
-check('análise: por cartão Nubank', a.by_card.length === 1 && a.by_card[0].name === 'Nubank' && eq(a.by_card[0].total, 1279.95), JSON.stringify(a.by_card));
+check('análise: por cartão Nubank', a.by_card.length === 1 && a.by_card[0].name === 'Nubank' && eq(a.by_card[0].total, 1250.50), JSON.stringify(a.by_card));
 check('análise: maior gasto farmácia', a.top_expenses[0].name.includes('FARMACIA') && eq(a.top_expenses[0].total, 800));
 check('análise: mês anterior dez/2026', eq(a.previous_total, 2000) && a.month_change_percent !== null);
 const empty = computePayablesAnalysis([], '2027-01-05');

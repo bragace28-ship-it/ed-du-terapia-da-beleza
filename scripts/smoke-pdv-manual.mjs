@@ -80,7 +80,7 @@ check('api nunca busca o link colado', !api.includes('fetch(checkoutUrl') && !ap
 check('tela aguardando confirmação manual', runtime.includes('Aguardando confirmação manual'));
 check('tela troco ao vivo', runtime.includes('pdvChange') && runtime.includes('Troco:'));
 check('tela canais whatsapp/app', runtime.includes('pdvChannelWhatsapp') && runtime.includes('pdvChannelApp'));
-check('ranking oferece os dois PDVs manuais', checkout.includes('data-pdv-manual="nubank_link"') && checkout.includes('data-pdv-manual="cash"'));
+check('ranking oferece os três bancos manuais + dinheiro', checkout.includes('data-manual-bank') && checkout.includes("['PagBank','Nubank','PicPay']") && checkout.includes('data-pdv-manual="cash"'));
 check('stub antigo do PDV removido', !checkout.includes("toast('Fluxo PDV selecionado."));
 
 console.log(`\nsmoke-pdv-manual: ${passed}/${passed + failed} passaram`);

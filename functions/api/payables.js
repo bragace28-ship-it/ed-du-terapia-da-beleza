@@ -90,9 +90,10 @@ async function listPayables(sql, url) {
     FROM public.payables p
     ORDER BY CASE WHEN p.status='Cancelada' THEN 1 ELSE 0 END,
       p.due_at ASC NULLS LAST, p.created_at DESC
-    LIMIT 500
+    LIMIT 501
   `;
-  return { payables:rows.map(row => {
+  const truncated = rows.length > 500;
+  return { truncated, limit:500, payables:rows.slice(0,500).map(row => {
     const paid = Number(row.total_paid ?? row.paid_amount ?? 0);
     return { ...row, paid_amount:paid, remaining_amount:Math.max(0,Number(row.amount||0)-paid) };
   }) };
@@ -248,10 +249,18 @@ async function payablesAnalysis(sql, url) {
   return computePayablesAnalysis(rows, reference);
 }
 async function importInvoice(sql, auth, body) {
-  const { invoice, purchases, force } = validateInvoiceImport(body);
+  const { invoice, purchases, force, forceDivergence } = validateInvoiceImport(body);
   const invoiceKey = invoiceFingerprint(invoice);
   const { items, summary } = buildInvoiceItems(invoice, purchases, invoiceKey);
   if (!items.length) throw new Error('Nenhum lançamento positivo para importar (só estornos).');
+  // Servidor também trava divergência: lançar com soma ≠ total exige a
+  // confirmação explícita (forceDivergence), igual à tela. Antes, uma
+  // chamada direta importava divergente sem registrar a decisão.
+  if (Math.abs(summary.divergence) > 0.01 && !forceDivergence) {
+    throw new Error('DIVERGENCIA_FATURA: a soma dos lançamentos (' + summary.checked_total.toFixed(2).replace('.', ',') +
+      ') não fecha com o total da fatura (' + summary.invoice_total.toFixed(2).replace('.', ',') +
+      '). Corrija os lançamentos ou confirme o lançamento com divergência registrada.');
+  }
   const invoiceMetadata = {
     invoice_key: invoiceKey, card_last4: invoice.card_last4, filename: invoice.filename,
     purchases: purchases.length, summary, ocr: true, created_by: auth.id
@@ -271,20 +280,69 @@ async function importInvoice(sql, auth, body) {
       SELECT ${invoice.card_name},${invoice.total},${invoice.due_at},${invoice.category},'Analisada',${JSON.stringify(invoiceMetadata)}::jsonb
       WHERE NOT EXISTS (SELECT 1 FROM existing)
       RETURNING id
+    ), incoming AS (
+      SELECT * FROM jsonb_to_recordset(${JSON.stringify(items)}::jsonb)
+        AS x(description text,supplier text,amount numeric,due_at date,category text,classification text,metadata jsonb)
+    ), superseded AS (
+      -- Parcela que era projeção da fatura anterior e agora veio real
+      -- (ou projeção repetida): a projeção aberta e não paga é
+      -- cancelada como substituída, nunca fica duplicada ao lado.
+      UPDATE public.payables p SET status='Cancelada',cancelled_at=now(),
+        cancelled_reason='Projeção substituída pela fatura importada (' || ${invoiceKey} || ')',
+        metadata=COALESCE(p.metadata,'{}'::jsonb)||jsonb_build_object('superseded_by_invoice_key',${invoiceKey}),
+        updated_at=now()
+      WHERE EXISTS (SELECT 1 FROM inv)
+        AND p.status<>'Cancelada' AND COALESCE(p.paid_amount,0)=0
+        AND (p.metadata->>'projected')='true'
+        AND EXISTS (
+          SELECT 1 FROM incoming x
+          WHERE (x.metadata->>'purchase_key') IS NOT NULL
+            AND (x.metadata->>'installment_no')=(p.metadata->>'installment_no')
+            AND (
+              (p.metadata->>'purchase_key')=(x.metadata->>'purchase_key')
+              OR ((p.metadata->>'purchase_key') IS NULL
+                  AND lower(COALESCE(p.supplier,''))=lower(COALESCE(x.supplier,''))
+                  AND p.amount=(x.metadata->>'gross_amount')::numeric
+                  AND (p.metadata->>'installments')=(x.metadata->>'installments')
+                  AND lower(COALESCE(p.metadata->>'card_name',''))=lower(COALESCE(x.metadata->>'card_name','')))
+            )
+        )
+      RETURNING p.id
+    ), superseded_ledger AS (
+      UPDATE public.financial_transactions f SET status='cancelled',amount=0,updated_at=now()
+      WHERE f.metadata->>'payable_id' IN (SELECT id::text FROM superseded)
+        AND f.metadata->>'kind'='balance'
+      RETURNING f.id
     ), created AS (
       INSERT INTO public.payables(description,supplier,amount,due_at,status,category,card_invoice,metadata,classification,paid_amount)
       SELECT x.description,x.supplier,x.amount,x.due_at,'Aberta',x.category,true,
         x.metadata || jsonb_build_object('invoice_id',(SELECT id::text FROM inv),'created_by',${auth.id}),
         x.classification,0
-      FROM jsonb_to_recordset(${JSON.stringify(items)}::jsonb)
-        AS x(description text,supplier text,amount numeric,due_at date,category text,classification text,metadata jsonb)
+      FROM incoming x
       WHERE EXISTS (SELECT 1 FROM inv)
+        -- Mesma compra/parcela já lançada de verdade (ou projeção já
+        -- paga): não duplica; conta como ignorada no retorno.
+        AND NOT EXISTS (
+          SELECT 1 FROM public.payables p
+          WHERE p.status<>'Cancelada'
+            AND p.id NOT IN (SELECT id FROM superseded)
+            AND (x.metadata->>'purchase_key') IS NOT NULL
+            AND (x.metadata->>'installment_no')=(p.metadata->>'installment_no')
+            AND (
+              (p.metadata->>'purchase_key')=(x.metadata->>'purchase_key')
+              OR ((p.metadata->>'purchase_key') IS NULL
+                  AND lower(COALESCE(p.supplier,''))=lower(COALESCE(x.supplier,''))
+                  AND p.amount=(x.metadata->>'gross_amount')::numeric
+                  AND (p.metadata->>'installments')=(x.metadata->>'installments')
+                  AND lower(COALESCE(p.metadata->>'card_name',''))=lower(COALESCE(x.metadata->>'card_name','')))
+            )
+        )
       RETURNING id,amount,metadata
     ), ledger AS (
       INSERT INTO public.financial_transactions(type,direction,description,amount,due_date,status,category,metadata,created_by)
       SELECT 'payable','out',p.description,p.amount,p.due_at,'pending',p.category,
         jsonb_build_object('payable_id',p.id::text,'kind','balance','invoice_key',${invoiceKey}),${auth.id}
-      FROM public.payables p WHERE p.id IN (SELECT id FROM created)
+      FROM public.payables p WHERE p.id IN (SELECT id FROM created) AND p.amount>0
       RETURNING id
     ), doc AS (
       INSERT INTO public.ocr_documents(payable_id,filename,mime_type,storage_ref,extracted_data,status)
@@ -296,6 +354,8 @@ async function importInvoice(sql, auth, body) {
       (SELECT row_to_json(e) FROM existing e) AS existing_invoice,
       (SELECT id FROM inv) AS invoice_id,
       (SELECT count(*) FROM created)::int AS created_count,
+      (SELECT count(*) FROM superseded)::int AS superseded_count,
+      (SELECT count(*) FROM incoming)::int AS incoming_count,
       (SELECT count(*) FROM created WHERE (metadata->>'projected')='true')::int AS projected_count,
       (SELECT count(*) FROM ledger)::int AS ledger_rows,
       (SELECT id FROM doc) AS document_id`;
@@ -303,10 +363,12 @@ async function importInvoice(sql, auth, body) {
   if (result.existing_invoice) {
     return { duplicate: true, invoice_key: invoiceKey, existing_invoice: result.existing_invoice, summary };
   }
-  if (!result.invoice_id || !result.created_count) throw new Error('INVOICE_IMPORT_FAILED');
+  if (!result.invoice_id) throw new Error('INVOICE_IMPORT_FAILED');
   return {
     duplicate: false, invoice_key: invoiceKey, invoice_id: result.invoice_id,
     created_count: result.created_count, projected_count: result.projected_count,
+    superseded_count: result.superseded_count || 0,
+    skipped_duplicate_count: Math.max(0, (result.incoming_count || 0) - (result.created_count || 0)),
     document_id: result.document_id, summary
   };
 }

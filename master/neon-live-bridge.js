@@ -117,7 +117,10 @@
   async function load(entity, options) {
     const result = await api(entity, 'GET', undefined, options);
     applyRows(entity, result.data || []);
-    return result.data || [];
+    const rows = result.data || [];
+    rows.truncated = result.truncated === true;
+    rows.limit = result.limit || null;
+    return rows;
   }
   async function create(entity, payload) {
     const result = await api(entity, 'POST', payload);
@@ -174,10 +177,12 @@
       const entityStatus = {};
       results.forEach((result, index) => {
         entityStatus[entities[index]] = result.status === 'fulfilled'
-          ? { ok:true, count:Array.isArray(result.value) ? result.value.length : 0 }
+          ? { ok:true, count:Array.isArray(result.value) ? result.value.length : 0,
+              truncated:result.value?.truncated === true, limit:result.value?.limit || null }
           : { ok:false, error:String(result.reason?.message || result.reason) };
       });
       window.__EDDU_NEON_ENTITY_STATUS = entityStatus;
+      window.__EDDU_NEON_TRUNCATED = Object.entries(entityStatus).filter(([,v]) => v.truncated).map(([k]) => k);
       const coreFailed = failed.filter(item => CORE_ENTITIES.has(item.entity));
       hydrateCommands();
       window.__EDDU_NEON_CONNECTED = coreFailed.length === 0;

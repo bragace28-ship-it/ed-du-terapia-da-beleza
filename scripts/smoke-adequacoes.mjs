@@ -68,7 +68,8 @@ let diverges = null;
 if (m) {
   const ctx = {};
   vm.createContext(ctx);
-  vm.runInContext(m[0].replace(/^export /, ''), ctx);
+  const helper = settlementSrc.match(/function hasGatewayAmount\([\s\S]*?\n\}/);
+  vm.runInContext((helper ? helper[0] + '\n' : '') + m[0].replace(/^export /, ''), ctx);
   diverges = ctx.edduAmountDiverges;
 }
 if (diverges) {

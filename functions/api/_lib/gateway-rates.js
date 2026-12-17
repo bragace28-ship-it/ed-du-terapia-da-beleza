@@ -209,3 +209,65 @@ export function simulationOptions(amount, method, installments) {
   ranked.forEach((row, i) => { row.position = i + 1; });
   return { ranked, pending };
 }
+
+/* Bancos manuais da cobrança da comanda (decisão do Carlos, 15/12/2026):
+   só PagBank, Nubank e PicPay, no fluxo manual de link colado. Asaas e
+   Stripe saem da tela de cobrança por enquanto (cadastro/histórico ficam).
+   Uma linha por banco, ordenada pelo maior líquido para valor/forma/
+   parcelas. Taxa representativa sem inventar nem misturar modalidade em
+   silêncio: prefere a tarifa de link do banco (Nubank); sem tarifa de link
+   no cadastro, usa a tarifa operativa de checkout do próprio banco
+   (PagBank Pix/1x/12x, marcada pendente); sem nenhuma das duas calculável
+   (PicPay conflitante, PagBank 2x–11x), a linha fica "taxa pendente de
+   validação", sem líquido inventado e fora da coroa. */
+export const MANUAL_BANK_GATEWAYS = ['PagBank', 'Nubank', 'PicPay'];
+export const MANUAL_BANK_KINDS = { PagBank: 'pagbank_link', Nubank: 'nubank_link', PicPay: 'picpay_link' };
+
+export function manualBankRanking(amount, method, installments) {
+  const type = method === 'pix' ? 'pix' : (method === 'debit_card' || method === 'debit') ? 'debit' : 'credit';
+  const n = type === 'credit' ? Math.max(1, Math.min(12, Number(installments) || 1)) : 1;
+  const rows = MANUAL_BANK_GATEWAYS.map(gateway => {
+    const entries = GATEWAY_RATES_REGISTRY.filter(e =>
+      e.gateway === gateway && e.type === type && installmentsMatch(e, n) && isComputable(e));
+    const entry = entries.find(e => e.modality === 'link')
+      || entries.find(e => e.modality === 'checkout' && e.operative && e.chargeable)
+      || null;
+    if (!entry) {
+      return {
+        gateway, kind: MANUAL_BANK_KINDS[gateway], manual: true, chargeable: false,
+        modality: null, rate_id: null, rate_status: 'pendente', settlement: null,
+        fee_known: false, fee_percent: null, fixed_fee_amount: null,
+        fee_amount: null, net_amount: null, crown_eligible: false,
+        note: 'Taxa pendente de validação no cadastro oficial para esta forma/parcelas — nenhum líquido estimado.'
+      };
+    }
+    const est = estimateFromEntry(amount, entry);
+    return {
+      gateway, kind: MANUAL_BANK_KINDS[gateway], manual: true, chargeable: false,
+      modality: entry.modality, rate_id: entry.id, rate_status: entry.status,
+      settlement: entry.settlement, fee_known: !!est,
+      fee_percent: est ? est.fee_percent : null,
+      fixed_fee_amount: est ? est.fixed_fee_amount : null,
+      fee_amount: est ? est.fee_amount : null,
+      net_amount: est ? est.net_amount : null,
+      // Coroa só para taxa confirmada; pendente fica fora da coroa mesmo
+      // quando é a tarifa operativa vigente (regra do Carlos, 15/12/2026).
+      crown_eligible: !!est && entry.status === 'confirmada',
+      pix_zero: type === 'pix' && entry.percent === 0,
+      note: entry.note
+    };
+  });
+  rows.sort((a, b) => {
+    if (a.fee_known !== b.fee_known) return a.fee_known ? -1 : 1;
+    return (b.net_amount ?? 0) - (a.net_amount ?? 0);
+  });
+  rows.forEach((row, i) => {
+    row.position = i + 1;
+    row.crown = i === 0 && row.crown_eligible === true;
+  });
+  // Verde (1) só para a coroa confirmada; sem coroa, a escala começa no
+  // laranja (2) e desce — pendente nunca ganha o verde do maior líquido.
+  const hasCrown = rows[0]?.crown === true;
+  rows.forEach((row, i) => { row.color_position = Math.min(4, i + (hasCrown ? 1 : 2)); });
+  return rows;
+}

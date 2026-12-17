@@ -195,7 +195,11 @@ export function detectAndParseStatement(text, filename) {
 export function dedupeKey(account, entry) {
   const acc = normalizeDescription(account);
   if (entry.bank_id) return acc + '|id|' + String(entry.bank_id).trim().toLowerCase();
-  return acc + '|' + entry.date + '|' + round2(entry.amount).toFixed(2) + '|' + normalizeDescription(entry.description);
+  /* Saldo após o lançamento entra na chave quando o extrato traz:
+     dois Pix iguais no mesmo dia têm saldos diferentes e não colidem. */
+  const balance = entry.balance === null || entry.balance === undefined || entry.balance === ''
+    ? '' : '|saldo:' + round2(entry.balance).toFixed(2);
+  return acc + '|' + entry.date + '|' + round2(entry.amount).toFixed(2) + '|' + normalizeDescription(entry.description) + balance;
 }
 
 /* ---------- Classificação sugerida (ele confirma/corrige na tela) ---------- */
@@ -219,7 +223,7 @@ export function validateStatementImport(body) {
   const rawEntries = Array.isArray(body?.entries) ? body.entries : [];
   if (!rawEntries.length) throw new Error('Nenhuma movimentação para importar. Leia o extrato e marque ao menos uma linha.');
   if (rawEntries.length > 2000) throw new Error('Extrato muito grande de uma vez (máximo 2.000 movimentações). Suba por período menor.');
-  const seen = new Set();
+  const seen = new Map();
   const entries = [];
   for (const raw of rawEntries) {
     const date = parseDateToken(raw?.date);
@@ -236,9 +240,16 @@ export function validateStatementImport(body) {
       bank_id: clean(raw?.bank_id).slice(0, 120) || null,
       classification
     };
-    entry.dedupe_key = dedupeKey(account, entry);
-    if (seen.has(entry.dedupe_key)) continue; /* duplicada dentro do próprio arquivo */
-    seen.add(entry.dedupe_key);
+    /* Dois lançamentos idênticos de verdade (dois Pix iguais, sem id do
+       banco e sem saldo) não podem colidir: a 2ª ocorrência ganha
+       sequência (#2, #3…) na ordem do arquivo. Subir o mesmo arquivo
+       de novo gera as mesmas chaves na mesma ordem — não duplica e
+       não perde o segundo Pix. */
+    const baseKey = dedupeKey(account, entry);
+    if (entry.bank_id && seen.has(baseKey)) continue; /* mesmo id do banco = mesma movimentação */
+    const occurrence = (seen.get(baseKey) || 0) + 1;
+    seen.set(baseKey, occurrence);
+    entry.dedupe_key = occurrence > 1 ? baseKey + '|#' + occurrence : baseKey;
     entries.push(entry);
   }
   if (!entries.length) throw new Error('Nenhuma movimentação válida para importar.');
@@ -252,6 +263,21 @@ export function validateStatementImport(body) {
    Valor exato e data próxima (gateway liquida com atraso). Cada
    registro do app casa uma vez só. O que não casa fica visível dos
    dois lados — divergência registrada, nunca some em silêncio. */
+/* Afinidade conta × gateway: pagamento cuja origem é identificável
+   (Nubank/PagBank/PicPay, manual ou automático) só casa com extrato
+   daquela conta — Pix do Nubank não concilia no extrato do PagBank.
+   Dinheiro (espécie) nunca casa com extrato bancário. Origem sem banco
+   identificável (ex.: gateway antigo, conta paga via Pix) casa como
+   antes, mas perde para um candidato com afinidade exata. */
+export function recordBankAffinity(rec) {
+  const text = normalizeDescription([rec.gateway, rec.method, rec.description].filter(Boolean).join(' '));
+  if (/\b(dinheiro|cash|especie)\b/.test(text)) return 'cash';
+  for (const account of BANK_ACCOUNTS) {
+    if (text.includes(normalizeDescription(account))) return account;
+  }
+  return null;
+}
+
 export function matchEntries(entries, appRecords, options = {}) {
   const windowDays = Number(options.windowDays ?? 5);
   const dayMs = 86400000;
@@ -264,10 +290,14 @@ export function matchEntries(entries, appRecords, options = {}) {
     let best = null;
     for (const rec of appRecords) {
       if (rec.kind !== wantKind || used.has(rec.kind + ':' + rec.id)) continue;
+      const affinity = recordBankAffinity(rec);
+      if (affinity === 'cash') continue; /* dinheiro não aparece em extrato */
+      if (affinity && entry.account && affinity !== entry.account) continue;
       if (Math.abs(Math.abs(entry.amount) - Math.abs(rec.amount)) > 0.005) continue;
       const diff = Math.abs(new Date(entry.date + 'T12:00:00Z') - new Date(String(rec.date).slice(0, 10) + 'T12:00:00Z')) / dayMs;
       if (diff > windowDays) continue;
-      if (!best || diff < best.diff) best = { rec, diff };
+      const score = diff + (affinity ? 0 : 100); /* afinidade exata ganha de origem desconhecida */
+      if (!best || score < best.score) best = { rec, diff, score };
     }
     if (best) {
       used.add(best.rec.kind + ':' + best.rec.id);
