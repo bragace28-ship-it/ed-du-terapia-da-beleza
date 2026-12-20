@@ -55,6 +55,7 @@ const runtimeFiles=[
   'master/runtime-estoque-pwa-backup.js',
   'master/pwa/sw.js',
   'master/runtime-home-care.js',
+  'master/runtime-enquadramento-global.js',
   'master/runtime-varredura-a.js'
 ];
 

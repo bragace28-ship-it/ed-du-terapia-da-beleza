@@ -86,6 +86,7 @@ const validationFiles=[
   'functions/api/_lib/whatsapp-contract.js',
   'functions/api/agenda-approvals.js',
   'master/runtime-agenda-aprovacoes.js',
+  'master/runtime-enquadramento-global.js',
   'functions/api/webhooks/asaas.js',
   'functions/api/webhooks/pagbank.js',
   'functions/api/webhooks/picpay.js',
@@ -162,7 +163,8 @@ const runtimeFiles=[
   'master/runtime-ia-voz-acoes.js',
   'master/runtime-estoque-pwa-backup.js',
   'master/runtime-varredura-financeiro.js',
-  'master/runtime-varredura-a.js'
+  'master/runtime-varredura-a.js',
+  'master/runtime-enquadramento-global.js'
 ];
 const runtimeBlocks=[];
 for(const file of runtimeFiles){
