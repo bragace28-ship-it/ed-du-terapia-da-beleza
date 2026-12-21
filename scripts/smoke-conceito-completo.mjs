@@ -60,4 +60,17 @@ ok(C.computeAuraDiagnostic({}).forming, 'sem questionário = aura em formação'
 ok(C.shouldAutoSync(0, 1000) && !C.shouldAutoSync(1000, 1000 + 9*60000) && C.shouldAutoSync(1000, 1000 + 10*60000), 'auto-sync a cada 10 min');
 ok(typeof window.views.conceitoAuraForm === 'function' && window.views.conceitoAuraForm().includes('Qual shampoo'), 'questionário da Aura renderiza');
 ok(window.views.conceitoCockpit().includes('productsStock'), 'sem folha undefined do Estoque');
+
+// Cards em sequência + parcial/final + frequência pesa
+ok(C.AURA_STEPS.length===8,'investigação por 8 cards em sequência');
+let partial=C.computeAuraDiagnostic({questionnaire:{shampooBrand:'Seda',washFrequency:7,sulfate:true,heatFrequency:7}});
+let partialLow=C.computeAuraDiagnostic({questionnaire:{shampooBrand:'Seda',washFrequency:1,sulfate:true,heatFrequency:1}});
+ok(partial.stage==='parcial'&&partial.percent<partialLow.percent,'resultado parcial; frequência maior pesa mais');
+ok(partial.topFactors.length>=1&&Math.abs(partial.topFactors[0].delta)>=Math.abs(partial.topFactors[partial.topFactors.length-1].delta),'fatores que mais pesaram ordenados');
+let fin=C.computeAuraDiagnostic({questionnaire:{shampooBrand:'Seda',washFrequency:2},professional:{elasticity:'baixa',porosity:'alta',strandTest:'reprovado'}});
+ok(fin.stage==='final'&&fin.percent<partialLow.percent,'análise físico-química gera resultado final menor');
+let finOk=C.computeAuraDiagnostic({questionnaire:{shampooBrand:'Low-poo / sem sulfato (qualquer marca)',washFrequency:2,maskFrequency:2,leaveIn:true},professional:{elasticity:'alta',strandTest:'aprovado'}});
+ok(finOk.stage==='final'&&finOk.percent>fin.percent,'final sobe com rotina boa + testes aprovados');
+ok(window.views.conceitoAuraForm().includes('Card 1 de 8'),'fluxo abre no card 1 com progresso');
+ok(typeof window.views.conceitoAuraPro==='function'&&window.views.conceitoAuraPro().includes('físico-química'),'análise profissional renderiza');
 console.log(`smoke-conceito-completo: ${n}/${n} PASS`); process.exit(0);
