@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 const src = readFileSync(new URL('../master/runtime-conceito-completo.js', import.meta.url), 'utf8');
 const window = { views: {}, data: {}, addEventListener() {} };
 const document = { createElement: () => ({ style: {} }), head: { appendChild() {} }, addEventListener() {} };
-new Function('window', 'document', 'setTimeout', src)(window, document, () => {});
+new Function('window', 'document', 'setTimeout', 'setInterval', src)(window, document, () => {}, () => {});
 const C = window.EDDU_CONCEITO;
 let n = 0; const ok = (cond, msg) => { assert(cond, msg); n++; };
 // Aura honesta sem dados
@@ -49,4 +49,15 @@ for (const v of ['conceitoCockpit', 'conceitoCliente', 'conceitoMemoria', 'conce
   ok(typeof window.views[v] === 'function', 'view ' + v);
 ok(window.views.conceitoCockpit().includes('Cockpit'), 'cockpit renderiza vazio honesto');
 ok(window.views.conceitoCliente().includes('Aura em'), 'cliente sem dados = aura em formação');
-console.log(`smoke-conceito-completo: ${n}/${n} PASS`);
+// Aura diagnóstica: dano derruba, terapia recupera, pesos transparentes
+let diag = C.computeAuraDiagnostic({ questionnaire: { shampooBrand: 'Seda', sulfate: true, acidifier: true, homeStraightening: true, homeStraighteningName: 'Progressiva X' } });
+ok(!diag.forming && diag.percent < 75 && diag.factors.some(f => /Progressiva em casa/.test(f.label)), 'aura diagnóstica cai com dano acumulado');
+let diag2 = C.computeAuraDiagnostic({ questionnaire: { shampooBrand: 'Low-poo / sem sulfato (qualquer marca)', followsGuide: true },
+  appointments: [1,2,3].map(d => ({ starts_at: past(d*10), status: 'concluido', services: [{ name: 'Terapia' }] })) });
+ok(diag2.percent > diag.percent && diag2.factors.some(f => /terapia/.test(f.label)), 'aura sobe com sessões de terapia');
+ok(C.AURA_SHAMPOOS.length === 3 && C.AURA_WEIGHTS.length >= 15, 'catálogo de marcas + tabela de pesos');
+ok(C.computeAuraDiagnostic({}).forming, 'sem questionário = aura em formação');
+ok(C.shouldAutoSync(0, 1000) && !C.shouldAutoSync(1000, 1000 + 9*60000) && C.shouldAutoSync(1000, 1000 + 10*60000), 'auto-sync a cada 10 min');
+ok(typeof window.views.conceitoAuraForm === 'function' && window.views.conceitoAuraForm().includes('Qual shampoo'), 'questionário da Aura renderiza');
+ok(window.views.conceitoCockpit().includes('productsStock'), 'sem folha undefined do Estoque');
+console.log(`smoke-conceito-completo: ${n}/${n} PASS`); process.exit(0);

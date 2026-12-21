@@ -23,6 +23,7 @@
   // Aura: só existe % com anamnese + sessões reais. Regra transparente.
   function computeAura(input) {
     input = input || {};
+    if (input.questionnaire || input.professional) return computeAuraDiagnostic(input);
     var anamneses = arr(input.anamneses), appointments = arr(input.appointments), commands = arr(input.commands);
     var missing = [];
     if (!anamneses.length) missing.push('anamnese registrada');
@@ -47,6 +48,80 @@
     score = Math.max(5, Math.min(98, Math.round(score)));
     return { forming: false, percent: score, missing: [], factors: factors,
       label: score >= 85 ? 'Excelente' : score >= 70 ? 'Forte' : score >= 50 ? 'Em recuperação' : 'Precisa de terapia' };
+  }
+
+  /* ---------- Aura diagnóstica: catálogo + tabela de pesos (21/12) ----------
+     Pesos por CATEGORIA de produto/ativo (estimativa transparente do salão,
+     editável pelo profissional no questionário) — nunca composição inventada
+     de marca específica. 100% = fio íntegro; dano reduz, terapia recupera. */
+  var AURA_SHAMPOOS = [
+    { group: 'Mercado / farmácia', brands: ['Elseve (L\u2019Oréal Paris)','Pantene','Seda','Dove','TRESemmé','Salon Line','Novex (Embelleze)','Niely','Skala','Haskell','Bio Extratus','Monange','Neutrox','Outra marca de mercado'] },
+    { group: 'Profissional / salão', brands: ['Wella Professionals','L\u2019Oréal Professionnel','Kérastase','Truss','Braé','Senscience','Joico','Redken','Schwarzkopf Professional','Keune','Outra marca profissional'] },
+    { group: 'Especial / natural', brands: ['Low-poo / sem sulfato (qualquer marca)','Co-wash','Shampoo sólido / natural','Não sei / não uso shampoo'] }
+  ];
+  var AURA_WEIGHTS = [
+    { id:'shampoo_sulfato', label:'Shampoo com sulfato forte (SLS/SLES) uso contínuo', weight:-8, note:'detergente forte remove lipídios do fio' },
+    { id:'shampoo_comum', label:'Shampoo comum de mercado (categoria estimativa)', weight:-6, note:'peso por categoria, sem composição da marca' },
+    { id:'shampoo_profissional', label:'Shampoo profissional/de salão (categoria estimativa)', weight:-3, note:'formulação mais suave, ainda é detergente' },
+    { id:'shampoo_lowpoo', label:'Low-poo / sem sulfato', weight:-1, note:'limpeza suave' },
+    { id:'petrolato', label:'Petrolato / parafina / óleo mineral contínuo', weight:-5, note:'filme que acumula e mascara ressecamento' },
+    { id:'silicone', label:'Silicone insolúvel contínuo (dimethicone etc.)', weight:-4, note:'acúmulo, exige limpeza forte depois' },
+    { id:'acidificante', label:'Acidificante/ácido de uso contínuo em casa', weight:-7, note:'ácido acumula no fio com uso repetido' },
+    { id:'progressiva_casa', label:'Progressiva/selagem feita em casa', weight:-16, note:'categoria generalizada; nome informado ajuda a estimar' },
+    { id:'formol', label:'Produto com formol/derivados', weight:-20, note:'dano alto + risco à saúde' },
+    { id:'descoloracao', label:'Descoloração/mechas no histórico recente', weight:-14, note:'perda de massa e resistência' },
+    { id:'coloracao', label:'Coloração permanente frequente', weight:-8, note:'amônia/peróxido repetidos' },
+    { id:'hene_guanidina', label:'Henê / guanidina / hidróxido', weight:-18, note:'incompatível com várias químicas' },
+    { id:'calor', label:'Chapinha/secador quente frequente sem proteção', weight:-7, note:'dano térmico acumulado' },
+    { id:'lavagem_diaria', label:'Lava todo dia', weight:-4, note:'remoção diária da proteção natural' },
+    { id:'mar_piscina', label:'Mar/piscina frequente sem proteção', weight:-5, note:'sal/cloro/sol' },
+    { id:'terapia_sessao', label:'Sessão de terapia/reconstrução no salão', weight:5, note:'recupera massa e resistência (por sessão, teto +25)' },
+    { id:'coloracao_tratamento', label:'Coloração com tratamento no salão', weight:2, note:'química controlada + reposição' },
+    { id:'home_care_guia', label:'Segue o guia home care do salão', weight:4, note:'cuidado certo em casa' }
+  ];
+  function weightOf(id){ var w=AURA_WEIGHTS.filter(function(x){return x.id===id;})[0]; return w?w.weight:0; }
+  function computeAuraDiagnostic(input){
+    input=input||{}; var q=input.questionnaire||null, pro=input.professional||{};
+    var appointments=arr(input.appointments), commands=arr(input.commands);
+    if(!q && !arr(input.anamneses).length) return {forming:true,percent:null,missing:['questionário da Aura (1 minuto)'],factors:[],estimate:true};
+    var score=100, factors=[{label:'Fio íntegro (referência 100%)',delta:100}];
+    var add=function(id,labelOverride){ var w=weightOf(id); if(w){score+=w; factors.push({label:labelOverride||AURA_WEIGHTS.filter(function(x){return x.id===id;})[0].label,delta:w,estimate:true});} };
+    if(q){
+      var brand=String(q.shampooBrand||'');
+      if(/low-poo|co-wash|sólido|natural/i.test(brand)||q.shampooType==='lowpoo') add('shampoo_lowpoo','Shampoo: '+(brand||'low-poo'));
+      else if(/wella|professionnel|kérastase|truss|braé|senscience|joico|redken|schwarzkopf|keune|profissional/i.test(brand)) add('shampoo_profissional','Shampoo: '+brand);
+      else if(brand && !/não sei/i.test(brand)) add('shampoo_comum','Shampoo: '+brand);
+      if(q.sulfate) add('shampoo_sulfato');
+      if(num(q.washFrequency)>=7 && !q.washDaily) add('lavagem_diaria');
+      if(q.petrolatum) add('petrolato'); if(q.silicone) add('silicone');
+      if(q.acidifier) add('acidificante');
+      if(q.homeStraightening) add('progressiva_casa','Progressiva em casa'+(q.homeStraighteningName?': '+q.homeStraighteningName+' (estimativa por categoria)':''));
+      if(q.formaldehyde) add('formol');
+      if(q.bleach) add('descoloracao'); if(q.permanentColor) add('coloracao');
+      if(q.hene) add('hene_guanidina'); if(q.heat) add('calor');
+      if(q.washDaily) add('lavagem_diaria'); if(q.seaPool) add('mar_piscina');
+      if(q.followsGuide) add('home_care_guia');
+      // pesos editados pelo profissional substituem o padrão
+      if(q.weightOverrides) Object.keys(q.weightOverrides).forEach(function(id){
+        var f=factors.filter(function(x){return x.label===AURA_WEIGHTS.filter(function(w){return w.id===id;})[0].label;})[0];
+        if(f){ score+=num(q.weightOverrides[id])-f.delta; f.delta=num(q.weightOverrides[id]); f.label+=' (peso ajustado pelo profissional)'; }
+      });
+    }
+    if(pro.resistance==='baixa'){score-=10;factors.push({label:'Diagnóstico profissional: resistência baixa',delta:-10});}
+    if(pro.resistance==='media'){score-=4;factors.push({label:'Diagnóstico profissional: resistência média',delta:-4});}
+    if(pro.porosity==='alta'){score-=8;factors.push({label:'Diagnóstico profissional: porosidade alta',delta:-8});}
+    if(pro.porosity==='media'){score-=3;factors.push({label:'Diagnóstico profissional: porosidade média',delta:-3});}
+    if(pro.incompatible){score-=12;factors.push({label:'Química incompatível no histórico: '+pro.incompatible,delta:-12});}
+    var done=appointments.filter(function(a){return /conclu|done|completed|finaliz/i.test(String(a.status||''))||new Date(a.starts_at||a.date)<new Date();});
+    var therapies=done.filter(function(a){return THERAPY.test(JSON.stringify(a.services||a.service||''));}).length;
+    if(therapies){var td=Math.min(25,therapies*5);score+=td;factors.push({label:therapies+' sessão(ões) de terapia/reconstrução',delta:td});}
+    var colorTreat=done.filter(function(a){var t=JSON.stringify(a.services||a.service||'');return /colora/i.test(t)&&THERAPY.test(t);}).length;
+    if(colorTreat){score+=colorTreat*2;factors.push({label:colorTreat+' coloração(ões) com tratamento',delta:colorTreat*2});}
+    var checks=arr(input.checklistDone).length;
+    if(checks){var cd=Math.min(8,checks*2);score+=cd;factors.push({label:'Home care cumprido ('+checks+')',delta:cd});}
+    score=Math.max(5,Math.min(98,Math.round(score)));
+    return {forming:false,percent:score,missing:[],factors:factors,estimate:true,
+      label:score>=85?'Excelente':score>=70?'Forte':score>=50?'Em recuperação':'Precisa de terapia'};
   }
   function predictiveAlerts(input) {
     input = input || {}; var alerts = [];
@@ -107,8 +182,11 @@
       'Quer viver o seu momento? Chama a gente no WhatsApp e conta o que você quer fazer no cabelo — a gente avalia a agenda com carinho e te responde. 💛\n#TerapiaDaBeleza #VilaRomana #SaoPaulo #Cabelo';
   }
   window.EDDU_CONCEITO = { computeAura: computeAura, predictiveAlerts: predictiveAlerts, hairMemory: hairMemory,
-    checklistFromGuide: checklistFromGuide, suggestedSlots: suggestedSlots, dayMoney: dayMoney, shareCaption: shareCaption };
+    checklistFromGuide: checklistFromGuide, suggestedSlots: suggestedSlots, dayMoney: dayMoney, shareCaption: shareCaption,
+    computeAuraDiagnostic: computeAuraDiagnostic, AURA_SHAMPOOS: AURA_SHAMPOOS, AURA_WEIGHTS: AURA_WEIGHTS, shouldAutoSync: shouldAutoSync };
 
+  var AUTO_SYNC_MS = 10 * 60 * 1000;
+  function shouldAutoSync(lastAt, now) { now = now || Date.now(); return !lastAt || (now - lastAt) >= AUTO_SYNC_MS; }
   /* ---------- dados ---------- */
   function data() { return window.data || {}; }
   function clientBundle(clientId) {
@@ -121,6 +199,11 @@
     return { client: client, appointments: byClient(d.appointments), anamneses: byClient(d.anamneses),
       gallery: byClient(d.beforeAfterGallery), commands: byClient(d.commands), documents: byClient(d.terms),
       points: loyalty ? num(loyalty.points_balance) : null };
+  }
+  function auraQuestionnaire(bundle) {
+    var doc = arr(bundle.documents).filter(function (d) { var p = d.payload || {}; return (p.kind || d.kind) === 'aura_questionnaire'; })
+      .sort(function (a, b) { return new Date(b.created_at) - new Date(a.created_at); })[0];
+    return doc ? { doc: doc, answers: (doc.payload || {}).answers || {}, professional: (doc.payload || {}).professional || {} } : null;
   }
   function latestGuide(bundle) {
     return arr(bundle.documents).filter(function (doc) { var p = doc.payload || {}; return (p.kind || doc.kind) === 'home_care_guide'; })
@@ -216,11 +299,13 @@
 
   function auraCard(bundle) {
     var guide = latestGuide(bundle);
-    var aura = computeAura({ anamneses: bundle.anamneses, appointments: bundle.appointments, commands: bundle.commands,
+    var aq = auraQuestionnaire(bundle);
+    var aura = computeAura({ questionnaire: aq && aq.answers, professional: aq && aq.professional, anamneses: bundle.anamneses, appointments: bundle.appointments, commands: bundle.commands,
       checklistDone: guide ? checklistState(guide).done : [] });
     if (aura.forming) return '<div class="cc-card"><div class="cc-eyebrow">Aura Capilar</div><div class="cc-aura-flex">' +
       '<div class="cc-ring" style="border:3px dashed #c9a227"><div class="cc-ring-in"><b style="font-size:16px">Aura em<br>formação</b></div></div>' +
-      '<div><p style="margin:0;color:#5c4a33">Falta: ' + esc(aura.missing.join(' e ')) + '.</p><p class="cc-up">Sem dado real, sem porcentagem inventada.</p></div></div></div>';
+      '<div><p style="margin:0;color:#5c4a33">Responda o questionário rápido e descubra a integridade do seu fio.</p></div></div>' +
+      '<button class="cc-btn-gold" onclick="openSheet(\'conceitoAuraForm\')">Responder em 1 minuto</button></div>';
     var deg = Math.round(aura.percent * 3.6);
     var trend = aura.factors.filter(function (f) { return f.delta > 0 && f.label !== 'Base da anamnese'; }).reduce(function (s, f) { return s + f.delta; }, 0);
     return '<div class="cc-card"><div class="cc-eyebrow">Aura Capilar</div><div class="cc-aura-flex">' +
@@ -341,6 +426,16 @@
       '<circle cx="110" cy="62" r="17" fill="url(#ccOrbCore)"/><circle cx="110" cy="62" r="6.5" fill="#fffbe8"/></svg>';
   }
 
+
+  function lotusSvg(size) {
+    var petals='',i,ang;
+    for(i=0;i<9;i++){ang=-72+i*18;petals+='<g transform="rotate('+ang+' 60 78)"><path d="M60 78 C 48 58, 50 34, 60 14 C 70 34, 72 58, 60 78 Z" fill="url(#ccLotusP)" stroke="#8a6d1f" stroke-width=".8" opacity="'+(0.72+Math.abs(4-i)*-0.04+0.28)+'"/><path d="M60 74 C 56 56, 57 38, 60 22" fill="none" stroke="#fff3c4" stroke-width="1.1" opacity=".8"/></g>';}
+    return '<svg viewBox="0 0 120 96" width="'+(size||64)+'" role="img" aria-label="Flor de lótus dourada"><defs>'+
+      '<linearGradient id="ccLotusP" x1="0" y1="1" x2="0" y2="0"><stop offset="0%" stop-color="#8a5a12"/><stop offset="45%" stop-color="#e8b93e"/><stop offset="100%" stop-color="#ffeeb0"/></linearGradient></defs>'+
+      '<ellipse cx="60" cy="84" rx="46" ry="7" fill="none" stroke="#c9a227" stroke-width="1.2" opacity=".55"/>'+
+      '<ellipse cx="60" cy="84" rx="32" ry="4.5" fill="none" stroke="#f3d27a" stroke-width="1" opacity=".7"/>'+petals+
+      '<circle cx="60" cy="70" r="5" fill="#fff3c4"/></svg>';
+  }
   /* ---------- telas ---------- */
   function clientView() {
     var bundle = clientBundle(window.__EDDU_CLIENT_PREVIEW_ID || null);
@@ -362,7 +457,7 @@
       '<b class="cc-serif" style="font-size:17px;color:#24103f">' + (next ? esc(fmtDay(next.starts_at || next.date)) + ' · ' + esc(fmtTime(next.starts_at || next.date)) : 'A agendar') + '</b>' +
       '<p style="margin:3px 0;color:#5c4a33;font-size:13px">' + (next ? esc(arr(next.services).map(function (s) { return s.name || s; }).join(', ') || next.service || 'Ritual ED & DU') : 'Chama a gente e avaliamos sua agenda com carinho') + '</p></div></div>' +
       '<button class="cc-btn-gold" onclick="openSheet(\'appointments\')">Ver detalhes</button></div>' +
-      '<div class="cc-points"><div style="display:flex;gap:14px;align-items:center"><div style="width:52px;height:52px;color:#e8c766;flex:none">' + icon('lotus') + '</div><div>' +
+      '<div class="cc-points"><div style="display:flex;gap:14px;align-items:center"><div style="flex:none">' + lotusSvg(66) + '</div><div>' +
       '<div class="cc-eyebrow">Lotus Points</div><div class="cc-points-num">' + (points == null ? '—' : points.toLocaleString('pt-BR')) + ' <small>pontos</small></div>' +
       '<div class="cc-level">' + esc(level || 'Sua lótus está nascendo') + '</div></div></div>' +
       '<div class="cc-bar"><i style="width:' + (points == null ? 0 : Math.min(100, points / 30)) + '%"></i></div>' +
@@ -403,7 +498,7 @@
           esc(arr(a.services).map(function (s) { return s.name || s; }).join(', ') || a.service || 'Atendimento') +
           '</small></div>' +
           '<span class="cc-chip' + (confirmed ? '' : ' ia') + '">' + (confirmed ? 'Confirmada' : 'IA Otimizada') + '</span></div>';
-      }).join('') : '<p style="color:#c9b8e6">Nenhum atendimento hoje no Neon. Quando houver agenda real, ela aparece aqui com fotos, horários e chips.</p>') + '</div>' +
+      }).join('') : '<p style="color:#c9b8e6">Nenhum atendimento hoje. Quando houver agenda, ela aparece aqui com fotos, horários e status.</p>') + '</div>' +
       '<div class="cc-orb-wrap"><div class="cc-orb" role="button" aria-label="Orbe IA" onclick="openSheet(\'assistant\')">' + orbSvg() + '</div>' +
       '<div class="cc-orb-title">ORBE IA</div>' +
       '<p style="color:#f5ead0;margin:8px 0 2px">' + (slots.length ? slots.length + ' encaixe(s) possível(is) encontrado(s)' : 'Analisando agenda…') + '</p>' +
@@ -414,11 +509,12 @@
       '<div class="cc-kpi"><small>Atendimentos</small><b>' + todays.length + '</b><em>' + pendingApprovals + ' novo pedido</em></div>' +
       '<div class="cc-kpi"><small>Avaliação média</small><b>' + (avgRating ? avgRating.toFixed(1).replace('.', ',') + ' ★' : '— ★') + '</b><em>' + (avgRating ? 'Excelente' : 'sem avaliações') + '</em></div></div>' +
       '<p style="color:#b7a3d9;font-size:11px;margin:9px 0 0">Comandas abertas: ' + moneyDay.openCommands + ' · ' + money(moneyDay.pending) + ' pendente' + (moneyDay.goal ? '' : ' · sem meta inventada') + '</p></div>' +
+      '<p id="cc-sync-status" style="color:#b7a3d9;font-size:11px;margin:10px 2px 0">' + esc(window.__EDDU_SYNC_STATUS || 'Agenda: sincronização automática a cada 10 min com o app aberto.') + '</p>' +
       '<div class="cc-actions">' +
       '<button onclick="openSheet(\'agenda\')">+ Nova Reserva</button>' +
       '<button onclick="openSheet(\'clients\')">' + icon('users') + 'Clientes</button>' +
       '<button onclick="openSheet(\'finance\')">' + icon('chart') + 'Relatórios</button>' +
-      '<button onclick="openSheet(\'estoque\')">' + icon('box') + 'Estoque</button></div>' +
+      '<button onclick="openSheet(\'productsStock\')">' + icon('box') + 'Estoque</button></div>' +
       '<div class="cc-actions2">' +
       '<button onclick="openSheet(\'agendaAprovacoes\')">Aprovações' + (pendingApprovals ? ' (' + pendingApprovals + ')' : '') + '</button>' +
       '<button onclick="openSheet(\'conceitoMemoria\')">Memória do fio</button>' +
@@ -433,6 +529,71 @@
       '<button onclick="openSheet(\'more\')">' + icon('menu') + 'Mais</button></div>' +
       '</div></div>';
   }
+
+  function auraFormView() {
+    var bundle = clientBundle(window.__EDDU_CONCEITO_CLIENT || window.__EDDU_CLIENT_PREVIEW_ID || null);
+    var aq = auraQuestionnaire(bundle), a = aq ? aq.answers : {}, pro = aq ? aq.professional : {};
+    var chk = function (id, label, on) { return '<label class="cc-check"><input type="checkbox" id="cc-aq-' + id + '"' + (on ? ' checked' : '') + '><span>' + label + '</span></label>'; };
+    var sel = function (id, label, opts, val) { return '<label style="display:block;margin:10px 0 3px;font-weight:700;color:#5c4a33">' + label + '</label><select id="cc-aq-' + id + '" style="width:100%;padding:10px;border:1px solid #e6cf8f;border-radius:11px;background:#fff">' +
+      opts.map(function (o) { return '<option value="' + esc(o[0]) + '"' + (String(val || '') === o[0] ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('') + '</select>'; };
+    var brands = '<option value="">Escolha seu shampoo…</option>' + AURA_SHAMPOOS.map(function (g) {
+      return '<optgroup label="' + esc(g.group) + '">' + g.brands.map(function (b) { return '<option' + (a.shampooBrand === b ? ' selected' : '') + '>' + esc(b) + '</option>'; }).join('') + '</optgroup>';
+    }).join('');
+    return '<div class="cc-wrap"><div class="cc-client"><div style="text-align:center">' + lotusSvg(84) + '</div>' +
+      '<div class="cc-eyebrow" style="text-align:center">Aura Capilar</div><div class="cc-title-serif" style="text-align:center">Como está seu fio?</div>' +
+      '<p style="color:#5c4a33;text-align:center">1 minuto, uma vez só. Depois é só atualizar se mudar algo. O cálculo é transparente: cada item tem um peso visível no diagnóstico.</p>' +
+      '<div class="cc-card"><label style="font-weight:700;color:#5c4a33">Qual shampoo você usa?</label>' +
+      '<select id="cc-aq-shampooBrand" style="width:100%;padding:10px;border:1px solid #e6cf8f;border-radius:11px;background:#fff;margin-top:4px">' + brands + '</select>' +
+      sel('washFrequency','Quantas vezes lava por semana?',[['1','1x'],['2','2-3x'],['4','4-6x'],['7','Todo dia']],a.washFrequency) +
+      '<p style="color:#7a6a55;font-size:11.5px;margin:6px 0">Marca não é fórmula: quase toda marca tem linha com e sem sulfato. Se souber a linha, conte pra equipe — o peso é por categoria, estimativa transparente.</p>' +
+      chk('sulfate', 'Meu shampoo tem sulfato forte / faz muita espuma', a.sulfate) +
+      chk('petrolatum', 'Uso produtos com petrolato/parafina/óleo mineral', a.petrolatum) +
+      chk('silicone', 'Uso silicone/óleo finalizador todo dia', a.silicone) +
+      chk('acidifier', 'Uso acidificante/ácido em casa com frequência', a.acidifier) +
+      chk('washDaily', 'Lavo o cabelo todo dia', a.washDaily) +
+      chk('heat', 'Chapinha/secador quente frequente sem proteção', a.heat) +
+      chk('seaPool', 'Mar/piscina frequente sem proteção', a.seaPool) + '</div>' +
+      '<div class="cc-card"><b style="color:#24103f">Histórico de químicas</b>' +
+      chk('bleach', 'Descoloração / mechas', a.bleach) + chk('permanentColor', 'Coloração permanente frequente', a.permanentColor) +
+      chk('homeStraightening', 'Progressiva/selagem feita em casa', a.homeStraightening) +
+      '<input id="cc-aq-homeStraighteningName" placeholder="Nome da progressiva de casa (se souber)" value="' + esc(a.homeStraighteningName || '') + '" style="width:100%;box-sizing:border-box;padding:10px;border:1px solid #e6cf8f;border-radius:11px;margin:4px 0">' +
+      chk('formaldehyde', 'Produto com formol/derivados', a.formaldehyde) +
+      chk('hene', 'Henê / guanidina / hidróxido', a.hene) +
+      chk('followsGuide', 'Sigo o guia home care do salão', a.followsGuide) + '</div>' +
+      '<div class="cc-card"><b style="color:#24103f">Diagnóstico do profissional</b><p style="color:#7a6a55;font-size:12px;margin:4px 0">Preenchido/ajustado pela equipe na avaliação.</p>' +
+      sel('resistance', 'Resistência do fio', [['', 'Não avaliado'], ['baixa', 'Baixa'], ['media', 'Média'], ['alta', 'Alta']], pro.resistance) +
+      sel('porosity', 'Porosidade', [['', 'Não avaliada'], ['baixa', 'Baixa'], ['media', 'Média'], ['alta', 'Alta']], pro.porosity) +
+      '<input id="cc-aq-incompatible" placeholder="Química incompatível (se houver)" value="' + esc(pro.incompatible || '') + '" style="width:100%;box-sizing:border-box;padding:10px;border:1px solid #e6cf8f;border-radius:11px;margin-top:8px">' +
+      '<details style="margin-top:10px"><summary style="color:#8a6d1f;font-weight:700;cursor:pointer">Tabela de pesos do cálculo</summary>' +
+      AURA_WEIGHTS.map(function (w) { return '<div class="cc-factor"><span>' + esc(w.label) + '<br><small>' + esc(w.note) + '</small></span><b>' + (w.weight > 0 ? '+' : '') + w.weight + '</b></div>'; }).join('') +
+      '<small style="color:#7a6a55">Pesos por categoria = estimativa transparente do salão, não composição da marca. A avaliação presencial manda.</small></details></div>' +
+      '<p id="cc-aq-error" role="alert" style="color:#b42318;font-weight:700"></p>' +
+      '<button class="cc-btn-gold" onclick="window.EDDU_CONCEITO_SAVE_AURA&&window.EDDU_CONCEITO_SAVE_AURA()">Salvar e ver minha Aura</button>' +
+      bottomBar(false) + '</div></div>';
+  }
+  window.EDDU_CONCEITO_SAVE_AURA = async function () {
+    var err = document.getElementById('cc-aq-error');
+    var bundle = clientBundle(window.__EDDU_CONCEITO_CLIENT || window.__EDDU_CLIENT_PREVIEW_ID || null);
+    var clientId = bundle.client && bundle.client.id;
+    if (!clientId || !window.EDDU_NEON_API) { if (err) err.textContent = 'Entre na sua conta para salvar o questionário — nesta prévia sem login nada é gravado.'; return; }
+    var v = function (id) { var e = document.getElementById('cc-aq-' + id); return e ? e.value : ''; };
+    var c = function (id) { var e = document.getElementById('cc-aq-' + id); return !!(e && e.checked); };
+    var payload = { kind: 'aura_questionnaire', answers: {
+      shampooBrand: v('shampooBrand'), washFrequency: v('washFrequency'), sulfate: c('sulfate'), petrolatum: c('petrolatum'), silicone: c('silicone'),
+      acidifier: c('acidifier'), washDaily: c('washDaily'), heat: c('heat'), seaPool: c('seaPool'),
+      bleach: c('bleach'), permanentColor: c('permanentColor'), homeStraightening: c('homeStraightening'),
+      homeStraighteningName: v('homeStraighteningName'), formaldehyde: c('formaldehyde'), hene: c('hene'), followsGuide: c('followsGuide') },
+      professional: { resistance: v('resistance'), porosity: v('porosity'), incompatible: v('incompatible') },
+      answered_at: new Date().toISOString() };
+    try {
+      var aq = auraQuestionnaire(bundle);
+      if (aq && aq.doc && aq.doc.id) await window.EDDU_NEON_API.update('terms', aq.doc.id, { payload: payload });
+      else await window.EDDU_NEON_API.insert('terms', { client_id: clientId, status: 'sent', sent_at: new Date().toISOString(), payload: payload });
+      if (window.toast) window.toast('Aura atualizada 💛');
+      if (window.openSheet) window.openSheet('conceitoCliente');
+      mountHomes(true);
+    } catch (e) { if (err) err.textContent = 'Erro real ao salvar: ' + (e && e.message || e); }
+  };
   function memoryView() {
     var d = data();
     var selected = window.__EDDU_CONCEITO_CLIENT || (arr(d.clients)[0] && d.clients[0].id) || null;
@@ -440,7 +601,7 @@
       (arr(d.clients).length ? arr(d.clients).map(function (c) { return '<option value="' + esc(c.id) + '"' + (String(c.id) === String(selected) ? ' selected' : '') + '>' + esc(c.name) + '</option>'; }).join('')
         : '<option>Nenhuma cliente no cadastro ainda</option>') + '</select>';
     if (!selected) return '<div class="cc-wrap"><div class="cc-client"><div class="cc-eyebrow">Transformação Capilar</div><div class="cc-title-serif">Linha do Tempo</div>' + picker +
-      '<div class="cc-card"><b>Sem clientes no Neon nesta prévia.</b><p style="color:#5c4a33">Em produção, escolha a cliente e veja aura, antes/depois e guia reais.</p></div></div></div>';
+      '<div class="cc-card"><b>Sem clientes nesta prévia.</b><p style="color:#5c4a33">Em produção, escolha a cliente e veja aura, antes/depois e guia reais.</p></div></div></div>';
     var bundle = clientBundle(selected);
     return '<div class="cc-wrap"><div class="cc-client"><div class="cc-eyebrow">Memória do Fio — ' + esc(firstName(bundle.client && bundle.client.name)) + '</div>' + picker +
       auraCard(bundle) + alertsHtml(bundle) + transformationHtml(bundle) + checklistHtml(bundle) +
@@ -510,6 +671,7 @@
     window.views.conceitoCliente = clientView;
     window.views.conceitoMemoria = memoryView;
     window.views.conceitoMarketing = marketingView;
+    window.views.conceitoAuraForm = auraFormView;
     var priorMore = window.views.more;
     if (typeof priorMore === 'function') window.views.more = function () {
       return '<div class="card" onclick="openSheet(\'conceitoCockpit\')" style="cursor:pointer;border:1.5px solid #d4af37"><b>🪷 Cockpit ED &amp; DU — conceito completo</b><p class="sub">Aura, memória do fio, agenda-rio, Orbe IA e dinheiro invisível</p></div>' + priorMore();
@@ -537,6 +699,42 @@
     if (rect.width === 0 || rect.height === 0) mountHomes(true);
   }, 1500);
 
+
+  /* Agenda automática: ao abrir e a cada 10 min com o app aberto, puxa o
+     calendário (endpoint idempotente, dedupe por UID no servidor). App
+     fechado não sincroniza — sem fingir: status e erro reais no cockpit. */
+  var lastSyncAt = 0, syncing = false;
+  async function autoSyncCalendar(force) {
+    if (syncing || !shouldAutoSync(lastSyncAt) && !force) return;
+    if (!window.EDDU_NEON_GET_ACCESS_TOKEN && !window.EDDU_NEON_REFRESH_SESSION) return;
+    syncing = true;
+    try {
+      var session = window.EDDU_NEON_REFRESH_SESSION ? await window.EDDU_NEON_REFRESH_SESSION() : null;
+      var token = window.EDDU_NEON_GET_ACCESS_TOKEN ? await window.EDDU_NEON_GET_ACCESS_TOKEN()
+        : (session && (session.session && session.session.token || session.token || session.access_token));
+      if (!token) return; // sem login: nada a sincronizar, sem erro falso
+      var res = await fetch('/api/agenda-approvals', { headers: { 'Authorization': 'Bearer ' + token }, credentials: 'same-origin' });
+      var out = await res.json().catch(function () { return {}; });
+      if (!res.ok || out.ok === false) throw new Error(out.message || out.error || ('Falha (' + res.status + ')'));
+      lastSyncAt = Date.now();
+      var ci = out.calendar_import || {};
+      var pending = arr(out.pending).length;
+      window.__EDDU_SYNC_STATUS = 'Agenda sincronizada às ' + fmtTime(new Date(lastSyncAt)) +
+        ' · próxima automática em 10 min' + (pending ? ' · ' + pending + ' pedido(s) aguardando aprovação' : ' · nenhum pedido novo') +
+        (ci.message ? ' · ' + ci.message : '');
+    } catch (e) {
+      window.__EDDU_SYNC_STATUS = 'Erro real na sincronização da agenda: ' + (e && e.message || e) + ' · nova tentativa em 10 min.';
+    } finally {
+      syncing = false;
+      var el = document.getElementById('cc-sync-status');
+      if (el) el.textContent = window.__EDDU_SYNC_STATUS;
+    }
+  }
+  window.EDDU_AUTO_SYNC_CALENDAR = autoSyncCalendar;
+  setTimeout(function () { autoSyncCalendar(false); }, 6000);
+  setInterval(function () { autoSyncCalendar(false); }, 60 * 1000);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) autoSyncCalendar(false); });
+
   // Checklist vivo: grava no payload do guia no Neon (sem tabela nova).
   document.addEventListener('change', async function (event) {
     var box = event.target && event.target.closest && event.target.closest('[data-cc-check]');
@@ -545,7 +743,7 @@
     var bundle = clientBundle(window.__EDDU_CLIENT_PREVIEW_ID || window.__EDDU_CONCEITO_CLIENT || null);
     var guide = latestGuide(bundle);
     if (!guide || String(guide.id) !== String(guideId) || !window.EDDU_NEON_API) {
-      if (window.toast) window.toast('Não consegui gravar no Neon agora — marcação não salva.');
+      if (window.toast) window.toast('Não consegui gravar agora — marcação não salva.');
       box.checked = !box.checked; return;
     }
     var payload = JSON.parse(JSON.stringify(guide.payload || {}));

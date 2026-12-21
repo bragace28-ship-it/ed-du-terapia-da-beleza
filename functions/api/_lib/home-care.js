@@ -8,7 +8,7 @@
    saída para a cliente — o conteúdo (catálogo do Carlos) fica no
    runtime master/runtime-home-care.js. */
 
-export const DOCUMENT_KINDS = ['home_care_guide', 'responsibility_term'];
+export const DOCUMENT_KINDS = ['home_care_guide', 'responsibility_term', 'aura_questionnaire'];
 
 const str = (v, max) => String(v == null ? '' : v).slice(0, max || 2000).trim();
 const httpsUrl = (v) => {
@@ -34,6 +34,9 @@ export function validateDocumentPayload(row) {
       if (item.image != null && item.image !== '' && !httpsUrl(item.image)) return 'GUIDE_ITEM_IMAGE_INVALID';
     }
     if (payload.sections != null && !Array.isArray(payload.sections)) return 'GUIDE_SECTIONS_INVALID';
+  }
+  if (payload.kind === 'aura_questionnaire') {
+    if (!payload.answers || typeof payload.answers !== 'object' || Array.isArray(payload.answers)) return 'AURA_ANSWERS_REQUIRED';
   }
   if (payload.kind === 'responsibility_term') {
     if (!str(payload.procedure, 300)) return 'TERM_PROCEDURE_REQUIRED';
@@ -77,6 +80,10 @@ export function clientSafeDocument(row) {
       id: str(s && s.id, 60), title: str(s && s.title, 160), body: str(s && s.body, 4000)
     })).filter((s) => s.title && s.body);
     safe.payload.notes = str(payload.notes, 2000);
+  } else if (kind === 'aura_questionnaire') {
+    safe.payload.answers = payload.answers && typeof payload.answers === 'object' ? payload.answers : {};
+    safe.payload.professional = payload.professional && typeof payload.professional === 'object' ? payload.professional : {};
+    safe.payload.answered_at = payload.answered_at || null;
   } else {
     safe.payload.title = str(payload.title, 200) || 'Termo de responsabilidade';
     safe.payload.client_name = str(payload.client_name, 160);
