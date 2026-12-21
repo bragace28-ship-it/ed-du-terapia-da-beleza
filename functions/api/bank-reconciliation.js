@@ -14,6 +14,7 @@ import {
   BANK_ACCOUNTS, CLASSIFICATIONS, validateStatementImport,
   matchEntries, entryState, computeHistoryAnalysis
 } from './_lib/bank-reconciliation.js';
+import { consolidateHistory, validateHistoricalCommand } from './_lib/historical-import.js';
 
 const json = (body, status = 200) => Response.json(body, { status, headers: { 'Cache-Control': 'no-store, private', 'Vary': 'Cookie, Authorization', 'X-Content-Type-Options': 'nosniff' } });
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -216,6 +217,94 @@ async function classifyEntry(sql, auth, body) {
   return rowToEntry(rows[0]);
 }
 
+/* ---------- Importação histórica (6 meses de extratos + faturas) ----------
+   O sistema confere sozinho e apresenta o resultado com selo; Carlos
+   só dá o sim final nos totais. Nada grava sem confirm=true. */
+async function loadInvoices(sql) {
+  try {
+    const rows = await sql`SELECT id,card_name,amount,due_at FROM public.card_invoices
+      WHERE status<>'Cancelada' ORDER BY due_at ASC LIMIT 200`;
+    return rows.map(r => ({ id: r.id, card_name: r.card_name, total: Number(r.amount), due_at: String(r.due_at).slice(0, 10) }));
+  } catch { return []; }
+}
+async function historicalConsolidation(sql, body) {
+  const files = Array.isArray(body?.files) ? body.files.slice(0, 40) : [];
+  if (!files.length) throw new Error('Selecione os arquivos de extrato do período.');
+  const dbInvoices = await loadInvoices(sql);
+  const bodyInvoices = Array.isArray(body?.invoices) ? body.invoices.slice(0, 60) : [];
+  const seen = new Set(dbInvoices.map(i => i.card_name + '|' + i.due_at + '|' + i.total));
+  const invoices = [...dbInvoices, ...bodyInvoices.filter(i => !seen.has(String(i.card_name) + '|' + String(i.due_at).slice(0, 10) + '|' + Number(i.total)))];
+  const result = consolidateHistory(files, invoices);
+  /* Quantas já existem no histórico guardado (período sobreposto). */
+  const keys = result.entries.map(e => e.dedupe_key);
+  let alreadyStored = 0;
+  if (keys.length) {
+    const rows = await sql`SELECT count(*)::int AS n FROM public.financial_transactions
+      WHERE type='bank_statement' AND metadata->>'dedupe_key' = ANY(${keys}::text[])`;
+    alreadyStored = rows[0]?.n || 0;
+  }
+  const { entries, ...summary } = result;
+  return { result, summary: { ...summary, already_stored: alreadyStored, new_entries: result.unique - alreadyStored } };
+}
+async function historicalImport(sql, auth, body) {
+  if (body?.confirm !== true) throw new Error('Importação histórica só grava com o seu sim final nos totais.');
+  const { result, summary } = await historicalConsolidation(sql, body);
+  const byAccount = new Map();
+  for (const entry of result.entries) {
+    if (!byAccount.has(entry.account)) byAccount.set(entry.account, []);
+    byAccount.get(entry.account).push(entry);
+  }
+  let inserted = 0, duplicates = 0;
+  for (const [account, entries] of byAccount) {
+    /* Reusa a importação existente (dedupe no banco); em lotes. */
+    for (let i = 0; i < entries.length; i += 1500) {
+      const part = await importStatement(sql, auth, {
+        account, filename: 'importacao-historica', entries: entries.slice(i, i + 1500)
+      });
+      inserted += part.inserted; duplicates += part.duplicates;
+    }
+  }
+  return { ...summary, inserted, duplicates: duplicates + result.duplicates_in_files };
+}
+async function historicalCommand(sql, auth, body) {
+  const from = clean(body?.from).slice(0, 10);
+  const to = clean(body?.to).slice(0, 10);
+  const rows = await sql`SELECT COALESCE(sum(amount),0)::numeric AS total, count(*)::int AS n
+    FROM public.financial_transactions
+    WHERE type='bank_statement' AND direction='in'
+      AND COALESCE(metadata->>'classification', category)='venda'
+      AND paid_at::date >= ${from}::date AND paid_at::date <= ${to}::date`;
+  const v = validateHistoricalCommand(body, { total: Number(rows[0]?.total || 0), count: rows[0]?.n || 0 });
+  const marker = v.marker;
+  const created = await sql`
+    WITH lock AS (SELECT pg_advisory_xact_lock(hashtext(${'eddu-' + marker}))),
+    existing AS (
+      SELECT id,total,created_at FROM public.commands CROSS JOIN lock
+      WHERE discount_reason=${marker} LIMIT 1
+    ), cmd AS (
+      INSERT INTO public.commands(client_id,professional_id,appointment_id,status,subtotal,discount,discount_reason,total,created_by)
+      SELECT NULL,NULL,NULL,'closed',${v.total},0,${marker},${v.total},${auth.id}
+      WHERE NOT EXISTS (SELECT 1 FROM existing)
+      RETURNING id,total,created_at
+    ), item AS (
+      INSERT INTO public.command_items(command_id,item_type,service_id,product_id,description,quantity,unit_price,professional_id,unit_cost,commission_percent)
+      SELECT id,'service',NULL,NULL,
+        ${'Vendas históricas consolidadas ' + v.from + ' a ' + v.to + ' (' + v.count + ' recebimentos dos extratos; comandas individuais a partir de 2027)'},
+        1,${v.total},NULL,0,0 FROM cmd RETURNING id
+    ), payment AS (
+      INSERT INTO public.payments(command_id,client_id,amount,method,gateway,status,paid_at,metadata)
+      SELECT id,NULL,${v.total},'Histórico consolidado','historico','PAID',(${v.to}::date + INTERVAL '12 hours'),
+        jsonb_build_object('kind','historical_consolidated','marker',${marker},'from',${v.from},'to',${v.to},'sales_count',${v.count})
+      FROM cmd RETURNING id
+    )
+    SELECT (SELECT row_to_json(e) FROM existing e) AS existing,
+           (SELECT row_to_json(c) FROM cmd c) AS created`;
+  const result = created[0] || {};
+  if (result.existing) return { duplicate: true, command: result.existing, ...v };
+  if (!result.created) throw new Error('Não foi possível gerar a comanda histórica.');
+  return { duplicate: false, command: result.created, ...v };
+}
+
 export async function onRequest({ request, env }) {
   const method = request.method.toUpperCase();
   if (!['GET', 'POST'].includes(method)) return json({ ok: false, error: 'METHOD_NOT_ALLOWED' }, 405);
@@ -229,6 +318,12 @@ export async function onRequest({ request, env }) {
     try { body = await request.json(); } catch { return json({ ok: false, error: 'INVALID_BODY' }, 400); }
     if (body.action === 'import') return json({ ok: true, import: await importStatement(sql, auth, body) }, 201);
     if (body.action === 'classify') return json({ ok: true, entry: await classifyEntry(sql, auth, body) });
+    if (body.action === 'historical_preview') {
+      const { summary } = await historicalConsolidation(sql, body);
+      return json({ ok: true, historical: summary });
+    }
+    if (body.action === 'historical_import') return json({ ok: true, historical: await historicalImport(sql, auth, body) }, 201);
+    if (body.action === 'historical_command') return json({ ok: true, historical_command: await historicalCommand(sql, auth, body) }, 201);
     return json({ ok: false, error: 'Ação desconhecida.' }, 400);
   } catch (error) {
     const message = String(error?.message || error);

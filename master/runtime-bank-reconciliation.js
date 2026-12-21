@@ -24,7 +24,7 @@ var ACCOUNTS=['Nubank','PagBank','PicPay'];
 var CLASSIFICATIONS=[['venda','Venda/recebimento'],['despesa','Despesa'],['transferencia','Transferência entre contas'],['taxa','Taxa/tarifa'],['rendimento','Rendimento'],['outro','Outro']];
 var state=window.__EDDU_BANK_UI=window.__EDDU_BANK_UI||{
   account:'Todas',reference:new Date().toISOString().slice(0,10),
-  loaded:false,loading:false,error:'',history:null,review:null
+  loaded:false,loading:false,error:'',history:null,review:null,historical:null,historicalFiles:null
 };
 
 /* ---------- Parser do extrato (puro; espelho de
@@ -441,6 +441,119 @@ function historySection(){
   }
   return html+'</section>';
 }
+/* ---------- Importação histórica: o sistema confere sozinho ---------- */
+function historicalSection(){
+  var h=state.historical;
+  var html='<section class="eddu-bank-upload"><b>🗂 Importação histórica — últimos 6 meses</b>'
+    +'<p class="sub">Selecione de uma vez os extratos dos últimos ~6 meses e as faturas de cartão dos últimos ~3 meses. O sistema lê, confere soma, duplicidades, transferências e fatura paga sozinho — você só dá o sim final nos totais. Exceção real é o único chamado.</p>'
+    +'<label>Extratos e faturas (vários arquivos)<input id="edduHistFiles" type="file" multiple accept=".ofx,.csv,.txt,application/pdf,image/*"></label>'
+    +'<label for="edduHistPdfPassword">Senha do PDF (só se algum arquivo pedir)</label>'
+    +'<input id="edduHistPdfPassword" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Digite a senha do PDF">'
+    +'<button class="btn primary full" id="edduHistStart" onclick="edduHistStart()">🔎 Ler e conferir tudo</button>'
+    +'<div id="edduHistStatus" class="sub" role="status"></div>';
+  if(h){
+    html+='<div class="'+(h.checked?'eddu-bank-empty':'eddu-bank-error')+'"><b>'+esc(h.seal)+'</b></div>'
+      +'<div class="eddu-bank-summary"><span>Período <b>'+(h.period?datePt(h.period.from)+' a '+datePt(h.period.to):'—')+'</b></span>'
+      +'<span>'+h.unique+' movimentação(ões) únicas</span>'
+      +'<span>Já guardadas <b>'+(h.already_stored||0)+'</b></span>'
+      +'<span>Novas <b>'+(h.new_entries||0)+'</b></span></div>'
+      +'<div class="eddu-bank-grid">'
+      +'<div><small>Vendas do período</small><b>'+money(h.totals.sales)+'</b><span>'+h.totals.sales_count+' recebimento(s)</span></div>'
+      +'<div><small>Entrou / saiu</small><b>'+money(h.totals.in)+' / '+money(h.totals.out)+'</b><span>sem transferências e sem fatura paga duplicada</span></div>'
+      +'<div><small>Resultado</small><b>'+money(h.totals.net)+'</b><span>faturas pagas casadas: '+h.totals.invoice_payments_matched+' ('+money(h.totals.invoice_payments_total)+')</span></div>'
+      +'<div><small>Duplicidades evitadas</small><b>'+((h.duplicates_in_files||0)+(h.already_stored||0))+'</b><span>períodos sobrepostos não duplicam</span></div>'
+      +'</div>'
+      +(h.by_month&&h.by_month.length?'<h3>Mês a mês</h3>'+h.by_month.map(function(m){
+        return '<div class="eddu-bank-row"><span>'+esc(monthLabel(m.month))+' · vendas '+money(m.sales)+'</span><b>'+signedMoney(m.net)+'</b></div>';
+      }).join(''):'')
+      +(h.exceptions&&h.exceptions.length?'<h3>⚠ Só isto precisa da sua decisão</h3>'+h.exceptions.map(function(e){
+        return '<div class="eddu-bank-row warn"><span>'+esc(e.message)+'</span></div>';
+      }).join(''):'')
+      +'<div id="edduHistError"></div>'
+      +'<button class="btn primary full" onclick="edduHistConfirm()">✓ Sim, guardar o histórico conferido</button>'
+      +(h.period?'<button class="btn full" onclick="edduHistCommand()">🧾 Gerar comanda histórica única ('+money(h.totals.sales)+')</button>'
+        +'<p class="sub">Uma comanda só, marcada histórica/consolidada, com o total das vendas do período para o caixa bater. Comandas de verdade, cliente a cliente, a partir de 2027.</p>':'');
+  }
+  return html+'</section>';
+}
+function guessAccount(filename,text){
+  var hay=normalizeDescription(filename+' '+String(text||'').slice(0,2000));
+  if(hay.includes('pagbank'))return 'PagBank';
+  if(hay.includes('picpay'))return 'PicPay';
+  return 'Nubank';
+}
+function invoiceFromText(filename,text){
+  var raw=String(text||'');
+  if(!/fatura/i.test(raw))return null;
+  var totalMatch=raw.match(/(?:total da fatura|valor total|total a pagar)[^\d]{0,40}([\d.]+,\d{2})/i);
+  var dueMatch=raw.match(/(?:vencimento|vence em)[^\d]{0,30}(\d{1,2}\/\d{1,2}\/\d{4})/i);
+  if(!totalMatch||!dueMatch)return null;
+  var card=/picpay/i.test(filename+raw)?'PicPay':/pagbank/i.test(filename+raw)?'PagBank':/nubank/i.test(filename+raw)?'Nubank':'Cartão';
+  return {card_name:card,total:parseAmountToken(totalMatch[1]),due_at:parseDateToken(dueMatch[1])};
+}
+window.edduHistStart=async function(){
+  var input=$('edduHistFiles');
+  var files=input&&input.files?Array.from(input.files):[];
+  var status=function(t){var el=$('edduHistStatus');if(el)el.textContent=t||'';};
+  if(!files.length){toast('Selecione os extratos e faturas do período.');return;}
+  var passwordEl=$('edduHistPdfPassword');
+  var pdfPassword=passwordEl?String(passwordEl.value||''):'';
+  var btn=$('edduHistStart');if(btn)btn.disabled=true;
+  try{
+    var payloadFiles=[],invoices=[],unread=[];
+    for(var i=0;i<files.length;i++){
+      status('Lendo e conferindo '+(i+1)+' de '+files.length+': '+files[i].name);
+      var text=await extractText(files[i],isPdfFile(files[i])?pdfPassword:'');
+      var parsed=edduStatementParse(text,files[i].name);
+      if(parsed.entries.length){
+        var account=guessAccount(files[i].name,text);
+        payloadFiles.push({account:account,filename:files[i].name,entries:parsed.entries.map(function(e){
+          return Object.assign({},e,{classification:suggestClassification(account,e)});
+        })});
+      }else{
+        var invoice=invoiceFromText(files[i].name,text);
+        if(invoice&&invoice.total&&invoice.due_at)invoices.push(invoice);
+        else unread.push(files[i].name);
+      }
+    }
+    if(!payloadFiles.length)throw new Error('Nenhum extrato legível nos arquivos. Exporte em OFX/CSV ou PDF do banco.');
+    state.historicalFiles={files:payloadFiles,invoices:invoices};
+    var res=await api('/api/bank-reconciliation','POST',Object.assign({action:'historical_preview'},state.historicalFiles));
+    state.historical=res.historical;
+    if(typeof window.render==='function')window.render('bankReconciliation');
+    toast(unread.length?'Conferido. Não consegui ler: '+unread.join(', '):'Histórico conferido pelo sistema. Confira os totais e dê o sim.');
+  }catch(error){
+    status(String(error?.message||error));
+    toast(String(error?.message||error));
+  }finally{
+    pdfPassword='';if(passwordEl)passwordEl.value='';
+    if(btn)btn.disabled=false;
+  }
+};
+window.edduHistConfirm=async function(){
+  if(!state.historicalFiles){toast('Leia e confira os arquivos primeiro.');return;}
+  try{
+    var res=await api('/api/bank-reconciliation','POST',Object.assign({action:'historical_import',confirm:true},state.historicalFiles));
+    state.historical=res.historical;
+    state.loaded=false;
+    toast('Histórico guardado: '+res.historical.inserted+' nova(s), '+res.historical.duplicates+' duplicidade(s) evitada(s).');
+    await load(true);
+  }catch(error){toast('Não foi possível guardar o histórico: '+String(error?.message||error));}
+};
+window.edduHistCommand=async function(){
+  var h=state.historical;
+  if(!h||!h.period){toast('Confira o histórico primeiro.');return;}
+  try{
+    var res=await api('/api/bank-reconciliation','POST',{
+      action:'historical_command',confirm:true,from:h.period.from,to:h.period.to
+    });
+    var c=res.historical_command;
+    toast(c.duplicate
+      ?'Comanda histórica deste período já existia ('+money(c.total)+') — não duplicou.'
+      :'Comanda histórica única gerada: '+money(c.total)+' de '+c.count+' recebimento(s). Caixa batendo.');
+    state.loaded=false;await load(true);
+  }catch(error){toast(String(error?.message||error));}
+};
 function bankView(){
   if(!state.loaded&&!state.loading)setTimeout(function(){load(true);},0);
   return '<div class="eddu-bank"><header><h2>🏦 Conciliação bancária e histórico</h2>'
@@ -456,6 +569,7 @@ function bankView(){
     +'<div id="edduBankStatus" class="sub" role="status"></div>'
     +'</section>'
     +reviewSection()
+    +historicalSection()
     +'<section class="eddu-bank-controls"><b>Consultar histórico</b>'
     +'<div class="eddu-bank-segments">'+['Todas'].concat(ACCOUNTS).map(function(a){
       return '<button type="button" class="'+(state.account===a?'active':'')+'" onclick="edduBankSetAccount(\''+a+'\')">'+a+'</button>';
