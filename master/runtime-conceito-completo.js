@@ -138,16 +138,22 @@
   /* Precisão (21/12, refazer): escala compacta da tela do celular na imagem
      conceito — fontes pequenas, full-bleed, sem moldura creme. */
   style.textContent =
-    '.cc-wrap{box-sizing:border-box;max-width:100%;overflow-x:hidden;font-family:-apple-system,"Segoe UI",Arial,Helvetica,sans-serif;font-size:13px;line-height:1.35}' +
+    '.cc-wrap{box-sizing:border-box;max-width:100%;min-height:100%;overflow-x:hidden;font-family:-apple-system,"Segoe UI",Arial,Helvetica,sans-serif;font-size:13px;line-height:1.35}' +
     '.cc-wrap *{box-sizing:border-box}' +
     '.cc-serif{font-family:' + SERIF + '}' +
     /* homes full-bleed: mata aspect-ratio/moldura da arte antiga */
     '#professional.cc-home-pro,#client.cc-home-client{height:100dvh!important;aspect-ratio:auto!important;overflow:hidden!important;background:#160826!important}' +
+    '#professional.cc-home-pro.active,#client.cc-home-client.active{position:fixed!important;inset:0!important;z-index:40;width:100%!important}' +
     '#client.cc-home-client{background:#fbf3df!important}' +
-    '#professional.cc-home-pro>.eddu-gold-scroll,#client.cc-home-client>.eddu-gold-scroll{height:100%;overflow-y:auto;padding:0!important;gap:0!important;scrollbar-width:none}' +
-    '#professional.cc-home-pro>.eddu-gold-scroll::-webkit-scrollbar,#client.cc-home-client>.eddu-gold-scroll::-webkit-scrollbar{display:none}' +
+    '#professional.cc-home-pro .v21-stage,#client.cc-home-client .v21-stage,#professional.cc-home-pro #eddu-old-home,#client.cc-home-client #eddu-old-home{height:100%!important;width:100%!important;max-width:none!important;aspect-ratio:auto!important;padding:0!important;margin:0!important}' +
+    '#professional.cc-home-pro #eddu-lotus-asset,#professional.cc-home-pro .eddu-identity-greeting,#client.cc-home-client .client-bottom-nav-v20,#client.cc-home-client .eddu-identity-points,#client.cc-home-client .v44-header-actions{display:none!important}' +
+    'body:has(#client.cc-home-client.active) #eddu-client-assistant-fab{display:none!important}' +
+    '#professional.cc-home-pro .eddu-gold-scroll,#client.cc-home-client .eddu-gold-scroll{height:100%;overflow-y:auto;padding:0!important;gap:0!important;scrollbar-width:none;background:none!important}' +
+    '#professional.cc-home-pro .eddu-gold-scroll::-webkit-scrollbar,#client.cc-home-client .eddu-gold-scroll::-webkit-scrollbar{display:none}' +
     /* cliente marfim/creme compacto */
     '.cc-client{background:linear-gradient(175deg,#fffdf7,#fdf6e7 55%,#f9edd2);min-height:100%;padding:14px 16px 76px;color:#2a1245}' +
+    '.cc-rolebar{display:flex;gap:6px;align-items:center;margin-bottom:10px}.cc-rolebar button{border:1px solid rgba(201,162,39,.55);background:rgba(255,255,255,.06);color:#e8c766;border-radius:999px;padding:4px 12px;font-size:10.5px;font-weight:700;cursor:pointer}.cc-rolebar button.on{background:linear-gradient(180deg,#f3d27a,#c9a227);color:#24103f}.cc-rolebar .cc-signin{margin-left:auto}' +
+    '.cc-client .cc-rolebar button{background:#fffaf0;color:#8a6d1f}.cc-client .cc-rolebar button.on{background:linear-gradient(180deg,#f3d27a,#c9a227);color:#24103f}' +
     '.cc-hello{display:flex;align-items:center;gap:10px}.cc-hello img,.cc-avatar{width:38px;height:38px;border-radius:50%;object-fit:cover;border:1.5px solid #c9a227;background:radial-gradient(circle at 35% 30%,#fff3c4,#c9a227);display:flex;align-items:center;justify-content:center;font-size:16px;color:#2a1245;flex:none}' +
     '.cc-hello h2{font-family:' + SERIF + ';font-size:15.5px;margin:0;font-weight:600;color:#24103f}.cc-hello p{margin:1px 0 0;color:#8a7a5f;font-size:11px}' +
     '.cc-hello-icons{margin-left:auto;display:flex;gap:14px;color:#5c4a33}.cc-hello-icons svg{width:17px;height:17px}' +
@@ -346,6 +352,8 @@
     var level = points == null ? '' : points >= 3000 ? 'Nível Platina' : points >= 1000 ? 'Nível Ouro' : 'Nível Lótus';
     var toNext = points == null ? null : points >= 3000 ? 0 : (points >= 1000 ? 3000 - points : 1000 - points);
     return '<div class="cc-wrap"><div class="cc-client">' +
+      '<div class="cc-rolebar"><button onclick="switchRole(\'professional\');window.EDDU_CONCEITO_HOME&&window.EDDU_CONCEITO_HOME(true)">Profissional</button><button class="on">Cliente</button>' +
+      '<button class="cc-signin" onclick="window.__EDDU_NEON_AUTH_REQUIRED&&window.__EDDU_NEON_AUTH_REQUIRED()">Entrar</button></div>' +
       '<div class="cc-hello">' + (photo ? '<img src="' + esc(photo) + '" alt="">' : '<div class="cc-avatar" style="color:#7a5c14">' + icon('lotus') + '</div>') +
       '<div><h2>' + greet + ', ' + esc(name) + '</h2><p>Seu ritual de beleza começa agora.</p></div>' +
       '<div class="cc-hello-icons">' + icon('search') + icon('bell') + '</div></div>' +
@@ -381,6 +389,8 @@
     var ratings = arr(d.reviews || d.ratings).map(function (r) { return num(r.rating || r.stars); }).filter(Boolean);
     var avgRating = ratings.length ? (ratings.reduce(function (s, x) { return s + x; }, 0) / ratings.length) : null;
     return '<div class="cc-wrap"><div class="cc-cockpit">' +
+      '<div class="cc-rolebar"><button class="on">Profissional</button><button onclick="switchRole(\'client\');window.EDDU_CONCEITO_HOME&&window.EDDU_CONCEITO_HOME(true)">Cliente</button>' +
+      '<button class="cc-signin" onclick="window.__EDDU_NEON_AUTH_REQUIRED&&window.__EDDU_NEON_AUTH_REQUIRED()">Entrar</button></div>' +
       '<div class="cc-cock-head"><div><div class="cc-eyebrow">Cockpit Profissional</div><h2>Olá, Equipe ED &amp; DU</h2><p class="cc-sub">Sua agenda inteligente de hoje.</p></div>' +
       '<div class="cc-cock-avatar">' + icon('lotus') + '</div></div>' +
       '<div class="cc-dark-card"><div style="display:flex;justify-content:space-between;align-items:center"><span class="cc-eyebrow">Agenda Inteligente</span><span class="cc-chip ia">Hoje · ' + esc(fmtDay(new Date())) + ' ✦</span></div>' +
@@ -472,10 +482,21 @@
       var scroll = section && section.querySelector('.eddu-gold-scroll');
       if (!scroll) return;
       section.classList.add(cfg[1]);
-      /* home antiga completamente oculta: só o conceito aparece */
-      Array.prototype.forEach.call(section.children, function (child) {
-        if (child !== scroll) child.style.display = 'none';
-      });
+      /* Home antiga oculta sem apagar o conceito: o scroll vive dentro de
+         .v21-stage > #eddu-old-home, então esconder os filhos diretos da
+         seção escondia o próprio palco (tela roxa vazia sem login, 21/12).
+         Sobe do scroll até a seção: garante cada ancestral visível e
+         esconde só os irmãos fora do caminho. */
+      var node = scroll;
+      while (node && node !== section) {
+        if (node.style && node.style.display === 'none') node.style.display = '';
+        var parent = node.parentElement;
+        if (parent) Array.prototype.forEach.call(parent.children, function (child) {
+          if (child !== node) child.style.display = 'none';
+        });
+        node = parent;
+      }
+      scroll.style.display = '';
       scroll.innerHTML = cfg[2]();
     });
   }
@@ -507,6 +528,14 @@
   setTimeout(install, 500); setTimeout(install, 2000);
   setTimeout(function () { mountHomes(false); }, 4000);
   setTimeout(function () { mountHomes(false); }, 9000);
+  /* Guarda anti-tela-vazia: se outro runtime re-esconder o palco da home
+     ativa (ex.: ao dispensar o login), remonta o conceito na hora. */
+  if (document.querySelector) setInterval(function () {
+    var active = document.querySelector('#professional.active .cc-cockpit, #client.active .cc-client');
+    if (!active) return;
+    var rect = active.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) mountHomes(true);
+  }, 1500);
 
   // Checklist vivo: grava no payload do guia no Neon (sem tabela nova).
   document.addEventListener('change', async function (event) {
