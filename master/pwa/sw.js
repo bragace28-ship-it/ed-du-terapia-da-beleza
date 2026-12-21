@@ -95,3 +95,29 @@ self.addEventListener('fetch', function (event) {
   }
   /* Qualquer outra coisa: rede normal, sem cache. */
 });
+
+/* Alertas do salão (21/12/2026): tocar na notificação abre o app na
+   central de alertas. Push com app fechado exige servidor de envio
+   (VAPID) fora do plano gratuito atual — o handler de push fica pronto
+   e honesto: se um dia houver servidor, ele mostra; hoje quem avisa é
+   o app aberto/instalado, e a tela diz esse limite. */
+self.addEventListener('notificationclick', function (event) {
+  event.notification.close();
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (clients) {
+      for (var i = 0; i < clients.length; i++) {
+        if ('focus' in clients[i]) return clients[i].focus();
+      }
+      return self.clients.openWindow('/');
+    })
+  );
+});
+self.addEventListener('push', function (event) {
+  var payload = {};
+  try { payload = event.data ? event.data.json() : {}; } catch (e) { payload = {}; }
+  var title = payload.title || 'ED & DU — precisa de você';
+  event.waitUntil(self.registration.showNotification(title, {
+    body: payload.body || 'Abra o app para ver o que depende de você.',
+    icon: '/icon-192.png', badge: '/icon-192.png', tag: 'eddu-alertas'
+  }));
+});
