@@ -23,7 +23,7 @@ ok('fluxo status traduzido', fluxo.includes("in_progress: 'Em atendimento'"));
 ok('fluxo só 3 bancos', fluxo.includes('Stripe|InfinitePay|Asaas'));
 ok('fluxo link válido feedback', fluxo.includes('Link ') && fluxo.includes('válido'));
 ok('fluxo comanda aberta em recebíveis', fluxo.includes('Comandas abertas a receber'));
-ok('fluxo meta unificada 7.000', fluxo.includes('meta base R$ 7.000,00'));
+ok('fluxo meta única sem inventar', !fluxo.includes('meta base R$ 7.000,00') && fluxo.includes('Meta única'));
 ok('build registra runtime fluxo', build.split('runtime-fluxo-fluido.js').length >= 3);
 console.log(`smoke-fluxo-fluido: ${pass}/${pass + fail} PASS`);
 process.exit(fail ? 1 : 0);

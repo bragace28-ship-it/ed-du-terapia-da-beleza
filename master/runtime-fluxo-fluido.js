@@ -32,8 +32,9 @@
     [/Consentimento informado e risco compartilhado:[\s\S]*/, 'Ela lê e assina no app.'],
     [/Monte o guia no padrão da casa[\s\S]*/, 'Guia e termo ficam no documento da cliente.'],
     [/Registros reais do Neon\. Quem indica recebe[\s\S]*/, 'Quem indica ganha +100 pontos após o uso validado.'],
-    [/sem meta definida ainda/, 'meta base R$ 7.000,00 (mesma do cockpit)'],
-    [/— defina sua meta/, 'meta base R$ 7.000,00']
+    /* Meta única (21/12/2026): mês anterior real + 10% no cockpit, no
+       Financeiro e aqui. Sem mês anterior, "sem meta" — nenhum
+       R$ 7.000 inventado (regra dura: sem número fictício). */
   ];
 
   function clean(root) {

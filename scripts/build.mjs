@@ -90,6 +90,7 @@ const validationFiles=[
   'master/runtime-auditoria-modulos.js',
   'master/runtime-orcamento-pdf.js',
   'master/runtime-conceito-completo.js',
+  'master/runtime-gestao-alertas.js',
   'master/runtime-viva.js',
   'master/runtime-fluxo-fluido.js',
   'functions/api/webhooks/asaas.js',
@@ -173,6 +174,7 @@ const runtimeFiles=[
   'master/runtime-auditoria-modulos.js',
   'master/runtime-orcamento-pdf.js',
   'master/runtime-conceito-completo.js',
+  'master/runtime-gestao-alertas.js',
   'master/runtime-fluxo-fluido.js',
   'master/runtime-viva.js'
 ];

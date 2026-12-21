@@ -494,9 +494,10 @@
       return isPaidStatus(c.status) && inRange(c.paid_at || c.closed_at || c.updated_at || c.created_at);
     }).reduce(function (n, c) { return n + num(c.total != null ? c.total : c.subtotal); }, 0);
   }
-  /* Desempenho Comercial mensal (regra da home dourada): meta = mês
-     anterior + 10%, base R$ 7.000 no primeiro mês; vendas pelo critério
-     pago. Stats hoje/semana dos dados reais; avaliação só do Google. */
+  /* Desempenho Comercial mensal: meta ÚNICA do salão = mês anterior
+     real + 10%, critério pago — o mesmo do Financeiro/gestão
+     (21/12/2026). Sem venda real no mês anterior, meta null: nenhum
+     R$ 7.000 inventado. Stats hoje/semana dos dados reais. */
   function performanceStats(d, now, rating) {
     d = d || {}; now = now || new Date();
     var today = dayKey(now);
@@ -511,8 +512,7 @@
     }) || arr(d.financialTransactions).some(function (x) {
       return x.direction === 'in' && isPaidStatus(x.status) && dayKey(x.paid_at || x.created_at) && dayKey(x.paid_at || x.created_at) < monthStart;
     });
-    var meta = !hasHistory && prevSales <= 0 ? 7000 : Math.round(prevSales * 1.10);
-    if (!(meta > 0)) meta = 7000;
+    var meta = prevSales > 0 ? Math.round(prevSales * 1.10) : null;
     var weekStartDate = new Date(now); weekStartDate.setHours(0, 0, 0, 0);
     weekStartDate.setDate(weekStartDate.getDate() - weekStartDate.getDay());
     var weekStart = dayKey(weekStartDate);
@@ -524,7 +524,7 @@
       if (k && k >= weekStart && k <= today && a.client_id) weekClients[String(a.client_id)] = true;
     });
     return { monthSales: monthSales, prevSales: prevSales, meta: meta,
-      pct: Math.min(100, Math.round(monthSales / meta * 100)),
+      pct: meta ? Math.min(100, Math.round(monthSales / meta * 100)) : null,
       todayAppts: todayAppts, weekClients: Object.keys(weekClients).length,
       weekRevenue: paidInRange(d, weekStart, today),
       rating: rating ? String(rating).replace('.', ',') : null };
@@ -1309,9 +1309,12 @@
       '<button type="button" class="cc-btn-gold" style="background:rgba(255,255,255,.06);border:1px solid rgba(201,162,39,.55);color:#f3d27a;box-shadow:none" onclick="openSheet(\'agenda\')">Abrir agenda completa</button></div>' +
       '<button type="button" class="cc-perf" onclick="openSheet(\'performance\')" aria-label="Abrir Desempenho Comercial">' +
       '<span class="cc-eyebrow">Comando Inteligente · Desempenho Comercial</span>' +
-      '<span style="display:flex;justify-content:space-between;gap:10px;align-items:baseline;margin-top:4px"><b style="font-family:' + SERIF + ';font-size:16px;color:#fff">Meta do mês: ' + money(perf.meta) + '</b><b style="color:#5ee39a">' + perf.pct + '%</b></span>' +
-      '<span class="cc-bar" style="display:block"><i style="width:' + perf.pct + '%"></i></span>' +
-      '<span style="color:#b7a3d9;font-size:11px;display:block;margin-top:6px">' + perf.pct + '% da meta atingida (' + money(perf.monthSales) + ' vendido no mês, critério pago · meta = mês anterior + 10%, base R$ 7.000)</span></button>' +
+      (perf.meta
+        ? '<span style="display:flex;justify-content:space-between;gap:10px;align-items:baseline;margin-top:4px"><b style="font-family:' + SERIF + ';font-size:16px;color:#fff">Meta do mês: ' + money(perf.meta) + '</b><b style="color:#5ee39a">' + perf.pct + '%</b></span>' +
+          '<span class="cc-bar" style="display:block"><i style="width:' + perf.pct + '%"></i></span>' +
+          '<span style="color:#b7a3d9;font-size:11px;display:block;margin-top:6px">' + perf.pct + '% da meta atingida (' + money(perf.monthSales) + ' vendido no mês, critério pago · meta = mês anterior + 10%)</span>'
+        : '<span style="display:flex;justify-content:space-between;gap:10px;align-items:baseline;margin-top:4px"><b style="font-family:' + SERIF + ';font-size:16px;color:#fff">Meta do mês: ainda sem meta</b></span>' +
+          '<span style="color:#b7a3d9;font-size:11px;display:block;margin-top:6px">' + money(perf.monthSales) + ' vendido no mês (critério pago). A meta nasce do mês anterior real + 10% — sem mês anterior, nenhuma meta é inventada.</span>') + '</button>' +
       '<div class="cc-stats">' +
       '<div class="cc-stat"><b>' + perf.todayAppts + '</b><small>Atendimentos hoje</small></div>' +
       '<div class="cc-stat"><b>' + perf.weekClients + '</b><small>Clientes esta semana</small></div>' +
