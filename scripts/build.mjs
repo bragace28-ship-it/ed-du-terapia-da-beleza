@@ -91,6 +91,7 @@ const validationFiles=[
   'master/runtime-orcamento-pdf.js',
   'master/runtime-conceito-completo.js',
   'master/runtime-viva.js',
+  'master/runtime-fluxo-fluido.js',
   'functions/api/webhooks/asaas.js',
   'functions/api/webhooks/pagbank.js',
   'functions/api/webhooks/picpay.js',
@@ -172,6 +173,7 @@ const runtimeFiles=[
   'master/runtime-auditoria-modulos.js',
   'master/runtime-orcamento-pdf.js',
   'master/runtime-conceito-completo.js',
+  'master/runtime-fluxo-fluido.js',
   'master/runtime-viva.js'
 ];
 const runtimeBlocks=[];
