@@ -293,5 +293,49 @@ check('senha do PDF continua só no aparelho',
   ocrSource.includes('options.password=pdfPassword') && ocrSource.includes("passwordEl.value=''"));
 check('trava soma×total continua', ocrSource.includes('forceDivergence') && ocrSource.includes('A soma NÃO fecha com o total da fatura'));
 
+
+/* PicPay (fixture sintética derivada do layout real 12/2026, valores
+   inventados): duas colunas fundidas numa linha, encargos datados
+   (juros/IOF/multa) compondo o total, IOF repetido legítimo,
+   pagamento de fatura fora da soma, crédito saldoparc e estorno
+   compondo, limite de saque e total geral fora. */
+const picpay = parse([
+  'PicPay Mastercard BLACK',
+  'Vencimento: 20/01/2027 | Fechamento: 14/01/2027',
+  'Total da fatura R$ 1.000,00',
+  '25/12 IOF ADICIONAL PARCELADO 2,00',
+  'Tarifas',
+  'Transações Nacionais',
+  'Data Estabelecimento Valor (R$)',
+  '10/12 LOJA TESTE UM 400,00 11/12 LOJA TESTE DOIS 300,00',
+  '12/12 JUROS CREDITO ROTATIVO 50,00',
+  '12/12 MULTA POR ATRASO 20,00',
+  '25/12 IOF ADICIONAL PARCELADO 2,00',
+  '25/12 IOF ADICIONAL PARCELADO 2,00',
+  '13/12 ENTRADA PARCELAMENTO A 200,00',
+  '14/12 PAGAMENTO DE FATURA -500,00',
+  '14/12 CREDITO SALDOPARC AUT -100,00',
+  '15/12 ESTORNO LOJA TESTE -26,00',
+  '15/12 MERCADO TESTE 150,00',
+  'Subtotal dos lançamentos 1.126,00',
+  'Total geral dos lançamentos 1.126,00',
+  'Total parcelado - próximas faturas',
+  'Valor consolidado das parcelas futuras R$ 300,00 Saques R$ 2.728,00'
+].join('\n'), 'PicPay_Fatura_teste.pdf');
+check('picpay: layout reconhecido', picpay.layout_recognized === true && picpay.card_name === 'PicPay', picpay.card_name);
+check('picpay: vencimento', picpay.due_at === '2027-01-20', String(picpay.due_at));
+check('picpay: total explícito', eq(picpay.total, 1000) && picpay.total_explicit === true, String(picpay.total));
+check('picpay: soma fecha com o total', eq(picpay.divergence, 0), String(picpay.divergence));
+check('picpay: duas colunas separadas', picpay.purchases.some(p => eq(p.amount, 400)) && picpay.purchases.some(p => eq(p.amount, 300)),
+  JSON.stringify(picpay.purchases.map(p => p.amount)));
+check('picpay: encargos datados dentro', [50, 20].every(v => picpay.purchases.some(p => eq(p.amount, v))));
+check('picpay: IOF repetido legítimo 3x', picpay.purchases.filter(p => eq(p.amount, 2)).length === 3,
+  JSON.stringify(picpay.purchases.map(p => p.amount)));
+check('picpay: pagamento fora da soma', picpay.excluded.length === 1 && eq(picpay.excluded[0].amount, -500),
+  JSON.stringify(picpay.excluded));
+check('picpay: crédito saldoparc e estorno compondo', picpay.purchases.some(p => eq(p.amount, -100)) && picpay.purchases.some(p => eq(p.amount, -26)));
+check('picpay: limite de saque fora', !picpay.purchases.some(p => eq(p.amount, 2728)));
+check('picpay: compras positivas', picpay.purchases.filter(p => p.kind === 'compra').every(p => p.amount > 0));
+
 console.log('\nsmoke-fatura-bancos: ' + passed + ' PASS, ' + failed + ' FAIL');
 process.exit(failed ? 1 : 0);
