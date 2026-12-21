@@ -4,7 +4,7 @@
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import {
-  parseOFX, parseCSV, parseStatementText, detectAndParseStatement,
+  parseOFX, parseCSV, parseStatementText, detectAndParseStatement, parseNubankStatementText,
   dedupeKey, suggestClassification, validateStatementImport,
   matchEntries, entryState, computeHistoryAnalysis
 } from '../functions/api/_lib/bank-reconciliation.js';
@@ -167,6 +167,26 @@ check('análise: maior saída é o aluguel', a.top_expenses[0].description.inclu
 check('análise: por dia presente', a.by_day.length >= 3 && a.by_day[0].date >= a.by_day[1].date);
 const empty = computeHistoryAnalysis([], '2026-12-14');
 check('análise vazia honesta', empty.current.in === 0 && empty.total_entries === 0 && empty.by_account.every(x => x.last_balance === null));
+
+/* Extrato PDF Nubank SINTÉTICO (layout dia + entradas/saídas, sem sinal) */
+const nubankPdf = [
+  'Movimentações',
+  '23 OUT 2026 Total de entradas + 190,00',
+  'Transferência recebida pelo Pix CLIENTE TESTE 190,00',
+  'Total de saídas - 482,83',
+  'Transferência enviada pelo Pix PICPAY INSTITUICAO DE PAGAMENTO S A 482,83',
+  'Saldo do dia 0,00',
+  '24 OUT 2026 Total de entradas + 291,83',
+  'Crédito em conta 291,83',
+  'Saldo final do período 0,00'
+].join('\n');
+const parsedNu = parseNubankStatementText(nubankPdf);
+check('nubank-pdf: 3 movimentações', parsedNu.entries.length === 3, JSON.stringify(parsedNu.entries));
+check('nubank-pdf: sinais entrada/saída/crédito', eq(parsedNu.entries[0].amount, 190) && eq(parsedNu.entries[1].amount, -482.83) && eq(parsedNu.entries[2].amount, 291.83));
+check('nubank-pdf: datas do cabeçalho do dia', parsedNu.entries[0].date === '2026-10-23' && parsedNu.entries[2].date === '2026-10-24');
+check('nubank-pdf: detectado pelo detectAndParse', detectAndParseStatement(nubankPdf, 'extrato.pdf').format === 'nubank-pdf');
+check('nubank-pdf: front em paridade', windowStub.edduStatementParse(nubankPdf, 'extrato.pdf').entries.length === 3);
+check('nubank-pdf: saída p/ PicPay é transferência', suggestClassification('Nubank', parsedNu.entries[1]) === 'transferencia');
 
 console.log('\nsmoke-conciliacao: ' + passed + ' PASS, ' + failed + ' FAIL');
 process.exit(failed ? 1 : 0);

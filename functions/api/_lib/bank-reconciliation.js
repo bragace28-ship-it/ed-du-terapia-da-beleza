@@ -183,11 +183,50 @@ export function parseStatementText(text, fallbackYear) {
   return { entries, final_balance: finalBalance, format: 'texto' };
 }
 
+
+/* ---------- Extrato PDF Nubank (conta PJ/PF): dia como cabeçalho
+   "23 OUT 2026", seções Total de entradas/saídas e lançamentos com
+   valor sem sinal — o sinal vem do tipo (recebida/crédito entra,
+   enviada/pagamento sai). Totais do cabeçalho conferem a soma. */
+const PT_MONTHS = { JAN:1,FEV:2,MAR:3,ABR:4,MAI:5,JUN:6,JUL:7,AGO:8,SET:9,OUT:10,NOV:11,DEZ:12 };
+export function parseNubankStatementText(text) {
+  const lines = String(text || '').split(/\r?\n/).map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  const entries = [];
+  let currentDate = null, finalBalance = null;
+  for (const line of lines) {
+    const day = line.match(/^(\d{1,2})\s+(JAN|FEV|MAR|ABR|MAI|JUN|JUL|AGO|SET|OUT|NOV|DEZ)\s+(\d{4})\b/i);
+    if (day) { currentDate = isoDate(day[3], PT_MONTHS[day[2].toUpperCase()], day[1]); continue; }
+    if (/^saldo final do per[ií]odo\s+[\d.,]+$/i.test(line)) {
+      finalBalance = parseAmountToken(line.match(/[\d.]+,\d{2}/)[0]); continue;
+    }
+    if (!currentDate) continue;
+    if (/^(total de (entradas|sa[ií]das)|saldo do dia|saldo inicial|rendimento l[ií]quido)\b/i.test(line)) continue;
+    const m = line.match(/^(.+?)\s+([\d.]+,\d{2})$/);
+    if (!m) continue;
+    const description = clean(m[1]);
+    const value = parseAmountToken(m[2]);
+    if (!value || description.length < 3) continue;
+    const d = normalizeDescription(description);
+    let sign = null;
+    if (/(recebid|credito em conta|deposito|rendimento)/.test(d)) sign = 1;
+    else if (/(enviad|pagamento|debito|compra|saque|tarifa)/.test(d)) sign = -1;
+    if (sign === null) continue;
+    entries.push({ date: currentDate, description: description.slice(0, 240), amount: round2(sign * value), balance: null, bank_id: null });
+  }
+  return { entries, final_balance: finalBalance, format: 'nubank-pdf' };
+}
+export function isNubankStatementText(text) {
+  const raw = String(text || '');
+  return /movimenta[cç][oõ]es/i.test(raw) && /total de entradas/i.test(raw)
+    && /\d{1,2}\s+(JAN|FEV|MAR|ABR|MAI|JUN|JUL|AGO|SET|OUT|NOV|DEZ)\s+\d{4}/i.test(raw);
+}
+
 export function detectAndParseStatement(text, filename) {
   const raw = String(text || '');
   const name = String(filename || '').toLowerCase();
   if (/\.ofx$/i.test(name) || /<OFX>|<STMTTRN>/i.test(raw)) return parseOFX(raw);
   if (/\.csv$/i.test(name) || /^[^<\n]*(data|date)[^<\n]*(valor|amount)/i.test(raw.split(/\r?\n/)[0] || '')) return parseCSV(raw);
+  if (isNubankStatementText(raw)) return parseNubankStatementText(raw);
   return parseStatementText(raw);
 }
 

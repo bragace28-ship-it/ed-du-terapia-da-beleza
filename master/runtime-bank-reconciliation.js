@@ -169,10 +169,39 @@ function parseStatementText(text,fallbackYear){
   }
   return {entries:entries,final_balance:finalBalance,format:'texto'};
 }
+
+var PT_MONTHS={JAN:1,FEV:2,MAR:3,ABR:4,MAI:5,JUN:6,JUL:7,AGO:8,SET:9,OUT:10,NOV:11,DEZ:12};
+function parseNubankStatementText(text){
+  var lines=String(text||'').split(/\r?\n/).map(function(l){return l.replace(/\s+/g,' ').trim();}).filter(Boolean);
+  var entries=[],currentDate=null,finalBalance=null;
+  lines.forEach(function(line){
+    var day=line.match(/^(\d{1,2})\s+(JAN|FEV|MAR|ABR|MAI|JUN|JUL|AGO|SET|OUT|NOV|DEZ)\s+(\d{4})\b/i);
+    if(day){currentDate=parseDateToken(day[1]+'/'+PT_MONTHS[day[2].toUpperCase()]+'/'+day[3]);return;}
+    if(/^saldo final do per[ií]odo\s+[\d.,]+$/i.test(line)){finalBalance=parseAmountToken(line.match(/[\d.]+,\d{2}/)[0]);return;}
+    if(!currentDate)return;
+    if(/^(total de (entradas|sa[ií]das)|saldo do dia|saldo inicial|rendimento l[ií]quido)\b/i.test(line))return;
+    var m=line.match(/^(.+?)\s+([\d.]+,\d{2})$/);
+    if(!m)return;
+    var description=m[1].replace(/\s+/g,' ').trim(),value=parseAmountToken(m[2]);
+    if(!value||description.length<3)return;
+    var d=normalizeDescription(description),sign=null;
+    if(/(recebid|credito em conta|deposito|rendimento)/.test(d))sign=1;
+    else if(/(enviad|pagamento|debito|compra|saque|tarifa)/.test(d))sign=-1;
+    if(sign===null)return;
+    entries.push({date:currentDate,description:description.slice(0,240),amount:Math.round(sign*value*100)/100,balance:null,bank_id:null});
+  });
+  return {entries:entries,final_balance:finalBalance,format:'nubank-pdf'};
+}
+function isNubankStatementText(text){
+  var raw=String(text||'');
+  return /movimenta[cç][oõ]es/i.test(raw)&&/total de entradas/i.test(raw)
+    &&/\d{1,2}\s+(JAN|FEV|MAR|ABR|MAI|JUN|JUL|AGO|SET|OUT|NOV|DEZ)\s+\d{4}/i.test(raw);
+}
 function edduStatementParse(text,filename){
   var raw=String(text||''),name=String(filename||'').toLowerCase();
   if(/\.ofx$/i.test(name)||/<OFX>|<STMTTRN>/i.test(raw))return parseOFX(raw);
   if(/\.csv$/i.test(name)||/^[^<\n]*(data|date)[^<\n]*(valor|amount)/i.test(raw.split(/\r?\n/)[0]||''))return parseCSV(raw);
+  if(isNubankStatementText(raw))return parseNubankStatementText(raw);
   return parseStatementText(raw);
 }
 window.edduStatementParse=edduStatementParse;
