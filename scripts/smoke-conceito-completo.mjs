@@ -34,12 +34,14 @@ ok(C.checklistFromGuide(null).length === 0, 'sem guia = vazio honesto');
 const today = new Date(); today.setHours(9, 0, 0, 0);
 const iso = h => { const d = new Date(today); d.setHours(h, 0, 0, 0); return d.toISOString(); };
 const slots = C.suggestedSlots(
-  [{ starts_at: iso(9), ends_at: iso(10), status: 'confirmado' }, { starts_at: iso(12), ends_at: iso(13), status: 'confirmado' }],
-  [{ name: 'Escova', price_base: 99, duration_minutes: 60 }], today);
-ok(slots.length === 1 && slots[0].minutes === 105 && slots[0].value === 99, 'encaixe com descanso+valor real');
+  [{ starts_at: iso(9), ends_at: iso(10), status: 'confirmado', professional_id: 'p1' }, { starts_at: iso(12), ends_at: iso(13), status: 'confirmado', professional_id: 'p1' }],
+  [{ name: 'Escova', price_base: 99, duration_minutes: 60 }, { name: 'Terapia', price_base: 199, duration_minutes: 90 }],
+  new Date(today.getTime() - 3600e3), { professionals: [{ id: 'p1', name: 'Ed' }] });
+ok(slots.some(x => x.minutes === 90 && x.service === 'Terapia' && x.value === 199), 'encaixe descanso 2 lados + melhor serviço que cabe');
+ok(C.suggestedSlots([{ starts_at: iso(9), ends_at: iso(10), status: 'confirmado' }], [{ name: 'Escova', price_base: 99, duration_minutes: 60 }], today).length === 0, 'encaixe sem profissional = sem número incerto');
 ok(C.suggestedSlots([], [], today).length === 0, 'sem agenda = sem encaixe inventado');
 // Dinheiro do dia honesto
-const m = C.dayMoney({ payments: [{ created_at: new Date().toISOString(), amount: 150 }],
+const m = C.dayMoney({ payments: [{ status: 'PAID', paid_at: new Date().toISOString(), amount: 150 }],
   commands: [{ status: 'aberta', total: 200 }], goal: 300 });
 ok(m.received === 150 && m.pending === 200 && m.goalPct === 50, 'dinheiro invisível real');
 ok(C.dayMoney({}).goal === null, 'sem meta inventada');
@@ -48,7 +50,10 @@ ok(C.shareCaption('', 'Mechas').includes('WhatsApp'), 'legenda pronta');
 for (const v of ['conceitoCockpit', 'conceitoCliente', 'conceitoMemoria', 'conceitoMarketing'])
   ok(typeof window.views[v] === 'function', 'view ' + v);
 ok(window.views.conceitoCockpit().includes('Cockpit'), 'cockpit renderiza vazio honesto');
+ok(window.views.conceitoCliente().includes('Agendar como visitante'), 'deslogado = visitante honesto');
+window.__EDDU_USER_ROLE='client'; window.__EDDU_CLIENT_DATA={client:{id:'cx',name:'Cliente X'},appointments:[],anamneses:[],beforeAfterGallery:[],commands:[],documents:[],loyaltyPoints:0,notifications:[]};
 ok(window.views.conceitoCliente().includes('Aura em'), 'cliente sem dados = aura em formação');
+window.__EDDU_USER_ROLE='admin'; window.data={clients:[{id:'c1',name:'Ana'}],appointments:[],terms:[],anamneses:[],beforeAfterGallery:[],commands:[],notifications:[],professionals:[],services:[],products:[],payments:[]}; window.__EDDU_CONCEITO_CLIENT='c1';
 // Aura diagnóstica: dano derruba, terapia recupera, pesos transparentes
 let diag = C.computeAuraDiagnostic({ questionnaire: { shampooBrand: 'Seda', washFrequency: 2, sulfate: true, acidifier: true, homeStraightening: true, homeStraighteningName: 'Progressiva X' } });
 ok(!diag.forming && diag.percent < 75 && diag.factors.some(f => /Progressiva em casa/.test(f.label)), 'aura diagnóstica cai com dano acumulado');
@@ -75,10 +80,10 @@ ok(window.views.conceitoAuraForm().includes('Card 1 de 8'),'fluxo abre no card 1
 ok(typeof window.views.conceitoAuraPro==='function'&&window.views.conceitoAuraPro().includes('físico-química'),'análise profissional renderiza');
 // Acesso rápido restaurado: nada da home antiga sem entrada
 const cockpitHtml=window.views.conceitoCockpit();
-for(const r of ['command','payables','receivables','reports','documents','serviceCatalog','cardInvoices','saleSimulation','referralsPro','coupons','backupData','settings','agenda','clients','productsStock','more','finance'])
+for(const r of ['payables','receivables','reports','documents','serviceCatalog','cardInvoices','saleSimulation','referralsPro','coupons','backupData','settings','agenda','clients','productsStock','more','finance'])
   ok(cockpitHtml.includes("openSheet('"+r+"')"),'cockpit tem entrada: '+r);
 ok(cockpitHtml.includes('Contas a Pagar')&&cockpitHtml.includes('Configurações'),'Contas a Pagar + Configurações visíveis no cockpit');
-const clientHtml=window.views.conceitoCliente();
+window.__EDDU_USER_ROLE='client'; const clientHtml=window.views.conceitoCliente(); window.__EDDU_USER_ROLE='admin';
 for(const r of ['booking','appointments','documents','payments','clientReferral','clientAssistant'])
   ok(clientHtml.includes("openSheet('"+r+"')"),'cliente tem entrada: '+r);
 
@@ -116,7 +121,7 @@ window.__EDDU_USER_ROLE=null; window.__EDDU_NEON_SESSION=false;
 ok(C.rolebarHtml('professional').includes('Entrar'),'Entrar só deslogado');
 // atalhos/links da cliente + próxima consulta sem agendamento
 ok(clientHtml.includes("openSheet('conceitoRituais')")&&clientHtml.includes("openSheet('conceitoMeusProdutos')")&&clientHtml.includes("openSheet('conceitoFavoritos')"),'atalhos destinos certos');
-ok(clientHtml.includes("openSheet('notifications')")&&clientHtml.includes("openSheet('loyalty')")&&clientHtml.includes('Ver benefícios'),'busca/sino/benefícios funcionais');
+ok(clientHtml.includes("openSheet('v44Notifications')")&&clientHtml.includes("openSheet('loyalty')")&&clientHtml.includes('Ver benefícios')&&clientHtml.includes('salonWA'),'whatsapp/sino/benefícios funcionais');
 ok(clientHtml.includes('Agendar meu ritual')&&clientHtml.includes("openSheet('booking')"),'sem agendamento -> booking');
 for(const v of ['conceitoRituais','conceitoMeusProdutos','conceitoFavoritos'])
   ok(typeof window.views[v]==='function' && window.views[v]().length>50,'view '+v);
@@ -124,7 +129,7 @@ for(const v of ['conceitoRituais','conceitoMeusProdutos','conceitoFavoritos'])
 ok(cockpitHtml.includes('EDDU_CONCEITO_OPEN_APROVACOES()')&&src.includes('window.edduOpenAgendaAprovacoes()'),'Otimizar/Aprovações via edduOpenAgendaAprovacoes');
 ok(cockpitHtml.includes("openSheet('agendaAdd')")&&cockpitHtml.includes('+ Nova Reserva'),'Nova Reserva abre formulário novo');
 ok(cockpitHtml.includes("openSheet('reports')")&&cockpitHtml.includes('Relatórios'),'Relatórios abre reports');
-ok(!cockpitHtml.includes('Meta do dia')&&cockpitHtml.includes('Recebido hoje'),'sem meta: sem rótulo Meta do dia');
+ok(cockpitHtml.includes('Desempenho Comercial')&&cockpitHtml.includes('Meta do mês')&&cockpitHtml.includes('Recebido hoje (pago)'),'desempenho mensal + recebido pago');
 ok(!cockpitHtml.includes('IA Otimizada'),'sem otimização: sem chip IA Otimizada');
 ok(cockpitHtml.includes('EDDU_CONCEITO_ORB_DOWN')&&src.includes('window.edduIaVoiceToggle()'),'Orbe hold-to-talk na voz existente');
 const nowIso=new Date().toISOString();
@@ -132,9 +137,7 @@ window.data.appointments=[{starts_at:nowIso,status:'requested',client_id:'c1',se
 ok(window.views.conceitoCockpit().includes('Aguardando')&&!window.views.conceitoCockpit().includes('IA Otimizada'),'pendente não vira IA Otimizada');
 window.data.appointments=[{starts_at:nowIso,status:'requested',ia_optimized:true,client_id:'c1',services:[{name:'Escova'}]}];
 ok(window.views.conceitoCockpit().includes('IA Otimizada'),'chip IA Otimizada só quando otimizada');
-window.data.appointments=[]; window.state={dailyGoal:500};
-ok(window.views.conceitoCockpit().includes('Meta do dia'),'com meta: rótulo Meta do dia');
-window.state=undefined;
+window.data.appointments=[]; window.state=undefined;
 // Memória/AuraPro/Marketing mantêm cliente selecionada
 window.__EDDU_CONCEITO_CLIENT='c2';
 ok(window.views.conceitoMemoria().includes('value="c2" selected'),'memória mantém cliente selecionada');
@@ -192,5 +195,110 @@ let orbEl2={}; window.EDDU_CONCEITO_ORB_DOWN({currentTarget:orbEl2}); window.EDD
 window.EDDU_CONCEITO_ORB_CLICK({currentTarget:orbEl2,preventDefault(){}});
 ok(opened.includes('assistant'),'toque no Orbe abre assistente');
 window.__EDDU_USER_ROLE=null; window.data={};
+
+
+// ===== restaurações 21/12 (P0/P1) =====
+// P0-1 ver como cliente: picker, selo, sem clients[0]
+window.__EDDU_USER_ROLE='admin'; window.__EDDU_NEON_SESSION=true;
+window.data={clients:[{id:'c1',name:'Ana Souza'},{id:'c2',name:'Bia Lima',vip:true}],appointments:[],terms:[],anamneses:[],beforeAfterGallery:[],commands:[],notifications:[],loyaltyAccounts:[{client_id:'c2',points_balance:1200}],professionals:[],services:[],products:[],payments:[]};
+window.__EDDU_CONCEITO_CLIENT=null; window.__EDDU_CURRENT_CLIENT=null; window.__EDDU_CLIENT_PREVIEW_ID=null; window.__EDDU_CLIENT_PREVIEW_NAME=null;
+ok(C.selectedClientId()===null,'sem seleção não cai na primeira cliente');
+ok(window.views.conceitoCliente().includes('clientPreviewPicker')&&window.views.conceitoCliente().includes('Escolher cliente'),'staff sem escolha: estado honesto + picker');
+ok(window.views.conceitoMemoria().includes('Escolha a cliente'),'memória sem seleção pede escolha');
+let switched=[]; window.switchRole=r=>switched.push(r); window.closeSheet=()=>{}; opened=[];
+window.openSheet=v=>opened.push(v);
+window.EDDU_CONCEITO_SWITCH('client');
+ok(opened.includes('clientPreviewPicker'),'Ver como cliente abre clientPreviewPicker existente');
+window.__EDDU_CLIENT_PREVIEW_ID='c2'; window.__EDDU_CLIENT_PREVIEW_NAME='Bia Lima'; window.__EDDU_CONCEITO_CLIENT='c2';
+const previewHtml=window.views.conceitoCliente();
+ok(previewHtml.includes('Vendo como')&&previewHtml.includes('Bia Lima')&&previewHtml.includes('Área do profissional'),'selo Vendo como Nome + Área do profissional');
+ok(previewHtml.includes('VIP')&&previewHtml.includes('/ 1.000 pontos')&&previewHtml.includes('R$ 100,00'),'VIP + Lotus /1000 resgate R$100');
+ok(!previewHtml.includes('Nível Ouro')&&!previewHtml.includes('Nível Platina'),'sem níveis inventados');
+window.EDDU_CONCEITO_SWITCH('professional');
+ok(window.__EDDU_CLIENT_PREVIEW_ID===null&&switched.includes('professional'),'Área do profissional limpa preview');
+// P0-2 barra: Pagamentos volta, aria-current, Início fecha+topo, lótus Aura
+const bar=C.bottomBarHtml(false,'home');
+ok(bar.includes("openSheet('payments')")&&bar.includes('Pagamentos')&&bar.includes('aria-current="page"'),'barra cliente Pagamentos + aria-current');
+ok(bar.includes('EDDU_CONCEITO_GO_HOME')&&bar.includes('EDDU_CONCEITO_GO_AURA'),'Início fecha+topo, lótus Aura');
+ok(!src.includes('removeChild(b)')&&src.includes("classList.toggle('cc-hidden'"),'dedupe esconde, nunca remove do DOM');
+ok(src.includes('min-height:48px')&&src.includes('min-height:44px'),'alvos >=44px');
+// P0-3 remontagem eventos reais + assinatura + scroll + adia com folha
+for(const ev of ['eddu-client-data-loaded','eddu-neon-session-changed','eddu-neon-sync-complete'])
+  ok(src.includes("'"+ev+"'"),'escuta evento real '+ev);
+ok(src.includes('homeDataSignature')&&src.includes('savedScroll')&&src.includes('mountPending'),'assinatura rica + scroll preservado + adia com folha');
+// P0-4 ficha ações + seletor pelo ativo + foto drive
+ok(src.includes('data-cc-ficha-actions')&&src.includes('Memória do fio')&&src.includes('análise físico-química')&&src.includes('Marketing da transformação'),'ficha ganha Memória/Aura/Marketing');
+ok(src.includes('data-eddu-photo')&&src.includes('edduFillPhotoImgs'),'fotos via data-eddu-photo + edduFillPhotoImgs');
+window.__EDDU_CURRENT_CLIENT={id:'c2',name:'Bia Lima'}; window.__EDDU_CONCEITO_CLIENT=null;
+ok(C.selectedClientId()==='c2','seletor inicializa pelo cliente ativo da ficha');
+// P0-5 visitante/unlinked
+window.__EDDU_USER_ROLE=null; window.__EDDU_NEON_SESSION=false; window.__EDDU_CLIENT_PREVIEW_ID=null;
+const visitorHtml=window.views.conceitoCliente();
+ok(visitorHtml.includes('Agendar como visitante')&&visitorHtml.includes('Entrar na minha conta')&&visitorHtml.includes('WhatsApp'),'visitante marfim agendar/entrar/whatsapp');
+ok(!visitorHtml.includes('/ 1.000 pontos')&&visitorHtml.includes('Nada fingido'),'visitante sem pontos/Aura fingidos');
+window.__EDDU_USER_ROLE='client_unlinked';
+ok(window.views.conceitoCliente().includes('concluir seu cadastro'),'client_unlinked volta ao concluir cadastro');
+// P1 profissional: saudação nome, sino badge, desempenho, órbita 6, nova comanda separada
+window.__EDDU_USER_ROLE='admin'; window.__EDDU_NEON_SESSION=true;
+window.__EDDU_NEON_SESSION_DATA={user:{name:'Carlos Eduardo'}};
+window.data.notifications=[{id:'n1',read_at:null},{id:'n2',read_at:'2026-12-20T00:00:00Z'}];
+window.data.products=[{id:'pr1',name:'Óleo',stock:1,minimum_stock:3,active:true}];
+const cock2=window.views.conceitoCockpit();
+ok(cock2.includes('Carlos')&&cock2.includes('v44Notifications')&&cock2.includes('cc-badge'),'saudação com nome da sessão + sino badge');
+for(const label of ['Nova Comanda','Agenda','Clientes','Relatórios','Contas a Pagar','Configurações'])
+  ok(cock2.includes(label),'órbita tem '+label);
+ok((cock2.match(/cc-orbit/g)||[]).length>=1&&cock2.includes('EDDU_CONCEITO_NEW_COMMAND')&&cock2.includes('EDDU_CONCEITO_OPEN_COMMANDS'),'Nova Comanda formulário novo + abertas separado');
+ok(cock2.split('Relatórios').length-1===1,'Relatórios rótulo único sem duplicar');
+ok(cock2.includes('Estoque')&&cock2.includes('baixo'),'estoque badge baixo');
+ok(cock2.includes('Visão Geral')&&src.includes("item('home', 'Visão Geral', 'home'"),'Visão Geral ícone casa');
+ok(!src.includes("views.more = function")||!src.includes('Cockpit ED &amp; DU — conceito completo'),'sem card Cockpit redundante no Mais');
+ok(src.includes('pinSettingsV9')&&src.includes('Trocar o PIN'),'PIN trocar entrada em Configurações');
+ok(src.includes('safe-area-inset-top')&&src.includes('max-width:681px'),'safe-area-top + largura máx centrada');
+ok(cock2.includes('<button type="button" class="cc-orb"'),'Orbe button teclado');
+// desempenho puro: meta mês anterior+10 / base 7000
+const nowD=new Date(); const ym=(off)=>{const d=new Date(nowD.getFullYear(),nowD.getMonth()+off,15);return d.toISOString();};
+let perf=C.performanceStats({commands:[{status:'paid',total:10000,created_at:ym(-1)},{status:'paid',total:5500,created_at:ym(0)},{status:'open',total:99999,created_at:ym(0)}],appointments:[],financialTransactions:[]},nowD,null);
+ok(perf.meta===11000&&perf.pct===50&&perf.monthSales===5500,'meta mês anterior+10% critério pago');
+perf=C.performanceStats({commands:[],appointments:[],financialTransactions:[]},nowD,null);
+ok(perf.meta===7000&&perf.rating===null,'base 7000 primeiro mês, avaliação honesta');
+// recebido hoje só pagos por data pagamento + comandas abertas status
+const todayIso=new Date().toISOString(); const yIso=new Date(Date.now()-864e5).toISOString();
+const dm=C.dayMoney({payments:[{status:'PAID',amount:100,paid_at:todayIso},{status:'PENDING',amount:500,paid_at:todayIso},{status:'PAID',amount:700,paid_at:yIso}],commands:[{status:'awaiting_payment',total:200},{status:'paid',total:900}]});
+ok(dm.received===100&&dm.openCommands===1&&dm.pending===200,'recebido hoje só pagos; abertas status corretos');
+// aprovações sem expiradas
+const future=new Date(Date.now()+864e5).toISOString();
+ok(C.approvalsPending([{status:'requested',starts_at:future,notes:'[whatsapp-ia:aguardando-aprovacao expira='+new Date(Date.now()-1000).toISOString()+']'},{status:'requested',starts_at:future}])===1,'contador aprovações sem expiradas');
+// agenda hoje clicável com profissional/duração/fim
+const t0=new Date(); t0.setHours(10,0,0,0);
+window.data.appointments=[{id:'a1',client_id:'c1',professional_id:'p1',starts_at:t0.toISOString(),ends_at:new Date(t0.getTime()+90*60000).toISOString(),status:'confirmed',services:[{name:'Terapia'}]}];
+window.data.professionals=[{id:'p1',name:'Edgard'}];
+const cock3=window.views.conceitoCockpit();
+ok(cock3.includes('data-eddu-agenda-action="file"')&&cock3.includes('Edgard')&&cock3.includes('90 min'),'agenda hoje clicável profissional/duração/fim');
+ok(cock3.includes('Abrir agenda completa'),'card agenda botão abrir agenda');
+// P1 cliente: próxima pendente rotulada, termo pendente, guia CTA, produtos só produtos
+window.__EDDU_USER_ROLE='client'; window.__EDDU_CLIENT_PREVIEW_ID=null;
+window.__EDDU_CLIENT_DATA={client:{id:'c1',name:'Ana Souza',vip:true,avatar_url:'https://example.com/a.jpg'},loyaltyPoints:250,
+ appointments:[{id:'a9',starts_at:future,status:'requested',services:[{name:'Mechas'}],professional:'Edgard'}],
+ anamneses:[],beforeAfterGallery:[{id:'g1',created_at:todayIso,title:'Nova',before_ref:'drive:before1',after_ref:'drive:after1'}],
+ commands:[{id:'cmd1',status:'paid',total:300,items:[{description:'Terapia',item_type:'service'},{description:'Óleo Argan',product_id:'pr1',item_type:'product'}]}],
+ documents:[{id:'t1',status:'sent',payload:{kind:'responsibility_term'}}],notifications:[{id:'n9',read_at:null}]};
+window.data={clients:[window.__EDDU_CLIENT_DATA.client],appointments:window.__EDDU_CLIENT_DATA.appointments,terms:window.__EDDU_CLIENT_DATA.documents,anamneses:[],beforeAfterGallery:window.__EDDU_CLIENT_DATA.beforeAfterGallery,commands:window.__EDDU_CLIENT_DATA.commands,notifications:window.__EDDU_CLIENT_DATA.notifications,professionals:[],services:[],products:[],payments:[]};
+const cliHtml=window.views.conceitoCliente();
+ok(cliHtml.includes('Aguardando aprovação do salão'),'próxima pendente rotulada aguardando aprovação');
+ok(cliHtml.includes('Termo aguardando sua assinatura'),'termo pendente aviso home');
+ok(cliHtml.includes('data-eddu-photo="drive:before1"'),'antes/depois refs assinadas drive');
+ok(cliHtml.includes('v44Profile')&&cliHtml.includes('avatar')===false||cliHtml.includes('example.com/a.jpg'),'avatar perfil foto https');
+ok(cliHtml.includes('Indicação')&&cliHtml.includes('+100 pts')&&cliHtml.includes('Documentos'),'atalhos Documentos + Indicação +100pts');
+const prodHtml=window.views.conceitoMeusProdutos();
+ok(prodHtml.includes('Óleo Argan')&&!prodHtml.includes('>Terapia<'),'Meus Produtos só produtos');
+// checklist preview leitura / equipe marcando por ela
+window.__EDDU_USER_ROLE='admin'; window.__EDDU_CLIENT_PREVIEW_ID='c1'; window.__EDDU_CLIENT_PREVIEW_NAME='Ana Souza'; window.__EDDU_CONCEITO_CLIENT='c1';
+window.data.terms=[{id:'gd1',client_id:'c1',status:'sent',payload:{kind:'home_care_guide',items:[{id:'i1',name:'Óleo',how:'diário'}]}}];
+window.data.clients=[{id:'c1',name:'Ana Souza'}]; window.data.commands=[]; window.data.appointments=[]; window.data.beforeAfterGallery=[]; window.data.anamneses=[];
+const prevCheck=window.views.conceitoCliente();
+ok(prevCheck.includes('leitura apenas')&&prevCheck.includes('disabled'),'checklist preview leitura');
+window.__EDDU_CLIENT_PREVIEW_ID=null;
+ok(window.views.conceitoCliente().includes('marcando pela cliente'),'checklist equipe aviso marcando por ela');
+window.__EDDU_USER_ROLE=null; window.data={}; window.__EDDU_CLIENT_DATA=null;
 
 console.log(`smoke-conceito-completo: ${n}/${n} PASS`); process.exit(0);

@@ -25,15 +25,103 @@
   function isStaff() { return ['admin', 'owner', 'super_admin', 'administrator', 'professional', 'manager', 'receptionist', 'finance'].indexOf(userRole()) >= 0; }
   function isAdmin() { return ['admin', 'owner', 'super_admin', 'administrator'].indexOf(userRole()) >= 0; }
   function isLoggedIn() { return !!userRole() || window.__EDDU_NEON_SESSION === true; }
+  function isPreview() { return !isRealClient() && !!window.__EDDU_CLIENT_PREVIEW_ID; }
+  function isUnlinkedClient() { var r = userRole(); return r === 'client_unlinked' || r === 'client_unverified'; }
+  function isVipClient(row) { return !!row && (row.vip === true || row.is_vip === true || String(row.tier || row.plano || '').toLowerCase() === 'vip'); }
+  function sessionName() {
+    var sd = window.__EDDU_NEON_SESSION_DATA || {};
+    var u = sd.user || (sd.session && sd.session.user) || (sd.data && sd.data.session && sd.data.session.user) || {};
+    return String(window.__EDDU_USER_NAME || u.name || '').trim();
+  }
+  function unreadNotifications() {
+    var cd = window.__EDDU_CLIENT_DATA || {};
+    var list = isRealClient() && Array.isArray(cd.notifications) ? cd.notifications : arr(data().notifications);
+    return list.filter(function (n) { return n && !n.read_at; }).length;
+  }
+  function initialsOf(name) {
+    var parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+    if (!parts.length) return '';
+    return (parts[0][0] + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase();
+  }
+  /* Foto real: ref do Drive vira data-eddu-photo (URL assinada pelo
+     edduFillPhotoImgs existente); https direto; resto não vira <img>. */
+  function photoImg(ref, cls, alt) {
+    var r = String(ref || '');
+    if (/^drive(-before|-after|-video)?:/.test(r))
+      return '<img class="' + cls + '" data-eddu-photo="' + esc(r) + '" src="" alt="' + esc(alt || '') + '">';
+    if (/^https:\/\//i.test(r))
+      return '<img class="' + cls + '" src="' + esc(r) + '" alt="' + esc(alt || '') + '" onerror="this.style.display=\'none\'">';
+    return '';
+  }
+  function fillPhotos() { if (typeof window.edduFillPhotoImgs === 'function') setTimeout(function () { window.edduFillPhotoImgs(); }, 30); }
+  function serviceNamesOf(a) {
+    var names = arr(a && a.services).map(function (x) { return x.name || x; }).filter(Boolean);
+    if (names.length) return names;
+    var links = arr(data().appointmentServices).filter(function (l) { return String(l.appointment_id) === String(a && a.id); });
+    names = links.map(function (l) {
+      var sv = arr(data().services).filter(function (x) { return String(x.id) === String(l.service_id); })[0];
+      return sv && sv.name;
+    }).filter(Boolean);
+    if (names.length) return names;
+    if (a && (a.service || a.service_name)) return [a.service || a.service_name];
+    return [];
+  }
+  function professionalNameOf(a) {
+    if (!a) return '';
+    if (a.professional) return String(a.professional);
+    var p = arr(data().professionals).filter(function (x) { return String(x.id) === String(a.professional_id); })[0];
+    return p ? p.name : '';
+  }
+  function appointmentMinutes(a) {
+    var start = new Date(a && (a.starts_at || a.date)), end = new Date(a && a.ends_at);
+    if (!isNaN(start) && !isNaN(end) && end > start) return Math.round((end - start) / 60000);
+    var links = arr(data().appointmentServices).filter(function (l) { return String(l.appointment_id) === String(a && a.id); });
+    var mins = links.reduce(function (sum, l) {
+      var sv = arr(data().services).filter(function (x) { return String(x.id) === String(l.service_id); })[0];
+      return sum + num(l.duration_minutes || (sv && (sv.duration_minutes || sv.duration)));
+    }, 0);
+    if (mins > 0) return mins;
+    var fromServices = arr(a && a.services).reduce(function (sum, x) { return sum + num(x.duration_minutes || x.duration); }, 0);
+    return fromServices > 0 ? fromServices : null;
+  }
+  function appointmentEnd(a) {
+    if (a && a.ends_at && !isNaN(new Date(a.ends_at))) return new Date(a.ends_at);
+    var mins = appointmentMinutes(a), start = new Date(a && (a.starts_at || a.date));
+    return mins && !isNaN(start) ? new Date(start.getTime() + mins * 60000) : null;
+  }
+  var STATUS_LABEL = { confirmed: 'Confirmada', confirmado: 'Confirmada', rescheduled: 'Reagendada', in_progress: 'Em atendimento', completed: 'Concluída', concluido: 'Concluída', requested: 'Aguardando aprovação', pendente: 'Aguardando aprovação', pending: 'Aguardando aprovação', cancelled: 'Cancelada', canceled: 'Cancelada', no_show: 'Não compareceu' };
+  function statusLabel(a) {
+    var st = String((a && a.status) || '').toLowerCase();
+    return STATUS_LABEL[st] || (a && a.status) || 'Agendada';
+  }
+  function reservationMarker(notes) {
+    var m = /\[whatsapp-ia:([a-z-]+)((?:\s+[^\]]*)?)\]/.exec(String(notes || ''));
+    if (!m) return null;
+    var fields = {};
+    String(m[2] || '').trim().split(/\s+/).filter(Boolean).forEach(function (pair) {
+      var eq = pair.indexOf('='); if (eq > 0) fields[pair.slice(0, eq)] = pair.slice(eq + 1);
+    });
+    return { state: m[1], fields: fields };
+  }
+  function isExpiredReservation(a, nowMs) {
+    var marker = reservationMarker(a && a.notes);
+    if (marker && marker.state === 'recusada') return true;
+    if (marker && marker.fields.expira) {
+      var exp = Date.parse(marker.fields.expira);
+      if (isFinite(exp) && exp <= (nowMs || Date.now())) return true;
+    }
+    return false;
+  }
   function selectedClientId() {
     if (isRealClient()) {
       var cd = window.__EDDU_CLIENT_DATA || {};
       return (cd.client && cd.client.id) || (window.__EDDU_CLIENT_PROFILE && window.__EDDU_CLIENT_PROFILE.id) || null;
     }
-    var id = window.__EDDU_CONCEITO_CLIENT || window.__EDDU_CLIENT_PREVIEW_ID || null;
+    var id = window.__EDDU_CONCEITO_CLIENT || window.__EDDU_CLIENT_PREVIEW_ID ||
+      (window.__EDDU_CURRENT_CLIENT && window.__EDDU_CURRENT_CLIENT.id) || null;
     var clients = arr(data().clients);
     if (id && (!clients.length || clients.some(function (c) { return String(c.id) === String(id); }))) return id;
-    return clients.length ? clients[0].id : null;
+    return null; /* nunca cai na primeira cliente sem seleção explícita */
   }
   function rememberSelectedClient() {
     var id = selectedClientId();
@@ -209,34 +297,158 @@
     var items = arr(payload.items);
     return items.map(function (i, idx) { return { id: String(i.id || idx), name: i.name || 'Item do guia', how: i.how || '', category: i.category || '' }; });
   }
-  // Encaixes: buracos reais entre atendimentos de hoje, valor = serviço real mais barato que cabe.
-  function suggestedSlots(appointments, services, now) {
-    now = now || new Date(); var today = dayKey(now);
-    var todays = arr(appointments).filter(function (a) { return dayKey(a.starts_at || a.date) === today && !/cancel/i.test(String(a.status || '')); })
-      .sort(function (a, b) { return new Date(a.starts_at || a.date) - new Date(b.starts_at || b.date); });
-    var priced = arr(services).map(function (s) { return { name: s.name || s.nome, price: num(s.price_base != null ? s.price_base : s.price), minutes: num(s.duration_minutes || s.duration || 60) }; })
-      .filter(function (s) { return s.name && s.price > 0; }).sort(function (a, b) { return a.price - b.price; });
-    var slots = [];
-    for (var i = 0; i + 1 < todays.length; i++) {
-      var end = new Date(todays[i].ends_at || todays[i].starts_at || todays[i].date);
-      var next = new Date(todays[i + 1].starts_at || todays[i + 1].date);
-      var gap = Math.floor((next - end) / 60000) - 15; // descanso
-      if (gap >= 30) {
-        var fit = priced.filter(function (s) { return s.minutes <= gap; })[0] || null;
-        slots.push({ from: end.toISOString(), to: next.toISOString(), minutes: gap, service: fit ? fit.name : null, value: fit ? fit.price : 0 });
-      }
-    }
-    return slots;
+  /* Encaixes honestos (restauração 21/12): por profissional, só futuro,
+     dentro do expediente seg–sáb 09–19 (mesmo padrão da agenda), fim =
+     início+duração, descanso de 15 min dos dois lados, bloqueios fora,
+     melhor serviço (maior valor) que cabe na janela. Sem profissional ou
+     sem duração conhecida: nenhum número é inventado. */
+  var WORKING_HOURS = { 0: null, 1: [9, 19], 2: [9, 19], 3: [9, 19], 4: [9, 19], 5: [9, 19], 6: [9, 19] };
+  var REST_MINUTES = 15;
+  function appointmentOccupies(a, nowMs) {
+    var st = String((a && a.status) || '').toLowerCase();
+    if (['confirmed', 'confirmado', 'rescheduled', 'in_progress', 'completed', 'concluido'].indexOf(st) >= 0) return true;
+    if (st === 'requested' || st === 'pendente' || st === 'pending') return !isExpiredReservation(a, nowMs);
+    return false;
   }
+  function suggestedSlots(appointments, services, now, opts) {
+    now = now || new Date(); opts = opts || {};
+    var hours = WORKING_HOURS[now.getDay()];
+    if (!hours) return [];
+    var today = dayKey(now);
+    var open = new Date(now); open.setHours(hours[0], 0, 0, 0);
+    var close = new Date(now); close.setHours(hours[1], 0, 0, 0);
+    var priced = arr(services).map(function (sv) {
+      return { name: sv.name || sv.nome, price: num(sv.price_base != null ? sv.price_base : sv.price),
+        minutes: num(sv.duration_minutes || sv.duration) };
+    }).filter(function (sv) { return sv.name && sv.price > 0 && sv.minutes > 0; })
+      .sort(function (a, b) { return b.price - a.price; });
+    if (!priced.length) return [];
+    var todays = arr(appointments).filter(function (a) {
+      return dayKey(a.starts_at || a.date) === today && appointmentOccupies(a, now.getTime());
+    });
+    var professionals = arr(opts.professionals).filter(function (x) { return x && x.active !== false; });
+    if (!professionals.length) {
+      var seen = {};
+      todays.forEach(function (a) { if (a.professional_id) seen[String(a.professional_id)] = { id: a.professional_id, name: a.professional || '' }; });
+      professionals = Object.keys(seen).map(function (k) { return seen[k]; });
+    }
+    if (!professionals.length) return []; /* sem profissional conhecido, encaixe é incerto */
+    var blocks = arr(opts.blocks).filter(function (b) {
+      var bd = b.date || (b.starts_at ? dayKey(b.starts_at) : '');
+      return String(bd).slice(0, 10) === today;
+    });
+    var slots = [];
+    professionals.forEach(function (prof) {
+      var busy = [];
+      todays.filter(function (a) { return String(a.professional_id || '') === String(prof.id); }).forEach(function (a) {
+        var start = new Date(a.starts_at || a.date);
+        var mins = num(a.duration_minutes) || null;
+        var end = a.ends_at ? new Date(a.ends_at) : (mins ? new Date(start.getTime() + mins * 60000) : null);
+        if (!isNaN(start) && end && !isNaN(end) && end > start) busy.push({ start: start, end: end, rest: true });
+      });
+      blocks.filter(function (b) { return !b.professional_id || String(b.professional_id) === String(prof.id); }).forEach(function (b) {
+        var start = b.starts_at ? new Date(b.starts_at) : new Date(today + 'T' + (b.start || '00:00') + ':00');
+        var end = b.ends_at ? new Date(b.ends_at) : new Date(today + 'T' + (b.end || '00:00') + ':00');
+        if (!isNaN(start) && !isNaN(end) && end > start) busy.push({ start: start, end: end, rest: false });
+      });
+      busy.sort(function (a, b) { return a.start - b.start; });
+      var cursor = open, cursorRest = false;
+      var gaps = [];
+      busy.forEach(function (b) {
+        if (b.start > cursor) gaps.push({ from: cursor, fromRest: cursorRest, to: b.start, toRest: b.rest });
+        if (b.end > cursor) { cursor = b.end; cursorRest = b.rest; }
+      });
+      if (close > cursor) gaps.push({ from: cursor, fromRest: cursorRest, to: close, toRest: false });
+      gaps.forEach(function (g) {
+        var start = new Date(Math.max(g.from.getTime() + (g.fromRest ? REST_MINUTES * 60000 : 0), now.getTime()));
+        var end = new Date(g.to.getTime() - (g.toRest ? REST_MINUTES * 60000 : 0));
+        var minutes = Math.floor((end - start) / 60000);
+        if (minutes < 30) return;
+        var fit = priced.filter(function (sv) { return sv.minutes <= minutes; })[0] || null;
+        if (!fit) return;
+        slots.push({ from: start.toISOString(), to: end.toISOString(), minutes: minutes,
+          service: fit.name, serviceMinutes: fit.minutes, value: fit.price,
+          professional_id: prof.id, professional: prof.name || '' });
+      });
+    });
+    return slots.sort(function (a, b) { return new Date(a.from) - new Date(b.from); });
+  }
+  var PAID_STATUSES = ['paid', 'paga', 'pago', 'recebido', 'received', 'confirmed', 'payed', 'settled', 'approved'];
+  function isPaidStatus(st) { return PAID_STATUSES.indexOf(String(st || '').toLowerCase()) >= 0; }
+  var OPEN_COMMAND_STATUSES = ['open', 'aberta', 'aberto', 'awaiting_payment', 'payment_pending', 'pendent', 'pendente'];
+  function isOpenCommand(c) { return OPEN_COMMAND_STATUSES.indexOf(String((c && c.status) || 'open').toLowerCase()) >= 0; }
   function dayMoney(input) {
     input = input || {}; var today = dayKey(new Date());
-    var received = arr(input.payments).filter(function (p) { return dayKey(p.created_at || p.paid_at || p.date) === today; })
-      .reduce(function (s, p) { return s + num(p.amount != null ? p.amount : p.value); }, 0);
-    var open = arr(input.commands).filter(function (c) { return /abert|open|pendent/i.test(String(c.status || '')); });
-    var pending = open.reduce(function (s, c) { return s + num(c.total); }, 0);
+    var received = arr(input.payments).filter(function (pay) {
+      return isPaidStatus(pay.status) && dayKey(pay.paid_at || pay.updated_at || pay.created_at || pay.date) === today;
+    }).reduce(function (sum, pay) { return sum + num(pay.amount != null ? pay.amount : pay.value); }, 0);
+    var open = arr(input.commands).filter(isOpenCommand);
+    var pending = open.reduce(function (sum, c) { return sum + num(c.total != null ? c.total : c.subtotal); }, 0);
     var goal = num(input.goal);
     return { received: received, pending: pending, openCommands: open.length, goal: goal || null,
       goalPct: goal > 0 ? Math.min(100, Math.round(received / goal * 100)) : null };
+  }
+  function paidInRange(d, fromDay, toDay) {
+    var inRange = function (v) { var k = dayKey(v); return k && k >= fromDay && k <= toDay; };
+    var tx = arr(d.financialTransactions).filter(function (x) {
+      return x.direction === 'in' && isPaidStatus(x.status) && inRange(x.paid_at || x.due_date || x.created_at);
+    });
+    if (tx.length) return tx.reduce(function (n, x) { return n + num(x.amount); }, 0);
+    return arr(d.commands).filter(function (c) {
+      return isPaidStatus(c.status) && inRange(c.paid_at || c.closed_at || c.updated_at || c.created_at);
+    }).reduce(function (n, c) { return n + num(c.total != null ? c.total : c.subtotal); }, 0);
+  }
+  /* Desempenho Comercial mensal (regra da home dourada): meta = mês
+     anterior + 10%, base R$ 7.000 no primeiro mês; vendas pelo critério
+     pago. Stats hoje/semana dos dados reais; avaliação só do Google. */
+  function performanceStats(d, now, rating) {
+    d = d || {}; now = now || new Date();
+    var today = dayKey(now);
+    var monthStart = today.slice(0, 8) + '01';
+    var prev = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+    var prevStart = dayKey(prev);
+    var prevEnd = dayKey(new Date(now.getFullYear(), now.getMonth(), 0));
+    var monthSales = paidInRange(d, monthStart, today);
+    var prevSales = paidInRange(d, prevStart, prevEnd);
+    var hasHistory = arr(d.commands).some(function (c) {
+      return !/cancel/i.test(String(c.status || '')) && dayKey(c.created_at || c.updated_at) && dayKey(c.created_at || c.updated_at) < monthStart;
+    }) || arr(d.financialTransactions).some(function (x) {
+      return x.direction === 'in' && isPaidStatus(x.status) && dayKey(x.paid_at || x.created_at) && dayKey(x.paid_at || x.created_at) < monthStart;
+    });
+    var meta = !hasHistory && prevSales <= 0 ? 7000 : Math.round(prevSales * 1.10);
+    if (!(meta > 0)) meta = 7000;
+    var weekStartDate = new Date(now); weekStartDate.setHours(0, 0, 0, 0);
+    weekStartDate.setDate(weekStartDate.getDate() - weekStartDate.getDay());
+    var weekStart = dayKey(weekStartDate);
+    var appts = arr(d.appointments).filter(function (a) { return !/cancel|no_show/i.test(String(a.status || '')); });
+    var todayAppts = appts.filter(function (a) { return dayKey(a.starts_at || a.date) === today; }).length;
+    var weekClients = {};
+    appts.forEach(function (a) {
+      var k = dayKey(a.starts_at || a.date);
+      if (k && k >= weekStart && k <= today && a.client_id) weekClients[String(a.client_id)] = true;
+    });
+    return { monthSales: monthSales, prevSales: prevSales, meta: meta,
+      pct: Math.min(100, Math.round(monthSales / meta * 100)),
+      todayAppts: todayAppts, weekClients: Object.keys(weekClients).length,
+      weekRevenue: paidInRange(d, weekStart, today),
+      rating: rating ? String(rating).replace('.', ',') : null };
+  }
+  function approvalsPending(appointments, now) {
+    now = now || new Date();
+    return arr(appointments).filter(function (a) {
+      var st = String(a.status || '').toLowerCase();
+      if (['requested', 'pendente', 'pending', 'aguardando'].indexOf(st) < 0) return false;
+      if (isExpiredReservation(a, now.getTime())) return false;
+      var start = new Date(a.starts_at || a.date);
+      return isNaN(start) || start >= new Date(now.getTime() - 864e5);
+    }).length;
+  }
+  function lowStockCount(products) {
+    return arr(products).filter(function (prod) {
+      if (!prod || prod.active === false) return false;
+      var stock = num(prod.stock), min = num(prod.minimum_stock);
+      return stock <= 0 || (min > 0 && stock <= min);
+    }).length;
   }
   function shareCaption(clientName, service) {
     return '✨ Transformação ED & DU | Terapia da Beleza ✨\n' + (service ? service + ' com calma, exclusividade e memória do fio. ' : 'Beleza com calma, exclusividade e memória do fio. ') +
@@ -276,7 +488,7 @@
     return out;
   }
   window.EDDU_CONCEITO = { computeAura: computeAura, predictiveAlerts: predictiveAlerts, hairMemory: hairMemory,
-    checklistFromGuide: checklistFromGuide, suggestedSlots: suggestedSlots, dayMoney: dayMoney, shareCaption: shareCaption,
+    checklistFromGuide: checklistFromGuide, suggestedSlots: suggestedSlots, dayMoney: dayMoney, shareCaption: shareCaption, performanceStats: performanceStats, approvalsPending: approvalsPending, lowStockCount: lowStockCount, isPreview: isPreview, isVipClient: isVipClient, bottomBarHtml: bottomBar,
     computeAuraDiagnostic: computeAuraDiagnostic, AURA_SHAMPOOS: AURA_SHAMPOOS, AURA_WEIGHTS: AURA_WEIGHTS, shouldAutoSync: shouldAutoSync, freqFactor: freqFactor, AURA_STEPS: AURA_STEPS,
     auraStepMissing: auraStepMissing, auraMissingSteps: auraMissingSteps, isRealClient: isRealClient, isStaff: isStaff, isAdmin: isAdmin, isLoggedIn: isLoggedIn, selectedClientId: selectedClientId, rolebarHtml: rolebar };
 
@@ -287,13 +499,15 @@
   function clientBundle(clientId) {
     var d = data(), cd = window.__EDDU_CLIENT_DATA || {};
     if (!clientId && cd.client) return { client: cd.client, appointments: arr(cd.appointments), anamneses: arr(cd.anamneses),
-      gallery: arr(cd.beforeAfterGallery), commands: arr(cd.commands), documents: arr(cd.documents), points: cd.loyaltyPoints };
+      gallery: arr(cd.beforeAfterGallery).slice().sort(function (a, b) { return new Date(b.created_at || 0) - new Date(a.created_at || 0); }),
+      commands: arr(cd.commands), documents: arr(cd.documents), points: cd.loyaltyPoints };
     var byClient = function (rows) { return arr(rows).filter(function (r) { return String(r.client_id || r.clientId || '') === String(clientId); }); };
     var client = arr(d.clients).filter(function (c) { return String(c.id) === String(clientId); })[0] || null;
     var loyalty = byClient(d.loyaltyAccounts)[0];
     return { client: client, appointments: byClient(d.appointments), anamneses: byClient(d.anamneses),
-      gallery: byClient(d.beforeAfterGallery), commands: byClient(d.commands), documents: byClient(d.terms),
-      points: loyalty ? num(loyalty.points_balance) : null };
+      gallery: byClient(d.beforeAfterGallery).slice().sort(function (a, b) { return new Date(b.created_at || 0) - new Date(a.created_at || 0); }),
+      commands: byClient(d.commands), documents: byClient(d.terms),
+      points: loyalty ? num(loyalty.points_balance) : (client ? 0 : null) };
   }
   /* Bundle do contexto certo: cliente real = só os dados dela; staff =
      cliente selecionada em __EDDU_CONCEITO_CLIENT (não a primeira da lista). */
@@ -306,15 +520,38 @@
     return isRealClient() ? clientBundle(null) : clientBundle(previewId || rememberSelectedClient());
   }
   function clientPickerHtml(view) {
-    var d = data(), selected = rememberSelectedClient();
-    return '<label>Cliente</label><select id="cc-client-picker-' + esc(view) + '" onchange="window.EDDU_CONCEITO_SELECT_CLIENT(this.value,\'' + esc(view) + '\')">' +
-      (arr(d.clients).length ? arr(d.clients).map(function (c) { return '<option value="' + esc(c.id) + '"' + (String(c.id) === String(selected) ? ' selected' : '') + '>' + esc(c.name) + '</option>'; }).join('')
-        : '<option value="">Nenhuma cliente no cadastro ainda</option>') + '</select>';
+    var d = data(), selected = selectedClientId();
+    var sorted = arr(d.clients).slice().sort(function (a, b) { return String(a.name || '').localeCompare(String(b.name || ''), 'pt-BR'); });
+    return '<label>Cliente</label><select id="cc-client-picker-' + esc(view) + '" onchange="window.EDDU_CONCEITO_SELECT_CLIENT(this.value,\'' + esc(view) + '\')" style="width:100%;padding:11px;border:1px solid #e6cf8f;border-radius:11px;background:#fff;font-size:14px;margin:4px 0 10px">' +
+      '<option value=""' + (!selected ? ' selected' : '') + '>Escolha a cliente…</option>' +
+      (sorted.length ? sorted.map(function (c) { return '<option value="' + esc(c.id) + '"' + (String(c.id) === String(selected) ? ' selected' : '') + '>' + esc(c.name) + '</option>'; }).join('')
+        : '<option value="" disabled>Nenhuma cliente no cadastro ainda</option>') + '</select>';
   }
   window.EDDU_CONCEITO_SELECT_CLIENT = function (id, view) {
-    window.__EDDU_CONCEITO_CLIENT = id || null;
+    var client = arr(data().clients).filter(function (c) { return String(c.id) === String(id); })[0] || null;
+    window.__EDDU_CONCEITO_CLIENT = client ? client.id : null;
+    window.__EDDU_CURRENT_CLIENT = client ? { id: client.id, name: client.name } : null;
+    if (isPreview() && client) {
+      window.__EDDU_CLIENT_PREVIEW_ID = client.id;
+      window.__EDDU_CLIENT_PREVIEW_NAME = client.name;
+      if (window.edduSyncViewAsClient) window.edduSyncViewAsClient();
+    }
     if (view && window.openSheet) window.openSheet(view);
+    mountHomes(true);
   };
+  function chooseClientHtml(view, title) {
+    return '<div class="cc-wrap"><div class="cc-client"><div class="cc-eyebrow">ED &amp; DU</div>' +
+      '<div class="cc-title-serif">' + esc(title) + '</div>' + clientPickerHtml(view) +
+      '<div class="cc-card"><b>Escolha a cliente para ver os dados dela.</b>' +
+      '<p style="color:#5c4a33">Nada é mostrado de outra cliente sem você escolher — nem a primeira da lista.</p></div>' +
+      bottomBar(false) + '</div></div>';
+  }
+  function previewBannerHtml() {
+    if (!isPreview()) return '';
+    var name = window.__EDDU_CLIENT_PREVIEW_NAME || firstName((currentBundle().client || {}).name) || 'cliente';
+    return '<div class="cc-preview-seal" role="status"><span>Vendo como <b>' + esc(name) + '</b> · pré-visualização do salão</span>' +
+      '<button type="button" onclick="window.EDDU_CONCEITO_SWITCH(\'professional\')">Área do profissional</button></div>';
+  }
   function auraQuestionnaire(bundle) {
     var doc = arr(bundle.documents).filter(function (d) { var p = d.payload || {}; return (p.kind || d.kind) === 'aura_questionnaire'; })
       .sort(function (a, b) { return new Date(b.created_at) - new Date(a.created_at); })[0];
@@ -345,11 +582,11 @@
     '#client.cc-home-client{background:#fbf3df!important}' +
     '#professional.cc-home-pro .v21-stage,#client.cc-home-client .v21-stage,#professional.cc-home-pro #eddu-old-home,#client.cc-home-client #eddu-old-home{height:100%!important;width:100%!important;max-width:none!important;aspect-ratio:auto!important;padding:0!important;margin:0!important}' +
     '#professional.cc-home-pro #eddu-lotus-asset,#professional.cc-home-pro .eddu-identity-greeting,#client.cc-home-client .client-bottom-nav-v20,#client.cc-home-client .eddu-identity-points,#client.cc-home-client .v44-header-actions{display:none!important}' +
-    'body:has(#client.cc-home-client.active) #eddu-client-assistant-fab{display:none!important}' +
+    'body.sheet-open #eddu-client-assistant-fab{z-index:1002!important}' +
     '#professional.cc-home-pro .eddu-gold-scroll,#client.cc-home-client .eddu-gold-scroll{height:100%;overflow-y:auto;padding:0!important;gap:0!important;scrollbar-width:none;background:none!important}' +
     '#professional.cc-home-pro .eddu-gold-scroll::-webkit-scrollbar,#client.cc-home-client .eddu-gold-scroll::-webkit-scrollbar{display:none}' +
     /* cliente marfim/creme compacto */
-    '.cc-client{background:linear-gradient(175deg,#fffdf7,#fdf6e7 55%,#f9edd2);min-height:100%;padding:14px 16px 76px;color:#2a1245}' +
+    '.cc-client{background:linear-gradient(175deg,#fffdf7,#fdf6e7 55%,#f9edd2);min-height:100%;max-width:681px;margin:0 auto;padding:calc(14px + env(safe-area-inset-top)) 16px 92px;color:#2a1245}' +
     '.cc-rolebar{display:flex;gap:6px;align-items:center;margin-bottom:10px}.cc-rolebar button{border:1px solid rgba(201,162,39,.55);background:rgba(255,255,255,.06);color:#e8c766;border-radius:999px;padding:4px 12px;font-size:10.5px;font-weight:700;cursor:pointer}.cc-rolebar button.on{background:linear-gradient(180deg,#f3d27a,#c9a227);color:#24103f}.cc-rolebar .cc-signin{margin-left:auto}' +
     '.cc-client .cc-rolebar button{background:#fffaf0;color:#8a6d1f}.cc-client .cc-rolebar button.on{background:linear-gradient(180deg,#f3d27a,#c9a227);color:#24103f}' +
     '.cc-hello{display:flex;align-items:center;gap:10px}.cc-hello img,.cc-avatar{width:38px;height:38px;border-radius:50%;object-fit:cover;border:1.5px solid #c9a227;background:radial-gradient(circle at 35% 30%,#fff3c4,#c9a227);display:flex;align-items:center;justify-content:center;font-size:16px;color:#2a1245;flex:none}' +
@@ -376,7 +613,7 @@
     '.cc-bottombar button{background:none;border:0;cursor:pointer;color:#8a7a5f;font-size:9.5px;font-weight:600;padding:0;line-height:1.2}.cc-bottombar svg{width:18px;height:18px;display:block;margin:0 auto 2px}' +
     '.cc-lotus-center{width:44px;height:44px;border-radius:50%!important;background:radial-gradient(circle at 35% 30%,#fff3c4,#c9a227 72%)!important;color:#2a1245!important;box-shadow:0 5px 14px rgba(201,162,39,.5);margin-top:-20px;border:2.5px solid #fffaf0!important;display:flex;align-items:center;justify-content:center}.cc-lotus-center svg{width:22px;height:22px;margin:0}' +
     /* cockpit roxo profundo full-bleed compacto */
-    '.cc-cockpit{background:radial-gradient(115% 62% at 50% 0%,#34145c,#160826 72%);min-height:100%;padding:14px 16px 76px;color:#f5ead0}' +
+    '.cc-cockpit{background:radial-gradient(115% 62% at 50% 0%,#34145c,#160826 72%);min-height:100%;max-width:681px;margin:0 auto;padding:calc(14px + env(safe-area-inset-top)) 16px 92px;color:#f5ead0}' +
     '.cc-cockpit .cc-eyebrow{color:#cbb26a}.cc-cockpit h2{font-family:' + SERIF + ';font-size:17.5px;margin:3px 0 1px;color:#fff;font-weight:600}.cc-cockpit .cc-sub{color:#b7a3d9;font-size:11px;margin:0}' +
     '.cc-cock-head{display:flex;align-items:flex-start;gap:10px}.cc-cock-head img,.cc-cock-avatar{width:38px;height:38px;border-radius:50%;object-fit:cover;border:1.5px solid #c9a227;background:radial-gradient(circle at 35% 30%,#fff3c4,#8a6d1f);display:flex;align-items:center;justify-content:center;color:#24103f;flex:none;margin-left:auto}' +
     '.cc-dark-card{background:rgba(255,255,255,.045);border:1px solid rgba(201,162,39,.38);border-radius:15px;padding:11px 13px;margin-top:11px}' +
@@ -410,7 +647,38 @@
     '.cc-check{display:flex;gap:9px;align-items:center;padding:8px 2px;border-bottom:1px solid #f3e6c2;color:#2a1245;font-size:12.5px}.cc-check:last-of-type{border-bottom:0}' +
     '.cc-check input{width:17px;height:17px;accent-color:#c9a227;flex:none}.cc-check small{color:#8a7a5f;font-size:10.5px}' +
     '.cc-alert{border-radius:13px;padding:10px 12px;margin-top:10px;background:#fffaf0;border:1px solid #e9d49a;color:#2a1245;font-size:12px}' +
-    '.cc-title-serif{font-family:' + SERIF + ';font-size:18px;color:#24103f;margin:2px 0 3px;font-weight:600}';
+    '.cc-title-serif{font-family:' + SERIF + ';font-size:18px;color:#24103f;margin:2px 0 3px;font-weight:600}' +
+    /* restaurações 21/12: alvos >=44, selos, órbita, barra contextual */
+    '.cc-rolebar button{min-height:44px;padding:4px 14px}' +
+    '.cc-hello-icons button{min-width:44px;min-height:44px;display:flex;align-items:center;justify-content:center;position:relative}' +
+    '.cc-badge{position:absolute;top:2px;right:0;min-width:17px;height:17px;border-radius:99px;background:#b42318;color:#fff;font-size:10px;font-weight:800;display:flex;align-items:center;justify-content:center;padding:0 4px}' +
+    '.cc-vip{display:inline-block;vertical-align:middle;margin-left:6px;padding:3px 9px;border-radius:999px;background:linear-gradient(180deg,#fdf3c4,#d4af37);color:#2a1245;font:800 10px/1.3 Arial,sans-serif;letter-spacing:1px}' +
+    '.cc-preview-seal{display:flex;gap:8px;align-items:center;justify-content:space-between;background:linear-gradient(180deg,#fdf3c4,#f3d97a);border:1px solid #c9a227;color:#2a1245;border-radius:12px;padding:6px 8px 6px 12px;margin-bottom:10px;font-size:12px}' +
+    '.cc-preview-seal button{min-height:44px;border:1px solid #8a6d1f;background:#fffaf0;color:#5c430a;border-radius:99px;padding:6px 12px;font-weight:800;cursor:pointer;white-space:nowrap}' +
+    '.cc-preview-note{color:#8a6d1f;background:#fdf3d7;border:1px solid #ecd9a8;border-radius:10px;padding:8px 10px;font-size:12px;font-weight:600}' +
+    '.cc-bottombar{width:min(100vw,681px);left:50%;right:auto;transform:translateX(-50%)}' +
+    '.cc-bottombar button{min-height:48px;min-width:44px;flex:1;padding:2px 0}.cc-bottombar button[aria-current="page"]{color:#8a6d1f;font-weight:800}' +
+    '.cc-cockpit .cc-bottombar button[aria-current="page"]{color:#f3d27a}' +
+    '.cc-bottombar.cc-hidden{display:none!important}' +
+    '.cc-bottombar .cc-lotus-center{flex:none;width:52px;height:52px}' +
+    '.cc-shortcuts button{min-height:64px;min-width:44px;flex:1}.cc-shortcuts span{width:44px;height:44px;box-shadow:inset 0 -3px 6px rgba(120,85,0,.35),inset 0 2px 3px rgba(255,255,255,.9),0 4px 10px rgba(120,90,20,.28)}' +
+    '.cc-actions button,.cc-actions2 button{min-height:44px}' +
+    '.cc-btn-gold{min-height:44px}' +
+    '.cc-orbit{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}' +
+    '.cc-orbit button{background:rgba(255,255,255,.05);border:1px solid rgba(201,162,39,.38);border-radius:14px;padding:10px 4px 8px;color:#f5ead0;font-size:10.5px;font-weight:700;cursor:pointer;min-height:76px;line-height:1.25;position:relative}' +
+    '.cc-orbit .cc-3d{display:flex;width:40px;height:40px;margin:0 auto 5px;border-radius:50%;box-shadow:inset 0 -4px 7px rgba(60,35,0,.45),inset 0 2px 3px rgba(255,255,255,.75),0 4px 10px rgba(0,0,0,.4);align-items:center;justify-content:center;color:#fff}' +
+    '.cc-orbit .cc-3d svg{width:20px;height:20px}' +
+    '.cc-orbit .cc-stock-badge{position:absolute;top:6px;right:8px;min-width:19px;height:19px;border-radius:99px;background:#b42318;color:#fff;font-size:10.5px;font-weight:800;display:flex;align-items:center;justify-content:center;padding:0 5px}' +
+    '.cc-agenda-row{width:100%;background:none;border:0;border-bottom:1px solid rgba(201,162,39,.16);text-align:left;cursor:pointer;min-height:56px;font:inherit}' +
+    '.cc-orb{display:block;background:none;border:0;padding:0}' +
+    '.cc-orb:focus-visible,.cc-bottombar button:focus-visible,.cc-orbit button:focus-visible{outline:2px solid #f3d27a;outline-offset:2px}' +
+    '.cc-perf{display:block;width:100%;text-align:left;background:rgba(255,255,255,.045);border:1px solid rgba(201,162,39,.38);border-radius:15px;padding:11px 13px;margin-top:11px;color:#f5ead0;cursor:pointer;font:inherit;min-height:44px}' +
+    '.cc-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:9px}' +
+    '.cc-stat{background:rgba(255,255,255,.05);border:1px solid rgba(201,162,39,.3);border-radius:12px;padding:8px 6px;text-align:center;min-width:0}' +
+    '.cc-stat b{font-family:' + SERIF + ';font-size:13.5px;color:#fff;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
+    '.cc-stat small{color:#cbb26a;font-size:9px;display:block;line-height:1.25}' +
+    'body.sheet-open .sheet:has(.cc-wrap){padding:10px 10px calc(84px + env(safe-area-inset-bottom))}' +
+    'body.sheet-open .sheet:has(.cc-wrap) .close{margin:2px 2px 6px auto;position:relative;z-index:2}';
   document.head.appendChild(style);
 
   function auraCard(bundle) {
@@ -418,7 +686,7 @@
     var aq = auraQuestionnaire(bundle);
     var aura = computeAura({ questionnaire: aq && aq.answers, professional: aq && aq.professional, anamneses: bundle.anamneses, appointments: bundle.appointments, commands: bundle.commands,
       checklistDone: guide ? checklistState(guide).done : [] });
-    if (aura.forming) return '<div class="cc-card"><div class="cc-eyebrow">Aura Capilar</div><div class="cc-aura-flex">' +
+    if (aura.forming) return '<div class="cc-card"><div class="cc-eyebrow">Aura Capilar</div>' + (isPreview() ? '<p class="cc-preview-note">Pré-visualização do salão — leitura da Aura dela.</p>' : '') + '<div class="cc-aura-flex">' +
       '<div class="cc-ring" style="border:3px dashed #c9a227"><div class="cc-ring-in"><b style="font-size:16px">Aura em<br>formação</b></div></div>' +
       '<div><p style="margin:0;color:#5c4a33">Responda o questionário rápido e descubra a integridade do seu fio.</p></div></div>' +
       '<button class="cc-btn-gold" onclick="openSheet(\'conceitoAuraForm\')">Responder em 1 minuto</button></div>';
@@ -427,7 +695,7 @@
     return '<div class="cc-card"><div class="cc-eyebrow">Aura Capilar</div><div class="cc-aura-flex">' +
       '<div class="cc-ring" style="background:conic-gradient(#c9a227 ' + deg + 'deg,rgba(201,162,39,.16) ' + deg + 'deg)">' +
       '<div class="cc-ring-in"><b>' + aura.percent + '%</b><small>Saúde Capilar</small></div></div>' +
-       '<div><div class="cc-excellent">' + esc(aura.label) + ' ✓</div>' +
+       '<div><div class="cc-excellent">' + esc(aura.label) + ' </div>' +
       (aura.stage ? '<div class="cc-up" style="background:' + (aura.stage === 'final' ? '#e7f6ec;color:#1e7a46' : '#fdf3d7;color:#8a6d1f') + '">' + (aura.stage === 'final' ? 'Resultado final · análise do profissional' : 'Resultado parcial · falta a análise do profissional') + '</div>' : '') +
       '<p style="margin:5px 0;color:#5c4a33;font-size:13px">Seu cabelo está mais forte, brilhante e equilibrado.</p>' +
       (trend ? '<div class="cc-up">↗ +' + trend + ' de evolução registrada</div>' : '') + '</div></div>' +
@@ -438,21 +706,30 @@
     return predictiveAlerts(bundle).map(function (a) {
       var color = a.level === 'alto' ? '#b91c1c' : a.level === 'medio' ? '#b45309' : a.level === 'ok' ? '#1e9e57' : '#6b21a8';
       return '<div class="cc-alert" style="border-left:5px solid ' + color + '"><b style="color:' + color + '">' +
-        (a.level === 'ok' ? '✓ Memória do fio' : '⚠ Memória do fio') + '</b><p style="margin:5px 0;color:#5c4a33">' + esc(a.text) + '</p>' +
+        (a.level === 'ok' ? '✓ Memória do fio' : 'Memória do fio') + '</b><p style="margin:5px 0;color:#5c4a33">' + esc(a.text) + '</p>' +
         '<small style="color:#7a6a55">Regra transparente do salão — não é diagnóstico médico; a avaliação presencial manda.</small></div>';
     }).join('');
   }
   function checklistHtml(bundle) {
     var guide = latestGuide(bundle);
-    if (!guide) return '<div class="cc-card"><div class="cc-eyebrow">Guia Home Care</div><p style="color:#5c4a33">Guia ainda não gerado. Quando o salão gerar o seu, ele vira checklist vivo aqui.</p></div>';
+    if (!guide) {
+      var cta = '';
+      if (!isRealClient() && bundle.client && bundle.client.id)
+        cta = '<button class="cc-btn-gold" onclick="window.edduOpenHomeCare&&window.edduOpenHomeCare(\'' + esc(bundle.client.id) + '\')">Gerar guia home care para ' + esc(firstName(bundle.client.name)) + '</button>';
+      else if (isRealClient())
+        cta = '<button class="cc-btn-gold" onclick="window.salonWA&&window.salonWA()">Pedir meu guia no WhatsApp</button>';
+      return '<div class="cc-card"><div class="cc-eyebrow">Guia Home Care</div><p style="color:#5c4a33">Guia ainda não gerado. Quando o salão gerar o seu, ele vira checklist vivo aqui.</p>' + cta + '</div>';
+    }
     var items = checklistFromGuide(guide), state = checklistState(guide);
     var doneCount = items.filter(function (i) { return state.done.indexOf(i.id) >= 0; }).length;
     var pct = items.length ? Math.round(doneCount / items.length * 100) : 0;
     return '<div class="cc-card"><div style="display:flex;justify-content:space-between;align-items:baseline"><b class="cc-serif" style="font-size:19px;color:#24103f">Guia Home Care</b><button type="button" style="background:none;border:0;color:#8a6d1f;font-weight:700;cursor:pointer;padding:0" onclick="openSheet(\'documents\')">Ver tudo ›</button></div>' +
       '<p style="margin:3px 0;color:#7a6a55;font-size:13px">Personalizado para você · semana de ' + esc(fmtDay(state.week)) + '</p>' +
+      (isPreview() ? '<p class="cc-preview-note">Pré-visualização: leitura apenas — a marcação é da cliente, na conta dela. Nada é gravado por ela aqui.</p>'
+        : !isRealClient() ? '<p class="cc-preview-note">Você está marcando pela cliente' + (bundle.client ? ' (' + esc(firstName(bundle.client.name)) + ')' : '') + ' — fica registrado no guia dela.</p>' : '') +
       items.map(function (i) {
         var done = state.done.indexOf(i.id) >= 0;
-        return '<label class="cc-check"><input type="checkbox" data-cc-check="' + esc(i.id) + '" data-cc-guide="' + esc(guide.id || '') + '"' + (done ? ' checked' : '') + '>' +
+        return '<label class="cc-check"><input type="checkbox" data-cc-check="' + esc(i.id) + '" data-cc-guide="' + esc(guide.id || '') + '"' + (done ? ' checked' : '') + (isPreview() ? ' disabled aria-disabled="true"' : '') + '>' +
           '<span><b>' + esc(i.name) + '</b>' + (i.how ? '<br><small>' + esc(i.how) + '</small>' : '') + '</span></label>';
       }).join('') +
       '<button class="cc-btn-gold" onclick="openSheet(\'documents\')">Continuar meu ritual ›</button>' +
@@ -465,14 +742,23 @@
     var events = hairMemory(bundle);
     var stages = ['Diagnóstico', 'Terapia', 'Reconstrução', 'Brilho Ritual'];
     var doneStages = Math.min(4, (bundle.anamneses.length ? 1 : 0) + Math.min(2, bundle.appointments.length) + (pair ? 1 : 0));
+    var baImg = function (ref, which, label) {
+      var img = photoImg(ref, '', label);
+      return img ? img.replace('<img ', '<img data-cc-ba-' + which + ' ') : '<div class="cc-ba-ph">' + lotusSvg(54) + '</div>';
+    };
     var ba = pair
-      ? '<div class="cc-ba-grid"><div class="cc-ba-col"><div class="cc-eyebrow">Antes</div><img data-cc-ba-before src="' + esc(pair.before_ref || pair.before) + '" alt="Antes"></div>' +
+      ? '<div class="cc-ba-grid"><div class="cc-ba-col"><div class="cc-eyebrow">Antes</div>' + baImg(pair.before_ref || pair.before, 'before', 'Antes') + '</div>' +
         '<div class="cc-ba-slider-col"><i></i><b></b><i></i></div>' +
-        '<div class="cc-ba-col"><div class="cc-eyebrow">Depois</div><img data-cc-ba-after src="' + esc(pair.after_ref || pair.after) + '" alt="Depois"></div></div>' +
-        '<input class="cc-slider" type="range" min="0" max="100" value="50" aria-label="Deslizar antes e depois" oninput="window.EDDU_CONCEITO_BA_SLIDE&&window.EDDU_CONCEITO_BA_SLIDE(this)">'
-      : '<div class="cc-ba-grid"><div class="cc-ba-col"><div class="cc-eyebrow">Antes</div><div class="cc-ba-ph">🪷</div></div>' +
+        '<div class="cc-ba-col"><div class="cc-eyebrow">Depois</div>' + baImg(pair.after_ref || pair.after, 'after', 'Depois') + '</div></div>' +
+        '<p style="color:#7a6a55;font-size:11.5px;text-align:center;margin:6px 0 0">Mais recente' + (pair.created_at ? ' · ' + esc(fmtDay(pair.created_at)) : '') + (pair.title ? ' · ' + esc(pair.title) : '') + '</p>' +
+        '<input class="cc-slider" type="range" min="0" max="100" value="50" aria-label="Deslizar antes e depois" oninput="window.EDDU_CONCEITO_BA_SLIDE&&window.EDDU_CONCEITO_BA_SLIDE(this)">' +
+        (arr(bundle.gallery).length > 1 ? '<details style="margin-top:8px"><summary style="color:#8a6d1f;font-weight:700;font-size:13px;cursor:pointer;min-height:44px;display:flex;align-items:center">Histórico de transformações (' + arr(bundle.gallery).length + ')</summary>' +
+          arr(bundle.gallery).slice(1).map(function (g) {
+            return '<div class="cc-factor" style="border-top:1px solid #f0e2ba;padding:8px 0"><span><b>' + esc(g.title || 'Transformação registrada') + '</b></span><small>' + esc(fmtDay(g.created_at)) + '</small></div>';
+          }).join('') + '</details>' : '')
+      : '<div class="cc-ba-grid"><div class="cc-ba-col"><div class="cc-eyebrow">Antes</div><div class="cc-ba-ph">' + lotusSvg(54) + '</div></div>' +
         '<div class="cc-ba-slider-col"><i></i><b></b><i></i></div>' +
-        '<div class="cc-ba-col"><div class="cc-eyebrow">Depois</div><div class="cc-ba-ph">✨</div></div></div>' +
+        '<div class="cc-ba-col"><div class="cc-eyebrow">Depois</div><div class="cc-ba-ph">' + lotusSvg(54) + '</div></div></div>' +
         '<p style="color:#7a6a55;font-size:13px;text-align:center">Sem fotos reais registradas ainda — nada de antes/depois inventado.</p>';
     return '<div class="cc-card"><div class="cc-eyebrow">Transformação Capilar</div><div class="cc-title-serif">Linha do Tempo</div>' + ba +
       '<div class="cc-milestones">' + stages.map(function (s, i) {
@@ -493,52 +779,145 @@
   };
   function nextAppointment(bundle) {
     var now = Date.now();
-    return arr(bundle.appointments).filter(function (a) { return new Date(a.starts_at || a.date) >= now && !/cancel/i.test(String(a.status || '')); })
-      .sort(function (a, b) { return new Date(a.starts_at || a.date) - new Date(b.starts_at || b.date); })[0] || null;
+    return arr(bundle.appointments).filter(function (a) {
+      var st = String(a.status || '').toLowerCase();
+      if (['cancelled', 'canceled', 'cancelado', 'completed', 'concluido', 'no_show'].indexOf(st) >= 0) return false;
+      if (isExpiredReservation(a, now)) return false;
+      return new Date(a.starts_at || a.date) >= now;
+    }).sort(function (a, b) { return new Date(a.starts_at || a.date) - new Date(b.starts_at || b.date); })[0] || null;
   }
-  function bottomBar(dark) {
-    return '<div class="cc-bottombar" data-cc-bottombar="1">' +
-      '<button onclick="openSheet(\'conceitoCliente\')">' + icon('home') + 'Início</button>' +
-      '<button onclick="openSheet(\'appointments\')">' + icon('calendar') + 'Agenda</button>' +
-      '<button class="cc-lotus-center" aria-label="Aura" onclick="openSheet(\'conceitoCliente\')">' + icon('lotus') + '</button>' +
-      '<button onclick="openSheet(\'documents\')">' + icon('doc') + 'Documentos</button>' +
-      '<button onclick="openSheet(\'clientAssistant\')">' + icon('chat') + 'Assistente</button></div>';
+  function pendingTerm(bundle) {
+    return arr(bundle.documents).filter(function (doc) {
+      var p = doc.payload || {};
+      var kind = p.kind || doc.kind;
+      if (kind === 'home_care_guide' || kind === 'aura_questionnaire') return false;
+      return !doc.signed_at && !(p.signature && p.signature.signed_at) && !/assinado|signed/i.test(String(doc.status || ''));
+    }).sort(function (a, b) { return new Date(b.created_at || b.sent_at || 0) - new Date(a.created_at || a.sent_at || 0); })[0] || null;
   }
-
-
-  /* Barra da cliente sem duplicar: home e sheet renderizam a mesma tela;
-     fica só a barra do contexto visível (seção ativa ou sheet aberto). */
+  /* Barra inferior contextual (restauração): nunca removida do DOM —
+     dedupe vira hide por contexto; fechar folha/switchRole restaura a
+     barra da home ativa. Início da cliente = fechar folha + topo. */
+  function bottomBar(dark, current) {
+    if (dark) {
+      var item = function (key, label, ico, onclick) {
+        return '<button type="button"' + (current === key ? ' aria-current="page"' : '') + ' onclick="' + onclick + '">' + icon(ico) + label + '</button>';
+      };
+      return '<div class="cc-bottombar" data-cc-bottombar="pro" role="navigation" aria-label="Navegação profissional">' +
+        item('home', 'Visão Geral', 'home', 'window.EDDU_CONCEITO_GO_HOME&&window.EDDU_CONCEITO_GO_HOME()') +
+        item('agenda', 'Agenda', 'calendar', "openSheet('agenda')") +
+        '<button type="button" class="cc-lotus-center" aria-label="Orbe IA — toque para abrir, segure para falar" title="Toque para abrir · segure para falar com a IA" onpointerdown="window.EDDU_CONCEITO_ORB_DOWN(event)" onpointerup="window.EDDU_CONCEITO_ORB_UP(event)" onpointerleave="window.EDDU_CONCEITO_ORB_UP(event)" onpointercancel="window.EDDU_CONCEITO_ORB_UP(event)" onclick="window.EDDU_CONCEITO_ORB_CLICK(event)">' + icon('lotus') + '</button>' +
+        item('clients', 'Clientes', 'users', "openSheet('clients')") +
+        item('finance', 'Financeiro', 'money', "openSheet('finance')") +
+        item('more', 'Mais', 'menu', "openSheet('more')") + '</div>';
+    }
+    var citem = function (key, label, ico, onclick) {
+      return '<button type="button"' + (current === key ? ' aria-current="page"' : '') + ' onclick="' + onclick + '">' + icon(ico) + label + '</button>';
+    };
+    return '<div class="cc-bottombar" data-cc-bottombar="client" role="navigation" aria-label="Navegação da cliente">' +
+      citem('home', 'Início', 'home', 'window.EDDU_CONCEITO_GO_HOME&&window.EDDU_CONCEITO_GO_HOME()') +
+      citem('agenda', 'Agenda', 'calendar', "openSheet('appointments')") +
+      '<button type="button" class="cc-lotus-center" aria-label="Minha Aura" onclick="window.EDDU_CONCEITO_GO_AURA&&window.EDDU_CONCEITO_GO_AURA()">' + icon('lotus') + '</button>' +
+      citem('payments', 'Pagamentos', 'card', "openSheet('payments')") +
+      citem('documents', 'Documentos', 'doc', "openSheet('documents')") + '</div>';
+  }
+  window.EDDU_CONCEITO_GO_HOME = function () {
+    if (window.closeSheet) window.closeSheet();
+    mountHomes(false);
+    var active = document.querySelector && document.querySelector('section.active .eddu-gold-scroll');
+    if (active) active.scrollTop = 0;
+    if (window.scrollTo) window.scrollTo(0, 0);
+    dedupeBottomBars();
+  };
+  window.EDDU_CONCEITO_GO_AURA = function () {
+    if (window.closeSheet) window.closeSheet();
+    mountHomes(false);
+    var card = document.querySelector && document.querySelector('#client.active .cc-card, section.active .cc-card');
+    if (card && card.scrollIntoView) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    dedupeBottomBars();
+  };
+  function sheetIsOpen() {
+    var shade = document.getElementById && document.getElementById('shade');
+    return !!(shade && shade.classList && shade.classList.contains('show'));
+  }
   function dedupeBottomBars() {
     if (!document.querySelectorAll) return;
     var bars = document.querySelectorAll('.cc-bottombar');
-    if (bars.length < 2) return;
+    if (!bars.length) return;
+    var open = sheetIsOpen();
     var keep = null;
     Array.prototype.forEach.call(bars, function (b) {
-      var ctx = b.closest && b.closest('#view, section.active');
-      if (ctx) keep = b;
+      var inSheet = b.closest && b.closest('#view');
+      var inActive = b.closest && b.closest('section.active');
+      if (open && inSheet) keep = b;
+      else if (!open && inActive) keep = b;
     });
+    if (!keep) {
+      Array.prototype.forEach.call(bars, function (b) {
+        if (!keep && b.closest && b.closest('section.active')) keep = b;
+      });
+    }
     keep = keep || bars[bars.length - 1];
     Array.prototype.forEach.call(bars, function (b) {
-      if (b !== keep && b.parentNode) b.parentNode.removeChild(b);
+      var hide = b !== keep;
+      if (b.classList) b.classList.toggle('cc-hidden', hide);
+      b.style.display = hide ? 'none' : '';
+      if (hide) b.setAttribute('aria-hidden', 'true'); else b.removeAttribute('aria-hidden');
     });
   }
   function rolebar(active) {
     var signin = isLoggedIn() ? '' :
-      '<button class="cc-signin" onclick="window.__EDDU_NEON_AUTH_REQUIRED&&window.__EDDU_NEON_AUTH_REQUIRED()">Entrar</button>';
-    if (isRealClient()) return '<div class="cc-rolebar"><button class="on">Cliente</button></div>';
-    var proLabel = active === 'client' && isStaff() ? 'Área do profissional' : 'Profissional';
-    var cliLabel = isStaff() ? 'Ver como cliente' : 'Cliente';
+      '<button type="button" class="cc-signin" onclick="window.__EDDU_NEON_AUTH_REQUIRED&&window.__EDDU_NEON_AUTH_REQUIRED()">Entrar</button>';
+    if (isRealClient()) return '<div class="cc-rolebar"><button type="button" class="on" aria-current="page">Cliente</button></div>';
+    if (!isStaff()) {
+      return '<div class="cc-rolebar"><button type="button" class="' + (active === 'professional' ? 'on' : '') + '" onclick="window.EDDU_CONCEITO_SWITCH(\'professional\')">Profissional</button>' +
+        '<button type="button" class="' + (active === 'client' ? 'on' : '') + '" onclick="window.EDDU_CONCEITO_SWITCH(\'client\')">Cliente</button>' + signin + '</div>';
+    }
+    if (active === 'client' && isPreview()) {
+      return '<div class="cc-rolebar"><button type="button" class="on" aria-current="page">Ver como cliente</button></div>' + previewBannerHtml();
+    }
     return '<div class="cc-rolebar">' +
-      '<button class="' + (active === 'professional' ? 'on' : '') + '" onclick="window.EDDU_CONCEITO_SWITCH(\'professional\')">' + proLabel + '</button>' +
-      '<button class="' + (active === 'client' ? 'on' : '') + '" onclick="window.EDDU_CONCEITO_SWITCH(\'client\')">' + cliLabel + '</button>' + signin + '</div>';
+      '<button type="button" class="' + (active === 'professional' ? 'on' : '') + '"' + (active === 'professional' ? ' aria-current="page"' : '') + ' onclick="window.EDDU_CONCEITO_SWITCH(\'professional\')">Profissional</button>' +
+      '<button type="button" class="' + (active === 'client' ? 'on' : '') + '" onclick="window.EDDU_CONCEITO_SWITCH(\'client\')">Ver como cliente</button>' + signin + '</div>';
   }
   window.EDDU_CONCEITO_SWITCH = function (role) {
     if (isRealClient() && role === 'professional') {
       if (window.toast) window.toast('Sua conta é de cliente — a área do profissional não abre por aqui.');
       return;
     }
+    if (role === 'client' && isStaff() && !isPreview()) {
+      /* Ver como cliente passa pelo seletor real: escolher seta preview. */
+      if (window.openSheet) { window.openSheet('clientPreviewPicker'); return; }
+    }
+    if (role === 'professional') {
+      window.__EDDU_CLIENT_PREVIEW_ID = null;
+      window.__EDDU_CLIENT_PREVIEW_NAME = null;
+      if (window.edduSyncViewAsClient) window.edduSyncViewAsClient();
+      if (document.body && document.body.classList) document.body.classList.remove('eddu-view-as-client');
+    }
     if (window.switchRole) window.switchRole(role);
+    if (window.closeSheet) window.closeSheet();
     mountHomes(true);
+    dedupeBottomBars();
+  };
+  window.EDDU_CONCEITO_VISITOR_BOOKING = function () {
+    try {
+      var url = new URL(window.location.href);
+      url.searchParams.set('entry', 'agendar');
+      window.history.pushState(null, '', url.pathname + url.search + url.hash);
+    } catch (e) { /* sem URL: abre o login, que tem o botão visitante */ }
+    if (window.__EDDU_NEON_AUTH_REQUIRED) window.__EDDU_NEON_AUTH_REQUIRED();
+    else if (window.toast) window.toast('Entre ou continue como visitante para agendar.');
+  };
+  window.EDDU_CONCEITO_NEW_COMMAND = function () {
+    window.__EDDU_COMMAND_DRAFT = { id: null, clientId: '', professionalId: '', appointmentId: '', items: [], coupon: null, couponCode: '', couponId: null };
+    window.__EDDU_COMMAND_MODE = 'form';
+    window.__EDDU_COMMAND_FILTER = 'open';
+    if (window.openSheet) window.openSheet('command');
+  };
+  window.EDDU_CONCEITO_OPEN_COMMANDS = function () {
+    window.__EDDU_COMMAND_MODE = 'list';
+    window.__EDDU_COMMAND_FILTER = 'open';
+    if (window.openSheet) window.openSheet('command');
   };
   /* Aprovações sempre pela função que registra a view e recarrega a fila
      (openSheet direto podia abrir folha "undefined"/desatualizada). */
@@ -570,6 +949,7 @@
     card: '<rect x="2.5" y="5.5" width="19" height="13" rx="2.5"/><path d="M2.5 10h19M6 15h4"/>',
     receipt: '<path d="M6 2.5h12V21l-2-1.4L14 21l-2-1.4L10 21l-2-1.4L6 21zM9 7.5h6M9 11.5h6"/>',
     chat: '<path d="M21 12a8 8 0 0 1-8 8c-1.4 0-2.8-.3-4-1L3 20l1.1-5.4A8 8 0 1 1 21 12z"/>',
+    whatsapp: '<path d="M12 3a9 9 0 0 0-7.8 13.5L3 21l4.6-1.2A9 9 0 1 0 12 3z"/><path d="M9 8.5c0 3.5 3 6.5 6.5 6.5l1-2-2.5-1.2-1 .8a5.6 5.6 0 0 1-2.3-2.3l.8-1L10.3 6.8z"/>',
     lotus: '<path d="M12 20c-4.5 0-8-2.6-9.5-6.5C5.4 13 8 14 9.6 15 8.4 11.8 8.8 8 12 4.5c3.2 3.5 3.6 7.3 2.4 10.5 1.6-1 4.2-2 7.1-1.5C20 17.4 16.5 20 12 20z"/>'
   };
   function icon(name) {
@@ -611,46 +991,99 @@
       '<circle cx="60" cy="70" r="5" fill="#fff3c4"/></svg>';
   }
   /* ---------- telas ---------- */
-  function clientView() {
-    var bundle = clientHomeBundle();
-    var name = firstName(bundle.client && bundle.client.name) || 'você';
-    var next = nextAppointment(bundle);
-    var hour = new Date().getHours(), greet = hour < 12 ? 'Bom dia' : hour < 18 ? 'Boa tarde' : 'Boa noite';
-    var photo = bundle.client && (bundle.client.photo_url || bundle.client.photo);
-    var points = bundle.points == null ? null : num(bundle.points);
-    var level = points == null ? '' : points >= 3000 ? 'Nível Platina' : points >= 1000 ? 'Nível Ouro' : 'Nível Lótus';
-    var toNext = points == null ? null : points >= 3000 ? 0 : (points >= 1000 ? 3000 - points : 1000 - points);
+  function visitorView() {
+    var unlinked = isUnlinkedClient();
     return '<div class="cc-wrap"><div class="cc-client">' +
       rolebar('client') +
-      '<div class="cc-hello">' + (photo ? '<img src="' + esc(photo) + '" alt="">' : '<div class="cc-avatar" style="color:#7a5c14">' + icon('lotus') + '</div>') +
-      '<div><h2>' + greet + ', ' + esc(name) + '</h2><p>Seu ritual de beleza começa agora.</p></div>' +
+      '<div style="text-align:center;padding-top:6px">' + lotusSvg(76) +
+      '<div class="cc-eyebrow">ED &amp; DU · Terapia da Beleza</div>' +
+      '<div class="cc-title-serif" style="font-size:22px">' + (unlinked ? 'Falta concluir seu cadastro' : 'Seu ritual de beleza começa aqui') + '</div>' +
+      '<p style="color:#5c4a33;font-size:13px;margin:6px 0 0">' + (unlinked
+        ? 'Você já entrou — conclua o cadastro (CPF e data de nascimento) para ver sua Aura, seus Lotus Points e agendar.'
+        : 'Agende como visitante ou entre na sua conta para ver sua Aura Capilar, seus Lotus Points e seu guia home care.') + '</p></div>' +
+      '<div class="cc-card"><div class="cc-eyebrow">Agendar um horário</div>' +
+      '<p style="color:#5c4a33;font-size:13px">Sem conta ainda? Continue como visitante: a gente cria seu acesso na hora e avalia a agenda com carinho — nada é confirmado sem a aprovação do salão.</p>' +
+      '<button type="button" class="cc-btn-gold" onclick="window.EDDU_CONCEITO_VISITOR_BOOKING&&window.EDDU_CONCEITO_VISITOR_BOOKING()">' + (unlinked ? 'Concluir cadastro e agendar' : 'Agendar como visitante') + '</button>' +
+      '<button type="button" class="cc-btn-gold" style="background:#fff;color:#8a6d1f;border:1px solid #e6cf8f" onclick="window.__EDDU_NEON_AUTH_REQUIRED&&window.__EDDU_NEON_AUTH_REQUIRED()">Entrar na minha conta</button>' +
+      '<button type="button" class="cc-btn-gold" style="background:#1da851;color:#fff" onclick="window.salonWA&&window.salonWA()">Falar no WhatsApp do salão</button></div>' +
+      '<div class="cc-card"><div class="cc-eyebrow">Aura Capilar · Lotus Points</div>' +
+      '<p style="color:#5c4a33;font-size:13px">Sua Aura e seus pontos nascem dos seus atendimentos reais — aparecem aqui depois que você entrar. Nada fingido para visitante.</p></div>' +
+      bottomBar(false, 'home') + '</div></div>';
+  }
+  function clientView() {
+    if (!isRealClient() && !isPreview() && !isStaff()) return visitorView();
+    if (isUnlinkedClient()) return visitorView();
+    if (isStaff() && !isPreview() && !selectedClientId()) {
+      /* Staff na home da cliente sem escolher: estado honesto, sem cair
+         na primeira cliente da lista. */
+      return '<div class="cc-wrap"><div class="cc-client">' + rolebar('client') +
+        '<div class="cc-card"><div class="cc-eyebrow">Ver como cliente</div>' +
+        '<p style="color:#5c4a33">Escolha qual cliente você quer ver — pontos, documentos e pagamentos dela, sem misturar com outra.</p>' +
+        '<button type="button" class="cc-btn-gold" onclick="openSheet(\'clientPreviewPicker\')">Escolher cliente</button></div>' +
+        bottomBar(false, 'home') + '</div></div>';
+    }
+    var bundle = clientHomeBundle();
+    var name = firstName(bundle.client && bundle.client.name) || 'você';
+    var vip = isVipClient(bundle.client);
+    var next = nextAppointment(bundle);
+    var nextPending = next && ['requested', 'pendente', 'pending', 'aguardando'].indexOf(String(next.status || '').toLowerCase()) >= 0;
+    var hour = new Date().getHours(), greet = hour < 12 ? 'Bom dia' : hour < 18 ? 'Boa tarde' : 'Boa noite';
+    var photoRef = bundle.client && (bundle.client.photo_url || bundle.client.avatar_url || bundle.client.profile_photo_url || bundle.client.photo);
+    var photo = photoImg(photoRef, '', 'Foto de ' + name);
+    var points = bundle.points == null ? null : num(bundle.points);
+    var unread = unreadNotifications();
+    var term = pendingTerm(bundle);
+    var guide = latestGuide(bundle);
+    var nextEnd = next ? appointmentEnd(next) : null;
+    var nextMins = next ? appointmentMinutes(next) : null;
+    fillPhotos();
+    return '<div class="cc-wrap"><div class="cc-client">' +
+      rolebar('client') +
+      '<div class="cc-hello">' +
+      '<button type="button" aria-label="Meu perfil" title="Meu perfil" style="background:none;border:0;padding:0;cursor:pointer;min-width:44px;min-height:44px;display:flex;align-items:center" onclick="openSheet(\'v44Profile\')">' +
+      (photo ? photo.replace('<img ', '<img style="width:38px;height:38px;border-radius:50%;object-fit:cover;border:1.5px solid #c9a227" ')
+             : '<span class="cc-avatar" style="color:#7a5c14;font-weight:800;font-size:13px">' + esc(initialsOf(bundle.client && bundle.client.name)) + '</span>') + '</button>' +
+      '<div><h2>' + greet + ', ' + esc(name) + (vip ? '<span class="cc-vip">VIP</span>' : '') + '</h2><p>Seu ritual de beleza começa agora.</p></div>' +
       '<div class="cc-hello-icons">' +
-      '<button type="button" aria-label="Buscar ritual ou serviço" title="Buscar ritual ou serviço" style="background:none;border:0;color:inherit;cursor:pointer;padding:0" onclick="openSheet(\'booking\')">' + icon('search') + '</button>' +
-      '<button type="button" aria-label="Notificações" title="Notificações" style="background:none;border:0;color:inherit;cursor:pointer;padding:0" onclick="openSheet(\'notifications\')">' + icon('bell') + '</button></div></div>' +
+      '<button type="button" aria-label="WhatsApp do salão" title="WhatsApp do salão" style="background:none;border:0;color:#1da851;cursor:pointer;padding:0" onclick="window.salonWA&&window.salonWA()">' + icon('whatsapp') + '</button>' +
+      '<button type="button" aria-label="Notificações' + (unread ? ' — ' + unread + ' não lidas' : '') + '" title="Notificações" style="background:none;border:0;color:inherit;cursor:pointer;padding:0" onclick="openSheet(\'v44Notifications\')">' + icon('bell') +
+      (unread ? '<span class="cc-badge">' + (unread > 99 ? '99+' : unread) + '</span>' : '') + '</button></div></div>' +
+      (term ? '<div class="cc-alert" style="border-left:5px solid #b45309"><b style="color:#b45309">Termo aguardando sua assinatura</b>' +
+        '<p style="margin:5px 0;color:#5c4a33">O termo de responsabilidade está nos seus documentos, esperando você ler e assinar.</p>' +
+        '<button type="button" class="cc-btn-gold" onclick="openSheet(\'documents\')">Ler e assinar em Documentos</button></div>' : '') +
       auraCard(bundle) +
-      '<div class="cc-card"><div class="cc-eyebrow">Próxima Consulta</div><div class="cc-next"><div class="cc-thumb">✨</div><div>' +
-      '<b class="cc-serif" style="font-size:17px;color:#24103f">' + (next ? esc(fmtDay(next.starts_at || next.date)) + ' · ' + esc(fmtTime(next.starts_at || next.date)) : 'A agendar') + '</b>' +
-      '<p style="margin:3px 0;color:#5c4a33;font-size:13px">' + (next ? esc(arr(next.services).map(function (s) { return s.name || s; }).join(', ') || next.service || 'Ritual ED & DU') : 'Chama a gente e avaliamos sua agenda com carinho') + '</p></div></div>' +
-      (next ? '<button class="cc-btn-gold" onclick="openSheet(\'appointments\')">Ver detalhes</button>'
-            : '<button class="cc-btn-gold" onclick="openSheet(\'booking\')">Agendar meu ritual</button>') + '</div>' +
+      '<div class="cc-card"><div class="cc-eyebrow">Próxima Consulta</div><div class="cc-next"><div class="cc-thumb">' + lotusSvg(34) + '</div><div>' +
+      '<b class="cc-serif" style="font-size:17px;color:#24103f">' + (next ? esc(fmtDay(next.starts_at || next.date)) + ' · ' + esc(fmtTime(next.starts_at || next.date)) + (nextEnd ? '–' + esc(fmtTime(nextEnd)) : '') : 'A agendar') + '</b>' +
+      '<p style="margin:3px 0;color:#5c4a33;font-size:13px">' + (next
+        ? esc(serviceNamesOf(next).join(', ') || 'Ritual ED & DU') +
+          (professionalNameOf(next) ? ' · com ' + esc(professionalNameOf(next)) : '') +
+          (nextMins ? ' · ' + nextMins + ' min' : '')
+        : 'Chama a gente e avaliamos sua agenda com carinho') + '</p>' +
+      (nextPending ? '<span class="cc-up" style="background:#fdf3d7;color:#8a6d1f">Aguardando aprovação do salão — ainda não é confirmação</span>'
+        : next ? '<span class="cc-up">' + esc(statusLabel(next)) + '</span>' : '') +
+      '</div></div>' +
+      (next ? '<button type="button" class="cc-btn-gold" onclick="openSheet(\'appointments\')">Ver detalhes</button>'
+            : '<button type="button" class="cc-btn-gold" onclick="openSheet(\'booking\')">Agendar meu ritual</button>') + '</div>' +
       '<div class="cc-points"><div style="display:flex;gap:14px;align-items:center"><div style="flex:none">' + lotusSvg(66) + '</div><div>' +
-      '<div class="cc-eyebrow">Lotus Points</div><div class="cc-points-num">' + (points == null ? '—' : points.toLocaleString('pt-BR')) + ' <small>pontos</small></div>' +
-      '<div class="cc-level">' + esc(level || 'Sua lótus está nascendo') + '</div></div></div>' +
-      '<div class="cc-bar"><i style="width:' + (points == null ? 0 : Math.min(100, points / 30)) + '%"></i></div>' +
-      '<div style="display:flex;justify-content:space-between;gap:10px;color:#cbb26a;font-size:11px;margin-top:8px"><span>' + (points == null ? '1.000 pontos = R$ 100,00' : toNext > 0 ? 'Faltam ' + toNext.toLocaleString('pt-BR') + ' pontos para ' + (points >= 1000 ? 'Platina' : 'Ouro') : 'Nível máximo alcançado') + '</span><button type="button" style="background:none;border:0;color:#f3d27a;font-weight:700;cursor:pointer;padding:0" onclick="openSheet(\'loyalty\')">Ver benefícios ›</button></div></div>' +
+      '<div class="cc-eyebrow">Lotus Points' + (vip ? ' · VIP' : '') + '</div><div class="cc-points-num">' + (points == null ? '—' : points.toLocaleString('pt-BR')) + ' <small>/ 1.000 pontos</small></div>' +
+      '<div class="cc-level">' + (points == null ? 'Seus pontos aparecem ao entrar' : points >= 1000 ? 'Resgate liberado: R$ 100,00 de desconto' : 'Faltam ' + (1000 - points).toLocaleString('pt-BR') + ' pontos para resgatar') + '</div></div></div>' +
+      '<div class="cc-bar"><i style="width:' + (points == null ? 0 : Math.min(100, points / 10)) + '%"></i></div>' +
+      '<div style="display:flex;justify-content:space-between;gap:10px;align-items:center;color:#cbb26a;font-size:11px;margin-top:8px"><span>1.000 pontos = R$ 100,00 de desconto' + (points != null ? ' · disponível agora ' + money(points / 10) : '') + '</span>' +
+      '<button type="button" style="background:none;border:0;color:#f3d27a;font-weight:700;cursor:pointer;padding:0;min-height:44px" onclick="openSheet(\'loyalty\')">Ver benefícios ›</button></div></div>' +
       '<div class="cc-shortcuts">' +
-      '<button onclick="openSheet(\'booking\')"><span>' + icon('scissors') + '</span>Agendar</button>' +
-      '<button onclick="openSheet(\'conceitoRituais\')"><span>' + icon('sparkle') + '</span>Rituais</button>' +
-      '<button onclick="openSheet(\'conceitoMeusProdutos\')"><span>' + icon('bottle') + '</span>Meus Produtos</button>' +
-      '<button onclick="openSheet(\'conceitoFavoritos\')"><span>' + icon('heart') + '</span>Favoritos</button></div>' +
+      '<button type="button" onclick="openSheet(\'booking\')"><span>' + icon('scissors') + '</span>Agendar</button>' +
+      '<button type="button" onclick="openSheet(\'conceitoRituais\')"><span>' + icon('sparkle') + '</span>Rituais</button>' +
+      '<button type="button" onclick="openSheet(\'conceitoMeusProdutos\')"><span>' + icon('bottle') + '</span>Meus Produtos</button>' +
+      '<button type="button" onclick="openSheet(\'conceitoFavoritos\')"><span>' + icon('heart') + '</span>Favoritos</button></div>' +
       '<div class="cc-shortcuts">' +
-      '<button onclick="openSheet(\'payments\')"><span>' + icon('money') + '</span>Pagamentos</button>' +
-      '<button onclick="openSheet(\'clientReferral\')"><span>' + icon('gift') + '</span>Indicação</button>' +
-      '<button onclick="openSheet(\'loyalty\')"><span>' + icon('gift') + '</span>Benefícios</button>' +
-      '<button onclick="openSheet(\'clientAssistant\')"><span>' + icon('chat') + '</span>Assistente</button></div>' +
+      '<button type="button" onclick="openSheet(\'payments\')"><span>' + icon('money') + '</span>Pagamentos</button>' +
+      '<button type="button" onclick="openSheet(\'clientReferral\')"><span>' + icon('gift') + '</span>Indicação<br><small>+100 pts</small></button>' +
+      '<button type="button" onclick="openSheet(\'documents\')"><span>' + icon('doc') + '</span>Documentos</button>' +
+      '<button type="button" onclick="openSheet(\'clientAssistant\')"><span>' + icon('chat') + '</span>Assistente</button></div>' +
       alertsHtml(bundle) + transformationHtml(bundle) + checklistHtml(bundle) +
-      '<button class="cc-btn-gold" onclick="openSheet(\'clientAssistant\')">💬 Falar com minha assistente</button>' +
-      bottomBar(false) + '</div></div>';
+      (guide ? '' : '') +
+      '<button type="button" class="cc-btn-gold" onclick="openSheet(\'clientAssistant\')">Falar com minha assistente</button>' +
+      bottomBar(false, 'home') + '</div></div>';
   }
   function rituaisView() {
     var bundle = clientHomeBundle();
@@ -658,7 +1091,7 @@
       '<div class="cc-title-serif">Seu ritual de beleza</div>' +
       auraCard(bundle) + checklistHtml(bundle) + alertsHtml(bundle) +
       '<button class="cc-btn-gold" onclick="openSheet(\'booking\')">Agendar um ritual</button>' +
-      bottomBar(false) + '</div></div>';
+      bottomBar(false, 'home') + '</div></div>';
   }
   function meusProdutosView() {
     var bundle = clientHomeBundle();
@@ -667,6 +1100,8 @@
     var bought = [];
     arr(bundle.commands).forEach(function (c) {
       arr(c.items).forEach(function (i) {
+        var isProduct = !!i.product_id || String(i.item_type || i.type || '').toLowerCase() === 'product';
+        if (!isProduct) return; /* serviço não é produto */
         var name = i.description || i.name;
         if (name && bought.indexOf(name) < 0) bought.push(name);
       });
@@ -703,82 +1138,110 @@
       '<button class="cc-btn-gold" onclick="openSheet(\'booking\')">Agendar de novo</button>' +
       bottomBar(false) + '</div></div>';
   }
+  function orbitIcon(grad, inner) {
+    return '<span class="cc-3d" style="background:radial-gradient(circle at 32% 28%,rgba(255,255,255,.85),transparent 55%),linear-gradient(180deg,' + grad + ')">' +
+      '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + inner + '</svg></span>';
+  }
   function cockpitView() {
     if (isRealClient()) return clientView();
     var d = data(), today = dayKey(new Date());
-    var todays = arr(d.appointments).filter(function (a) { return dayKey(a.starts_at || a.date) === today && !/cancel/i.test(String(a.status || '')); })
+    var todays = arr(d.appointments).filter(function (a) { return dayKey(a.starts_at || a.date) === today && !/cancel|no_show/i.test(String(a.status || '')); })
       .sort(function (a, b) { return new Date(a.starts_at || a.date) - new Date(b.starts_at || b.date); });
-    var clientName = function (id) { var c = arr(d.clients).filter(function (x) { return String(x.id) === String(id); })[0]; return c ? c.name : 'Cliente'; };
-    var clientPhoto = function (id) { var c = arr(d.clients).filter(function (x) { return String(x.id) === String(id); })[0]; return c && (c.photo_url || c.photo); };
-    var slots = suggestedSlots(d.appointments, d.services);
-    var slotValue = slots.reduce(function (s, x) { return s + num(x.value); }, 0);
+    var clientOf = function (id) { return arr(d.clients).filter(function (x) { return String(x.id) === String(id); })[0] || null; };
+    var slots = suggestedSlots(d.appointments, d.services, new Date(), { professionals: d.professionals, blocks: d.blocks });
+    var slotValue = slots.reduce(function (sum, x) { return sum + num(x.value); }, 0);
     var moneyDay = dayMoney({ payments: d.payments, commands: d.commands, goal: window.state && window.state.dailyGoal });
-    var pendingApprovals = arr(d.appointments).filter(function (a) { return /requested|pendent|aguardando/i.test(String(a.status || '')); }).length;
-    var ratings = arr(d.reviews || d.ratings).map(function (r) { return num(r.rating || r.stars); }).filter(Boolean);
-    var avgRating = ratings.length ? (ratings.reduce(function (s, x) { return s + x; }, 0) / ratings.length) : null;
+    var pendingApprovals = approvalsPending(d.appointments);
+    var rating = null;
+    try { rating = window.localStorage && window.localStorage.getItem('eddu_google_places_rating'); } catch (e) { rating = null; }
+    var perf = performanceStats(d, new Date(), rating);
+    var lowStock = lowStockCount(d.products);
+    var unread = unreadNotifications();
+    var greetName = firstName(sessionName());
+    var hour = new Date().getHours(), greet = hour < 12 ? 'Bom dia' : hour < 18 ? 'Boa tarde' : 'Boa noite';
+    fillPhotos();
+    var agendaRows = todays.length ? todays.map(function (a) {
+      var client = clientOf(a.client_id);
+      var photo = photoImg(client && (client.photo_url || client.avatar_url || client.profile_photo_url || client.photo), '', '');
+      var confirmed = /confirm|conclu|done|in_progress|rescheduled/i.test(String(a.status || ''));
+      var optimized = !!(a.ia_optimized || a.optimized || (a.metadata && (a.metadata.ia_optimized || a.metadata.optimized)));
+      var chip = optimized && !confirmed ? 'IA Otimizada' : statusLabel(a);
+      var end = appointmentEnd(a), mins = appointmentMinutes(a);
+      var meta = [serviceNamesOf(a).join(', ') || 'Atendimento',
+        professionalNameOf(a) ? 'com ' + professionalNameOf(a) : '',
+        mins ? mins + ' min' + (end ? ' · até ' + fmtTime(end) : '') : ''].filter(Boolean).join(' · ');
+      return '<button type="button" class="cc-agenda-row" data-eddu-agenda-action="file" data-appointment-id="' + esc(a.id) + '" aria-label="Abrir atendimento de ' + esc(client ? client.name : 'cliente') + ' às ' + esc(fmtTime(a.starts_at || a.date)) + '">' +
+        '<span class="cc-time-col">' + esc(fmtTime(a.starts_at || a.date)) + '</span>' +
+        (photo ? photo.replace('<img ', '<img style="width:33px;height:33px;border-radius:50%;object-fit:cover;border:1.5px solid #c9a227;flex:none" ')
+               : '<span class="cc-mini-avatar" style="color:#7a5c14;font-weight:800;font-size:11px">' + esc(initialsOf(client && client.name)) + '</span>') +
+        '<span style="min-width:0;flex:1"><b style="color:#fff">' + esc(client ? client.name : (a.client || 'Cliente')) + '</b><br><small style="color:#c9b8e6">' + esc(meta) + '</small></span>' +
+        '<span class="cc-chip' + (confirmed ? '' : ' ia') + '">' + esc(chip) + '</span></button>';
+    }).join('') : '<p style="color:#c9b8e6">Nenhum atendimento hoje. Quando houver agenda, ela aparece aqui com fotos, horários e status.</p>';
+    var orbit =
+      '<div class="cc-orbit" aria-label="Acesso rápido">' +
+      '<button type="button" onclick="window.EDDU_CONCEITO_NEW_COMMAND&&window.EDDU_CONCEITO_NEW_COMMAND()">' + orbitIcon('#fdf3c4,#d4af37 55%,#9a7b1e', ICONS.receipt) + 'Nova Comanda</button>' +
+      '<button type="button" onclick="openSheet(\'agenda\')">' + orbitIcon('#d8b4fe,#a855f7 55%,#7e22ce', ICONS.calendar) + 'Agenda</button>' +
+      '<button type="button" onclick="openSheet(\'clients\')">' + orbitIcon('#6ee7b7,#10b981 55%,#047857', ICONS.users) + 'Clientes</button>' +
+      '<button type="button" onclick="openSheet(\'reports\')">' + orbitIcon('#fbcfe8,#ec4899 55%,#be185d', ICONS.chart) + 'Relatórios</button>' +
+      '<button type="button" onclick="openSheet(\'payables\')">' + orbitIcon('#fdf3c4,#e8b93e 55%,#8a5a12', ICONS.money) + 'Contas a Pagar</button>' +
+      '<button type="button" onclick="openSheet(\'settings\')">' + orbitIcon('#a5b4fc,#6366f1 55%,#4338ca', ICONS.gear) + 'Configurações</button></div>';
     return '<div class="cc-wrap"><div class="cc-cockpit">' +
       rolebar('professional') +
-      '<div class="cc-cock-head"><div><div class="cc-eyebrow">Cockpit Profissional</div><h2>Olá, Equipe ED &amp; DU</h2><p class="cc-sub">Sua agenda inteligente de hoje.</p></div>' +
-      '<div class="cc-cock-avatar">' + icon('lotus') + '</div></div>' +
-      '<div class="cc-dark-card"><div style="display:flex;justify-content:space-between;align-items:center"><span class="cc-eyebrow">Agenda Inteligente</span><span class="cc-chip ia">Hoje · ' + esc(fmtDay(new Date())) + ' ✦</span></div>' +
-      (todays.length ? todays.map(function (a) {
-        var photo = clientPhoto(a.client_id);
-        var confirmed = /confirm|conclu|done/i.test(String(a.status || ''));
-        var optimized = !!(a.ia_optimized || a.optimized || (a.metadata && (a.metadata.ia_optimized || a.metadata.optimized)));
-        var chip = confirmed ? 'Confirmada' : optimized ? 'IA Otimizada' : (/requested|pendent|aguardando/i.test(String(a.status || '')) ? 'Aguardando' : String(a.status || 'Agendada'));
-        return '<div class="cc-agenda-row"><div class="cc-time-col">' + esc(fmtTime(a.starts_at || a.date)) + '</div>' +
-          (photo ? '<img src="' + esc(photo) + '" alt="">' : '<div class="cc-mini-avatar" style="color:#7a5c14">' + icon('lotus') + '</div>') +
-          '<div style="min-width:0"><b style="color:#fff">' + esc(clientName(a.client_id)) + '</b><br><small style="color:#c9b8e6">' +
-          esc(arr(a.services).map(function (s) { return s.name || s; }).join(', ') || a.service || 'Atendimento') +
-          '</small></div>' +
-          '<span class="cc-chip' + (confirmed ? '' : ' ia') + '">' + esc(chip) + '</span></div>';
-      }).join('') : '<p style="color:#c9b8e6">Nenhum atendimento hoje. Quando houver agenda, ela aparece aqui com fotos, horários e status.</p>') + '</div>' +
-      '<div class="cc-orb-wrap"><div class="cc-orb" role="button" tabindex="0" aria-label="Orbe IA — toque para abrir, segure para falar" title="Toque para abrir · segure para falar com a IA" ' +
-      'onpointerdown="window.EDDU_CONCEITO_ORB_DOWN(event)" onpointerup="window.EDDU_CONCEITO_ORB_UP(event)" onpointerleave="window.EDDU_CONCEITO_ORB_UP(event)" onpointercancel="window.EDDU_CONCEITO_ORB_UP(event)" onclick="window.EDDU_CONCEITO_ORB_CLICK(event)">' + orbSvg() + '</div>' +
+      '<div class="cc-cock-head"><div style="flex:none">' + lotusSvg(46) + '</div>' +
+      '<div style="min-width:0"><div class="cc-eyebrow">Cockpit Profissional</div>' +
+      '<h2 style="background:linear-gradient(180deg,#fdf3c4,#d4af37 60%,#b8912a);-webkit-background-clip:text;background-clip:text;color:transparent">' + greet + (greetName ? ', ' + esc(greetName) : ', Equipe ED &amp; DU') + '</h2>' +
+      '<p class="cc-sub">Sua agenda inteligente de hoje.</p></div>' +
+      '<button type="button" aria-label="Notificações' + (unread ? ' — ' + unread + ' não lidas' : '') + '" title="Notificações" style="margin-left:auto;position:relative;background:rgba(255,255,255,.06);border:1px solid rgba(201,162,39,.5);color:#f3d27a;border-radius:50%;width:44px;height:44px;flex:none;cursor:pointer;display:flex;align-items:center;justify-content:center" onclick="openSheet(\'v44Notifications\')">' +
+      '<span style="width:19px;height:19px;display:block">' + icon('bell') + '</span>' +
+      (unread ? '<span class="cc-badge">' + (unread > 99 ? '99+' : unread) + '</span>' : '') + '</button></div>' +
+      '<div class="cc-orb-wrap"><button type="button" class="cc-orb" aria-label="Orbe IA — toque para abrir, segure para falar" title="Toque para abrir · segure para falar com a IA" ' +
+      'onpointerdown="window.EDDU_CONCEITO_ORB_DOWN(event)" onpointerup="window.EDDU_CONCEITO_ORB_UP(event)" onpointerleave="window.EDDU_CONCEITO_ORB_UP(event)" onpointercancel="window.EDDU_CONCEITO_ORB_UP(event)" onclick="window.EDDU_CONCEITO_ORB_CLICK(event)">' + orbSvg() + '</button>' +
       '<div class="cc-orb-title">ORBE IA</div>' +
       '<p style="color:#b7a3d9;font-size:10.5px;margin:3px 0 0">Toque para abrir · segure para falar</p>' +
-      '<p style="color:#f5ead0;margin:8px 0 2px">' + (slots.length ? slots.length + ' encaixe(s) possível(is) encontrado(s)' : 'Nenhum encaixe livre na agenda de hoje') + '</p>' +
-      '<p style="color:#cbb26a;margin:0;font-size:13px">' + (slots.length ? '+ ' + money(slotValue) + ' em receita potencial (preços reais do cadastro)' : 'Encaixe só com buraco real, descanso respeitado') + '</p>' +
-      '<button class="cc-btn-gold" style="width:auto;padding:7px 20px;margin:10px auto 0;background:rgba(255,255,255,.06);border:1px solid rgba(201,162,39,.55);color:#f3d27a;box-shadow:none" onclick="window.EDDU_CONCEITO_OPEN_APROVACOES()">Otimizar agenda</button></div>' +
-      '<div class="cc-dark-card"><div class="cc-eyebrow">Comando Inteligente</div><div class="cc-kpis">' +
-      (moneyDay.goal
-        ? '<div class="cc-kpi"><small>Meta do dia</small><b>' + money(moneyDay.goal) + '</b><em>↗ ' + moneyDay.goalPct + '% da meta</em><div class="cc-bar"><i style="width:' + moneyDay.goalPct + '%"></i></div></div>'
-        : '<div class="cc-kpi"><small>Recebido hoje</small><b>' + money(moneyDay.received) + '</b><em>sem meta definida</em></div>') +
-      '<div class="cc-kpi"><small>Atendimentos</small><b>' + todays.length + '</b><em>' + pendingApprovals + ' novo pedido</em></div>' +
-      '<div class="cc-kpi"><small>Avaliação média</small><b>' + (avgRating ? avgRating.toFixed(1).replace('.', ',') + ' ★' : '— ★') + '</b><em>' + (avgRating ? 'Excelente' : 'sem avaliações') + '</em></div></div>' +
-      '<p style="color:#b7a3d9;font-size:11px;margin:9px 0 0">Comandas abertas: ' + moneyDay.openCommands + ' · ' + money(moneyDay.pending) + ' pendente' + (moneyDay.goal ? '' : ' · sem meta inventada') + '</p></div>' +
+      '<p style="color:#f5ead0;margin:8px 0 2px">' + (slots.length ? slots.length + ' encaixe(s) possível(is) hoje' : 'Nenhum encaixe livre e certo na agenda de hoje') + '</p>' +
+      (slots.length ? '<p style="color:#cbb26a;margin:0;font-size:12.5px">+ ' + money(slotValue) + ' em receita potencial · ' +
+        slots.slice(0, 3).map(function (x) { return esc(fmtTime(x.from)) + ' ' + esc(x.service) + (x.professional ? ' com ' + esc(firstName(x.professional)) : ''); }).join(' · ') + '</p>'
+        : '<p style="color:#cbb26a;margin:0;font-size:12.5px">Encaixe só com buraco real, expediente e descanso respeitados</p>') +
+      '<button type="button" class="cc-btn-gold" style="width:auto;padding:7px 20px;margin:10px auto 0;background:rgba(255,255,255,.06);border:1px solid rgba(201,162,39,.55);color:#f3d27a;box-shadow:none" onclick="window.EDDU_CONCEITO_OPEN_APROVACOES()">Ver encaixes e aprovações' + (pendingApprovals ? ' (' + pendingApprovals + ')' : '') + '</button></div>' +
+      orbit +
+      '<div class="cc-dark-card"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span class="cc-eyebrow">Agenda Inteligente</span><span class="cc-chip ia">Hoje · ' + esc(fmtDay(new Date())) + '</span></div>' +
+      agendaRows +
+      '<button type="button" class="cc-btn-gold" style="background:rgba(255,255,255,.06);border:1px solid rgba(201,162,39,.55);color:#f3d27a;box-shadow:none" onclick="openSheet(\'agenda\')">Abrir agenda completa</button></div>' +
+      '<button type="button" class="cc-perf" onclick="openSheet(\'performance\')" aria-label="Abrir Desempenho Comercial">' +
+      '<span class="cc-eyebrow">Comando Inteligente · Desempenho Comercial</span>' +
+      '<span style="display:flex;justify-content:space-between;gap:10px;align-items:baseline;margin-top:4px"><b style="font-family:' + SERIF + ';font-size:16px;color:#fff">Meta do mês: ' + money(perf.meta) + '</b><b style="color:#5ee39a">' + perf.pct + '%</b></span>' +
+      '<span class="cc-bar" style="display:block"><i style="width:' + perf.pct + '%"></i></span>' +
+      '<span style="color:#b7a3d9;font-size:11px;display:block;margin-top:6px">' + perf.pct + '% da meta atingida (' + money(perf.monthSales) + ' vendido no mês, critério pago · meta = mês anterior + 10%, base R$ 7.000)</span></button>' +
+      '<div class="cc-stats">' +
+      '<div class="cc-stat"><b>' + perf.todayAppts + '</b><small>Atendimentos hoje</small></div>' +
+      '<div class="cc-stat"><b>' + perf.weekClients + '</b><small>Clientes esta semana</small></div>' +
+      '<div class="cc-stat"><b>' + money(perf.weekRevenue) + '</b><small>Faturamento semana (pago)</small></div>' +
+      '<div class="cc-stat"><b>' + (perf.rating ? esc(perf.rating) + ' ' : '— ') + '</b><small>' + (perf.rating ? 'Avaliação Google' : 'Avaliação Google não ligada') + '</small></div></div>' +
+      '<div class="cc-kpis">' +
+      '<button type="button" class="cc-kpi" style="text-align:left;cursor:pointer;font:inherit" onclick="openSheet(\'finance\')"><small>Recebido hoje (pago)</small><b>' + money(moneyDay.received) + '</b><em>' + (moneyDay.goal ? moneyDay.goalPct + '% da meta do dia' : 'só pagamentos confirmados') + '</em></button>' +
+      '<button type="button" class="cc-kpi" style="text-align:left;cursor:pointer;font:inherit" onclick="window.EDDU_CONCEITO_OPEN_COMMANDS&&window.EDDU_CONCEITO_OPEN_COMMANDS()"><small>Comandas abertas</small><b>' + moneyDay.openCommands + '</b><em>' + money(moneyDay.pending) + ' pendente</em></button>' +
+      '<button type="button" class="cc-kpi" style="text-align:left;cursor:pointer;font:inherit" onclick="window.EDDU_CONCEITO_OPEN_APROVACOES()"><small>Aprovações</small><b>' + pendingApprovals + '</b><em>' + (pendingApprovals ? 'aguardando você' : 'fila em dia') + '</em></button></div>' +
       '<p id="cc-sync-status" style="color:#b7a3d9;font-size:11px;margin:10px 2px 0">' + esc(window.__EDDU_SYNC_STATUS || (isAdmin() ? 'Agenda: sincronização automática a cada 10 min com o app aberto.' : isLoggedIn() ? 'Agenda: sincronização automática só para administradores.' : 'Agenda: entre como administrador para sincronizar automaticamente.')) + '</p>' +
       '<div class="cc-actions">' +
-      '<button onclick="openSheet(\'agendaAdd\')">+ Nova Reserva</button>' +
-      '<button onclick="openSheet(\'clients\')">' + icon('users') + 'Clientes</button>' +
-      '<button onclick="openSheet(\'reports\')">' + icon('chart') + 'Relatórios</button>' +
-      '<button onclick="openSheet(\'productsStock\')">' + icon('box') + 'Estoque</button></div>' +
+      '<button type="button" onclick="openSheet(\'agendaAdd\')">+ Nova Reserva</button>' +
+      '<button type="button" onclick="window.EDDU_CONCEITO_OPEN_COMMANDS&&window.EDDU_CONCEITO_OPEN_COMMANDS()">' + icon('receipt') + 'Comandas abertas</button>' +
+      '<button type="button" onclick="openSheet(\'productsStock\')">' + icon('box') + 'Estoque' + (lowStock ? ' (' + lowStock + ' baixo)' : '') + '</button></div>' +
       '<div class="cc-actions2">' +
-      '<button onclick="window.EDDU_CONCEITO_OPEN_APROVACOES()">Aprovações' + (pendingApprovals ? ' (' + pendingApprovals + ')' : '') + '</button>' +
-      '<button onclick="openSheet(\'conceitoMemoria\')">Memória do fio</button>' +
-      '<button onclick="openSheet(\'conceitoMarketing\')">Marketing</button>' +
-      '<button onclick="openSheet(\'finance\')">Dinheiro</button></div>' +
+      '<button type="button" onclick="window.EDDU_CONCEITO_OPEN_APROVACOES()">Aprovações' + (pendingApprovals ? ' (' + pendingApprovals + ')' : '') + '</button>' +
+      '<button type="button" onclick="openSheet(\'conceitoMemoria\')">Memória do fio</button>' +
+      '<button type="button" onclick="openSheet(\'conceitoMarketing\')">Marketing</button>' +
+      '<button type="button" onclick="openSheet(\'finance\')">Dinheiro</button></div>' +
       '<div class="cc-dark-card"><div class="cc-eyebrow">Acesso rápido — tudo que já existia</div><div class="cc-quick">' +
-      '<button onclick="openSheet(\'command\')"><span class="cc-3d">' + icon('receipt') + '</span>Nova Comanda</button>' +
-      '<button onclick="openSheet(\'payables\')"><span class="cc-3d"><span class="cc-coin">$</span></span>Contas a Pagar</button>' +
-      '<button onclick="openSheet(\'receivables\')"><span class="cc-3d">' + icon('money') + '</span>Contas a Receber</button>' +
-      '<button onclick="openSheet(\'reports\')"><span class="cc-3d">' + icon('chart') + '</span>Relatórios</button>' +
-      '<button onclick="openSheet(\'documents\')"><span class="cc-3d">' + icon('doc') + '</span>Documentos</button>' +
-      '<button onclick="openSheet(\'serviceCatalog\')"><span class="cc-3d">' + icon('scissors') + '</span>Catálogo</button>' +
-      '<button onclick="openSheet(\'cardInvoices\')"><span class="cc-3d">' + icon('card') + '</span>Faturas</button>' +
-      '<button onclick="openSheet(\'saleSimulation\')"><span class="cc-3d">' + icon('sparkle') + '</span>Simulação</button>' +
-      '<button onclick="openSheet(\'referralsPro\')"><span class="cc-3d">' + icon('gift') + '</span>Indicações</button>' +
-      '<button onclick="openSheet(\'coupons\')"><span class="cc-3d">' + icon('ticket') + '</span>Cupons</button>' +
-      '<button onclick="openSheet(\'backupData\')"><span class="cc-3d">' + icon('box') + '</span>Backup</button>' +
-      '<button onclick="openSheet(\'settings\')"><span class="cc-3d">' + icon('gear') + '</span>Configurações</button>' +
+      '<button type="button" onclick="openSheet(\'receivables\')"><span class="cc-3d">' + icon('money') + '</span>Contas a Receber</button>' +
+      '<button type="button" onclick="openSheet(\'documents\')"><span class="cc-3d">' + icon('doc') + '</span>Documentos</button>' +
+      '<button type="button" onclick="openSheet(\'serviceCatalog\')"><span class="cc-3d">' + icon('scissors') + '</span>Catálogo</button>' +
+      '<button type="button" onclick="openSheet(\'cardInvoices\')"><span class="cc-3d">' + icon('card') + '</span>Faturas</button>' +
+      '<button type="button" onclick="openSheet(\'saleSimulation\')"><span class="cc-3d">' + icon('sparkle') + '</span>Simulação</button>' +
+      '<button type="button" onclick="openSheet(\'referralsPro\')"><span class="cc-3d">' + icon('gift') + '</span>Indicações</button>' +
+      '<button type="button" onclick="openSheet(\'coupons\')"><span class="cc-3d">' + icon('ticket') + '</span>Cupons</button>' +
+      '<button type="button" onclick="openSheet(\'backupData\')"><span class="cc-3d">' + icon('box') + '</span>Backup</button>' +
       '</div></div>' +
-      '<div class="cc-bottombar">' +
-      '<button onclick="closeSheet();window.EDDU_CONCEITO_HOME&&window.EDDU_CONCEITO_HOME(true)">' + icon('users') + 'Visão Geral</button>' +
-      '<button onclick="openSheet(\'agenda\')">' + icon('calendar') + 'Agenda</button>' +
-      '<button class="cc-lotus-center" aria-label="Orbe IA — toque para abrir, segure para falar" title="Toque para abrir · segure para falar com a IA" onpointerdown="window.EDDU_CONCEITO_ORB_DOWN(event)" onpointerup="window.EDDU_CONCEITO_ORB_UP(event)" onpointerleave="window.EDDU_CONCEITO_ORB_UP(event)" onpointercancel="window.EDDU_CONCEITO_ORB_UP(event)" onclick="window.EDDU_CONCEITO_ORB_CLICK(event)">' + icon('lotus') + '</button>' +
-      '<button onclick="openSheet(\'clients\')">' + icon('users') + 'Clientes</button>' +
-      '<button onclick="openSheet(\'finance\')">' + icon('money') + 'Financeiro</button>' +
-      '<button onclick="openSheet(\'more\')">' + icon('menu') + 'Mais</button></div>' +
+      bottomBar(true, 'home') +
       '</div></div>';
   }
 
@@ -868,6 +1331,7 @@
   };
   function auraField(id, inner) { return inner; }
   function auraFormView() {
+    if (!isRealClient() && !selectedClientId()) return chooseClientHtml('conceitoAuraForm', 'Aura Capilar');
     var d = auraDraft(), step = window.__EDDU_AURA_STEP || 0;
     var chk = function (id, label) { return '<label class="cc-check"><input type="checkbox" data-aura-field="' + id + '"' + (d[id] ? ' checked' : '') + '><span>' + label + '</span></label>'; };
     var sel = function (id, label, opts) { return '<label style="display:block;margin:12px 0 4px;font-weight:700;color:#5c4a33;font-size:13px">' + label + '</label><select data-aura-field="' + id + '" style="width:100%;padding:11px;border:1px solid #e6cf8f;border-radius:11px;background:#fff;font-size:14px">' +
@@ -904,7 +1368,10 @@
         chk('seaPoolProtect', 'Protejo o cabelo (óleo/touca/enxágue antes)') +
         chk('followsGuide', 'Sigo o guia home care do salão')
     ];
-    var head = '<div class="cc-wrap"><div class="cc-client"><div style="text-align:center">' + lotusSvg(72) + '</div>' +
+    var head = '<div class="cc-wrap"><div class="cc-client">' + previewBannerHtml() +
+      (isPreview() ? '<p class="cc-preview-note">Pré-visualização do salão: você está vendo o questionário como a cliente vê. Salvar aqui grava no documento dela, rotulado como preenchido pela equipe — nunca silencioso como se fosse ela.</p>'
+        : !isRealClient() ? '<p class="cc-preview-note">Equipe preenchendo pela cliente selecionada — fica registrado no documento dela.</p>' : '') +
+      '<div style="text-align:center">' + lotusSvg(72) + '</div>' +
       '<div class="cc-eyebrow" style="text-align:center">Aura Capilar · investigação</div>';
     if (step >= AURA_STEPS.length) {
       var missSteps = auraMissingSteps(d);
@@ -921,7 +1388,7 @@
       var aura = computeAuraDiagnostic({ questionnaire: d, professional: {}, appointments: bundle.appointments,
         checklistDone: latestGuide(bundle) ? checklistState(latestGuide(bundle)).done : [] });
       var deg = Math.round(aura.percent * 3.6);
-      return head + '<div class="cc-title-serif" style="text-align:center">Seu resultado parcial 💛</div>' +
+      return head + '<div class="cc-title-serif" style="text-align:center">Seu resultado parcial </div>' +
         '<div class="cc-card" style="text-align:center"><div class="cc-ring" style="margin:6px auto;background:conic-gradient(#c9a227 ' + deg + 'deg,rgba(201,162,39,.16) ' + deg + 'deg)">' +
         '<div class="cc-ring-in"><b>' + aura.percent + '%</b><small>Integridade parcial</small></div></div>' +
         '<div class="cc-excellent">' + esc(aura.label) + '</div>' +
@@ -942,10 +1409,11 @@
       '<p id="cc-aq-step-error" role="alert" style="color:#b42318;font-weight:700;font-size:12.5px;margin:10px 0 0"></p></div>' +
       '<div style="display:flex;gap:10px;margin-top:12px">' +
       (step > 0 ? '<button class="cc-btn-gold" style="flex:1;background:#fff;color:#8a6d1f;border:1px solid #e6cf8f" onclick="window.EDDU_AURA_GO(' + (step - 1) + ')">← Voltar</button>' : '') +
-      '<button class="cc-btn-gold" style="flex:2" onclick="window.EDDU_AURA_GO(' + (step + 1) + ')">' + (step === AURA_STEPS.length - 1 ? 'Ver meu resultado parcial ✨' : 'Continuar →') + '</button></div>' +
+      '<button class="cc-btn-gold" style="flex:2" onclick="window.EDDU_AURA_GO(' + (step + 1) + ')">' + (step === AURA_STEPS.length - 1 ? 'Ver meu resultado parcial ' : 'Continuar →') + '</button></div>' +
       bottomBar(false) + '</div></div>';
   }
   function auraProView() {
+    if (!isRealClient() && !selectedClientId()) return chooseClientHtml('conceitoAuraPro', 'Análise físico-química');
     var bundle = currentBundle();
     var aq = auraQuestionnaire(bundle), pro = aq ? aq.professional : {};
     var partial = aq ? computeAuraDiagnostic({ questionnaire: aq.answers, professional: {}, appointments: bundle.appointments }) : null;
@@ -998,7 +1466,8 @@
     var err = document.getElementById(errId);
     var bundle = currentBundle();
     var aq = auraQuestionnaire(bundle);
-    var payload = { kind: 'aura_questionnaire', answers: aq ? aq.answers : {}, professional: aq ? aq.professional : {}, answered_at: new Date().toISOString() };
+    var payload = { kind: 'aura_questionnaire', answers: aq ? aq.answers : {}, professional: aq ? aq.professional : {}, answered_at: new Date().toISOString(),
+      filled_by: isRealClient() ? 'client' : (isPreview() ? 'staff_preview' : 'staff') };
     mutator(payload);
     try {
       if (isRealClient()) {
@@ -1022,7 +1491,7 @@
       return;
     }
     var ok = await saveAuraPayload(function (p) { p.answers = d; p.partial_at = new Date().toISOString(); }, 'cc-aq-error');
-    if (ok) { resetAuraDraft(); if (window.toast) window.toast('Resultado parcial salvo 💛'); if (window.openSheet) window.openSheet('conceitoCliente'); mountHomes(true); }
+    if (ok) { resetAuraDraft(); if (window.toast) window.toast('Resultado parcial salvo '); if (window.openSheet) window.openSheet('conceitoCliente'); mountHomes(true); }
   };
   window.EDDU_CONCEITO_SAVE_AURA_PRO = async function () {
     var err = document.getElementById('cc-pro-error');
@@ -1045,17 +1514,17 @@
     pro.weightOverrides = overrides;
     pro.analyzed_at = new Date().toISOString();
     var ok = await saveAuraPayload(function (p) { p.professional = pro; }, 'cc-pro-error');
-    if (ok) { resetAuraDraft(); if (window.toast) window.toast('Resultado final da Aura gerado ✨'); if (window.openSheet) window.openSheet('conceitoMemoria'); mountHomes(true); }
+    if (ok) { resetAuraDraft(); if (window.toast) window.toast('Resultado final da Aura gerado '); if (window.openSheet) window.openSheet('conceitoMemoria'); mountHomes(true); }
   };
   function memoryView() {
-    var selected = rememberSelectedClient();
+    var selected = selectedClientId();
     var picker = isRealClient() ? '' : clientPickerHtml('conceitoMemoria');
-    if (!selected) return '<div class="cc-wrap"><div class="cc-client"><div class="cc-eyebrow">Transformação Capilar</div><div class="cc-title-serif">Linha do Tempo</div>' + picker +
-      '<div class="cc-card"><b>Sem clientes nesta prévia.</b><p style="color:#5c4a33">Em produção, escolha a cliente e veja aura, antes/depois e guia reais.</p></div></div></div>';
+    if (!isRealClient() && !selected) return chooseClientHtml('conceitoMemoria', 'Memória do Fio');
     var bundle = currentBundle();
-    return '<div class="cc-wrap"><div class="cc-client"><div class="cc-eyebrow">Memória do Fio — ' + esc(firstName(bundle.client && bundle.client.name)) + '</div>' + picker +
-      auraCard(bundle) + '<button class="cc-btn-gold" onclick="openSheet(\'conceitoAuraPro\')">🔬 Análise físico-química (resultado final)</button>' + alertsHtml(bundle) + transformationHtml(bundle) + checklistHtml(bundle) +
-      '<button class="cc-btn-gold" onclick="openSheet(\'conceitoMarketing\')">📸 Gerar card da transformação</button>' +
+    fillPhotos();
+    return '<div class="cc-wrap"><div class="cc-client">' + previewBannerHtml() + '<div class="cc-eyebrow">Memória do Fio — ' + esc(firstName(bundle.client && bundle.client.name)) + '</div>' + picker +
+      auraCard(bundle) + '<button class="cc-btn-gold" onclick="openSheet(\'conceitoAuraPro\')">Análise físico-química (resultado final)</button>' + alertsHtml(bundle) + transformationHtml(bundle) + checklistHtml(bundle) +
+      '<button class="cc-btn-gold" onclick="openSheet(\'conceitoMarketing\')">Gerar card da transformação</button>' +
       (isRealClient() ? bottomBar(false) : '') + '</div></div>';
   }
   window.EDDU_CONCEITO_COPY_CAPTION = async function () {
@@ -1066,7 +1535,7 @@
       if (!navigator.clipboard || !navigator.clipboard.writeText) throw new Error('área de transferência indisponível neste navegador');
       await navigator.clipboard.writeText(area.value);
       if (err) err.textContent = '';
-      if (window.toast) window.toast('Legenda copiada 💛');
+      if (window.toast) window.toast('Legenda copiada ');
     } catch (e) {
       area.focus(); area.select();
       if (err) err.textContent = 'Não consegui copiar automaticamente (' + (e && e.message || e) + '). A legenda ficou selecionada: toque e segure para copiar.';
@@ -1074,7 +1543,9 @@
     }
   };
   function marketingView() {
+    if (!isRealClient() && !selectedClientId()) return chooseClientHtml('conceitoMarketing', 'Marketing da transformação');
     var bundle = currentBundle();
+    fillPhotos();
     var pair = arr(bundle.gallery).filter(function (g) { return (g.before_ref || g.before) && (g.after_ref || g.after); })[0];
     var caption = shareCaption(firstName(bundle.client && bundle.client.name), pair && pair.title);
     return '<div class="cc-wrap"><div class="cc-client"><div class="cc-eyebrow">Marketing nasce do atendimento</div>' +
@@ -1082,55 +1553,99 @@
       (isRealClient() ? '' : clientPickerHtml('conceitoMarketing')) +
       '<p style="color:#5c4a33">Pronto na identidade dourada — quem publica é você, o app nunca posta sozinho.</p>' +
       (pair ? '<div class="cc-points" style="text-align:center"><div class="cc-serif" style="font-size:24px;color:#fff">ED &amp; DU</div><div class="cc-eyebrow">Terapia da Beleza</div>' +
-        '<div class="cc-ba-grid"><div class="cc-ba-col"><img data-cc-ba-before src="' + esc(pair.before_ref || pair.before) + '" alt="Antes"></div>' +
-        '<div class="cc-ba-col"><img data-cc-ba-after src="' + esc(pair.after_ref || pair.after) + '" alt="Depois"></div></div>' +
+        '<div class="cc-ba-grid"><div class="cc-ba-col">' + (photoImg(pair.before_ref || pair.before, '', 'Antes') || '<div class="cc-ba-ph">' + lotusSvg(54) + '</div>').replace('<img ', '<img data-cc-ba-before ') + '</div>' +
+        '<div class="cc-ba-col">' + (photoImg(pair.after_ref || pair.after, '', 'Depois') || '<div class="cc-ba-ph">' + lotusSvg(54) + '</div>').replace('<img ', '<img data-cc-ba-after ') + '</div></div>' +
         '<input class="cc-slider" type="range" min="0" max="100" value="50" aria-label="Deslizar antes e depois" oninput="window.EDDU_CONCEITO_BA_SLIDE&&window.EDDU_CONCEITO_BA_SLIDE(this)">' +
         '<p><b>Antes → Depois</b><br><small style="color:#cbb26a">' + esc(pair.title || 'Transformação registrada') + '</small></p></div>'
         : '<div class="cc-card"><b>Nenhum antes/depois com foto desta cliente ainda.</b><p style="color:#5c4a33">Ao concluir uma transformação e registrar as fotos dela, o card nasce aqui. Sem foto real, sem card inventado.</p></div>') +
       '<label>Legenda pronta</label><textarea id="cc-caption" rows="7" style="width:100%;box-sizing:border-box;border:1px solid #e6cf8f;border-radius:14px;padding:12px">' + esc(caption) + '</textarea>' +
       '<p id="cc-caption-error" role="alert" style="color:#b42318;font-weight:700;font-size:12.5px"></p>' +
       '<button class="cc-btn-gold" onclick="window.EDDU_CONCEITO_COPY_CAPTION&&window.EDDU_CONCEITO_COPY_CAPTION()">Copiar legenda</button>' +
-      '<button class="cc-btn-gold" onclick="openSheet(\'beforeAfterGallery\')">🌸 Abrir galeria antes/depois</button>' +
+      '<button class="cc-btn-gold" onclick="openSheet(\'beforeAfterGallery\')">Abrir galeria antes/depois</button>' +
       '</div></div>';
   }
 
-  /* Conceito É a home: monta cockpit/aura dentro das seções reais ao abrir. */
-  var homeSignature = '';
+  /* Conceito É a home: monta cockpit/aura dentro das seções reais.
+     Remontagem (restauração): eventos reais + assinatura rica (status,
+     valores, pontos, docs, galeria, notificações, preview), scroll
+     preservado e nada remonta com folha aberta — adia até fechar. */
+  var homeSignature = '', mountPending = false;
+  function homeDataSignature() {
+    var d = data(), cd = window.__EDDU_CLIENT_DATA || {};
+    var parts = [
+      window.__EDDU_USER_ROLE || '', window.__EDDU_CLIENT_PREVIEW_ID || '',
+      window.__EDDU_CONCEITO_CLIENT || '', sessionName(),
+      cd.loyaltyPoints == null ? '' : cd.loyaltyPoints,
+      arr(d.appointments).map(function (a) { return a.id + ':' + a.status + ':' + (a.starts_at || a.date); }).join(','),
+      arr(d.commands).map(function (c) { return c.id + ':' + c.status + ':' + c.total; }).join(','),
+      arr(d.payments).map(function (x) { return x.id + ':' + x.status + ':' + x.amount + ':' + (x.paid_at || ''); }).join(','),
+      arr(d.clients).map(function (c) { return c.id + ':' + c.name + ':' + (isVipClient(c) ? 'vip' : ''); }).join(','),
+      arr(d.loyaltyAccounts).map(function (x) { return x.client_id + ':' + x.points_balance; }).join(','),
+      arr(d.terms).concat(arr(cd.documents)).map(function (t) {
+        var pl = t.payload || {};
+        return t.id + ':' + t.status + ':' + (t.signed_at || '') + ':' + (pl.kind || '') + ':' + JSON.stringify(pl.homeCareChecklist || {});
+      }).join(','),
+      arr(d.beforeAfterGallery).concat(arr(cd.beforeAfterGallery)).map(function (g) { return g.id + ':' + (g.before_ref || '') + ':' + (g.after_ref || ''); }).join(','),
+      arr(d.notifications).concat(arr(cd.notifications)).map(function (n) { return n.id + ':' + (n.read_at ? '1' : '0'); }).join(','),
+      arr(d.products).map(function (x) { return x.id + ':' + x.stock + ':' + x.minimum_stock; }).join(','),
+      arr(d.services).length, arr(d.professionals).length, arr(d.blocks).length,
+      window.__EDDU_SYNC_STATUS || ''
+    ].join('|');
+    var hash = 5381;
+    for (var i = 0; i < parts.length; i++) hash = ((hash << 5) + hash + parts.charCodeAt(i)) >>> 0;
+    return hash + ':' + parts.length;
+  }
   function mountHomes(force) {
     if (!document.getElementById) return;
     var pro = document.getElementById('professional');
     var cli = document.getElementById('client');
     if (!pro || !cli) return;
-    var d = data();
-    var signature = [arr(d.appointments).length, arr(d.clients).length, arr(d.commands).length,
-      window.__EDDU_USER_ROLE || '', window.__EDDU_CLIENT_PREVIEW_ID || ''].join('|');
-    if (!force && signature === homeSignature && pro.querySelector('.cc-cockpit')) return;
+    if (sheetIsOpen()) { mountPending = true; dedupeBottomBars(); return; }
+    var signature = homeDataSignature();
+    if (!force && signature === homeSignature && pro.querySelector('.cc-cockpit')) { dedupeBottomBars(); return; }
     homeSignature = signature;
+    mountPending = false;
     [['professional', 'cc-home-pro', isRealClient() ? clientView : cockpitView], ['client', 'cc-home-client', clientView]].forEach(function (cfg) {
       var section = document.getElementById(cfg[0]);
       var scroll = section && section.querySelector('.eddu-gold-scroll');
       if (!scroll) return;
+      var savedScroll = scroll.scrollTop || 0;
       section.classList.add(cfg[1]);
-      /* Home antiga oculta sem apagar o conceito: o scroll vive dentro de
-         .v21-stage > #eddu-old-home, então esconder os filhos diretos da
-         seção escondia o próprio palco (tela roxa vazia sem login, 21/12).
-         Sobe do scroll até a seção: garante cada ancestral visível e
-         esconde só os irmãos fora do caminho. */
+      /* Home antiga oculta sem apagar o conceito nem os <defs> 3D
+         originais (gradientes eddu3d-* da órbita): sobe do scroll até a
+         seção, garante ancestrais visíveis e esconde só irmãos fora do
+         caminho — o svg de defs (0x0) fica. */
       var node = scroll;
       while (node && node !== section) {
         if (node.style && node.style.display === 'none') node.style.display = '';
         var parent = node.parentElement;
         if (parent) Array.prototype.forEach.call(parent.children, function (child) {
-          if (child !== node) child.style.display = 'none';
+          if (child === node) return;
+          if (child.tagName && child.tagName.toLowerCase() === 'svg' && child.querySelector && child.querySelector('defs')) {
+            child.style.display = 'block'; child.style.position = 'absolute';
+            child.style.width = '0'; child.style.height = '0'; child.style.overflow = 'hidden';
+            return;
+          }
+          child.style.display = 'none';
         });
         node = parent;
       }
       scroll.style.display = '';
       scroll.innerHTML = cfg[2]();
+      scroll.scrollTop = savedScroll;
     });
     dedupeBottomBars();
+    fillPhotos();
   }
   window.EDDU_CONCEITO_HOME = mountHomes;
+  window.EDDU_CONCEITO_FICHA_OPEN = function (view, clientId) {
+    var client = arr(data().clients).filter(function (c) { return String(c.id) === String(clientId); })[0] || null;
+    if (client) {
+      window.__EDDU_CONCEITO_CLIENT = client.id;
+      window.__EDDU_CURRENT_CLIENT = { id: client.id, name: client.name };
+    }
+    if (window.openSheet) window.openSheet(view);
+  };
 
   function install() {
     mountHomes(false);
@@ -1138,11 +1653,92 @@
       var priorOpenSheet = window.openSheet;
       var wrappedOpenSheet = function () {
         var result = priorOpenSheet.apply(this, arguments);
-        setTimeout(dedupeBottomBars, 0);
+        setTimeout(function () { dedupeBottomBars(); fillPhotos(); }, 0);
         return result;
       };
       wrappedOpenSheet.__ccDedupe = true;
       window.openSheet = wrappedOpenSheet;
+    }
+    if (typeof window.closeSheet === 'function' && !window.closeSheet.__ccDedupe) {
+      var priorCloseSheet = window.closeSheet;
+      var wrappedCloseSheet = function () {
+        var result = priorCloseSheet.apply(this, arguments);
+        setTimeout(function () {
+          if (mountPending) mountHomes(true); else dedupeBottomBars();
+        }, 0);
+        return result;
+      };
+      wrappedCloseSheet.__ccDedupe = true;
+      window.closeSheet = wrappedCloseSheet;
+    }
+    if (typeof window.switchRole === 'function' && !window.switchRole.__ccHome) {
+      var priorSwitchRole = window.switchRole;
+      var wrappedSwitchRole = function (role) {
+        if (role === 'professional') {
+          window.__EDDU_CLIENT_PREVIEW_ID = null;
+          window.__EDDU_CLIENT_PREVIEW_NAME = null;
+          if (document.body && document.body.classList) document.body.classList.remove('eddu-view-as-client');
+        }
+        var result = priorSwitchRole.apply(this, arguments);
+        setTimeout(function () { mountHomes(true); dedupeBottomBars(); }, 30);
+        return result;
+      };
+      wrappedSwitchRole.__ccHome = true;
+      window.switchRole = wrappedSwitchRole;
+    }
+    if (typeof window.previewClientApp === 'function' && !window.previewClientApp.__ccHome) {
+      var priorPreview = window.previewClientApp;
+      var wrappedPreview = function (id) {
+        var result = priorPreview.apply(this, arguments);
+        var client = arr(data().clients).filter(function (c) { return String(c.id) === String(id); })[0] || null;
+        if (client && window.__EDDU_CLIENT_PREVIEW_ID) {
+          window.__EDDU_CONCEITO_CLIENT = client.id;
+          window.__EDDU_CURRENT_CLIENT = { id: client.id, name: client.name };
+          if (document.body && document.body.classList) document.body.classList.add('eddu-view-as-client');
+          if (window.edduSyncViewAsClient) window.edduSyncViewAsClient();
+        }
+        setTimeout(function () { mountHomes(true); dedupeBottomBars(); }, 60);
+        return result;
+      };
+      wrappedPreview.__ccHome = true;
+      window.previewClientApp = wrappedPreview;
+    }
+    if (typeof window.clientFile === 'function' && !window.clientFile.__ccFicha) {
+      var priorClientFile = window.clientFile;
+      var wrappedClientFile = function (n) {
+        var result = priorClientFile.apply(this, arguments);
+        try {
+          if (!isRealClient()) {
+            var cur = window.__EDDU_CURRENT_CLIENT || null;
+            var client = cur && arr(data().clients).filter(function (c) { return String(c.id) === String(cur.id); })[0];
+            if (!client) client = arr(data().clients).filter(function (c) { return String(c.id) === String(n) || c.name === n; })[0];
+            var host = document.getElementById('view');
+            if (client && host) {
+              window.__EDDU_CONCEITO_CLIENT = client.id;
+              window.__EDDU_CURRENT_CLIENT = { id: client.id, name: client.name };
+              if (!host.querySelector('[data-cc-ficha-actions]')) {
+                var grid = host.querySelector('[data-eddu-ficha-actions]');
+                var buttons =
+                  '<button type="button" class="btn" data-cc-ficha-actions="1" onclick="window.EDDU_CONCEITO_FICHA_OPEN(\'conceitoMemoria\',\'' + esc(client.id) + '\')">Memória do fio</button>' +
+                  '<button type="button" class="btn" onclick="window.EDDU_CONCEITO_FICHA_OPEN(\'conceitoAuraPro\',\'' + esc(client.id) + '\')">Aura · análise físico-química</button>' +
+                  '<button type="button" class="btn" onclick="window.EDDU_CONCEITO_FICHA_OPEN(\'conceitoMarketing\',\'' + esc(client.id) + '\')">Marketing da transformação</button>';
+                if (grid) grid.insertAdjacentHTML('beforeend', buttons);
+                else {
+                  var div = document.createElement('div');
+                  div.innerHTML = '<h3>Ações da cliente</h3><div class="grid2" data-eddu-ficha-actions="1">' + buttons + '</div>';
+                  var firstCard = host.querySelector('.card');
+                  if (firstCard && firstCard.parentNode === host) host.insertBefore(div, firstCard.nextSibling);
+                  else host.appendChild(div);
+                }
+              }
+              fillPhotos();
+            }
+          }
+        } catch (e) { /* ficha original já está na tela */ }
+        return result;
+      };
+      wrappedClientFile.__ccFicha = true;
+      window.clientFile = wrappedClientFile;
     }
     if (!window.views || window.views.__edduConceitoInstalled) return;
     window.views.__edduConceitoInstalled = true;
@@ -1155,25 +1751,63 @@
     window.views.conceitoRituais = rituaisView;
     window.views.conceitoMeusProdutos = meusProdutosView;
     window.views.conceitoFavoritos = favoritosView;
-    var priorMore = window.views.more;
-    if (typeof priorMore === 'function') window.views.more = function () {
-      if (isRealClient()) return priorMore();
-      return '<div class="card" onclick="openSheet(\'conceitoCockpit\')" style="cursor:pointer;border:1.5px solid #d4af37"><b>🪷 Cockpit ED &amp; DU — conceito completo</b><p class="sub">Aura, memória do fio, agenda-rio, Orbe IA e dinheiro invisível</p></div>' + priorMore();
-    };
+    /* Mais sem card Cockpit redundante: o cockpit já é a home. */
+    /* Configurações: entrada para trocar o PIN financeiro, se a tela
+       existente ainda não trouxer a entrada. */
+    var priorSettings = window.views.settings;
+    if (typeof priorSettings === 'function' && typeof window.views.pinSettingsV9 === 'function') {
+      window.views.settings = function () {
+        var html = String(priorSettings.apply(this, arguments));
+        if (html.indexOf('pinSettingsV9') >= 0 || isRealClient()) return html;
+        return html + '<div class="option" onclick="openSheet(\'pinSettingsV9\')" style="cursor:pointer"><span><b>PIN Financeiro</b><small>Trocar o PIN · 4 a 6 dígitos · só módulos financeiros</small></span>›</div>';
+      };
+    }
+    var priorClientAssistant = window.views.clientAssistant;
+    if (typeof priorClientAssistant === 'function') {
+      window.views.clientAssistant = function () {
+        var html = String(priorClientAssistant.apply(this, arguments));
+        if (!isPreview()) return html;
+        return '<div class="cc-preview-seal" role="status"><span>Vendo como <b>' + esc(window.__EDDU_CLIENT_PREVIEW_NAME || 'cliente') + '</b></span>' +
+          '<button type="button" onclick="window.EDDU_CONCEITO_SWITCH(\'professional\')">Área do profissional</button></div>' +
+          '<p class="cc-preview-note">Pré-visualização: leitura apenas. A assistente não envia nada como se fosse ela aqui.</p>' + html;
+      };
+    }
+    if (typeof window.edduClientAssistantSend === 'function' && !window.edduClientAssistantSend.__ccPreview) {
+      var priorSend = window.edduClientAssistantSend;
+      var wrappedSend = function () {
+        if (isPreview()) {
+          if (window.toast) window.toast('Pré-visualização: leitura apenas — nada é enviado como a cliente.');
+          return;
+        }
+        return priorSend.apply(this, arguments);
+      };
+      wrappedSend.__ccPreview = true;
+      window.edduClientAssistantSend = wrappedSend;
+    }
     /* Card da Aura só no contexto da cliente (real ou ver-como-cliente):
        nunca injetado nos Documentos/Agendamentos do profissional. */
     ['documents', 'appointments'].forEach(function (view) {
       var prior = window.views[view];
       if (typeof prior === 'function') window.views[view] = function () {
         if (!isRealClient() && !window.__EDDU_CLIENT_PREVIEW_ID) return prior();
-        return '<div class="card" onclick="openSheet(\'conceitoCliente\')" style="cursor:pointer;border:1.5px solid #d4af37"><b>✨ Minha Aura Capilar</b><p class="sub">Saúde do fio, guia vivo e memória da sua transformação</p></div>' + prior();
+        return '<div class="card" onclick="openSheet(\'conceitoCliente\')" style="cursor:pointer;border:1.5px solid #d4af37"><b>Minha Aura Capilar</b><p class="sub">Saúde do fio, guia vivo e memória da sua transformação</p></div>' + prior();
       };
     });
   }
   install();
   document.addEventListener('DOMContentLoaded', install);
-  document.addEventListener('eddu-neon-ready', function () { mountHomes(true); });
-  document.addEventListener('eddu-data-synced', function () { mountHomes(false); });
+  var remountTimer = null;
+  var scheduleRemount = function () {
+    if (remountTimer) clearTimeout(remountTimer);
+    remountTimer = setTimeout(function () { mountHomes(false); }, 60);
+  };
+  ['eddu-client-data-loaded', 'eddu-neon-session-changed', 'eddu-neon-sync-complete',
+   'eddu-neon-ready', 'eddu-data-synced', 'eddu-neon-data-loaded', 'eddu-neon-data-changed',
+   'eddu-neon-client-authenticated', 'eddu-neon-authenticated', 'eddu-notifications-read'
+  ].forEach(function (name) {
+    if (window.addEventListener) window.addEventListener(name, scheduleRemount);
+    document.addEventListener(name, scheduleRemount);
+  });
   setTimeout(install, 500); setTimeout(install, 2000);
   setTimeout(function () { mountHomes(false); }, 4000);
   setTimeout(function () { mountHomes(false); }, 9000);
@@ -1245,6 +1879,7 @@
       if (errEl) errEl.textContent = message;
       if (window.toast) window.toast(message);
     };
+    if (isPreview()) { fail('Pré-visualização: leitura apenas — a marcação é da cliente, na conta dela. Nada foi gravado.'); return; }
     var bundle = currentBundle();
     var guide = latestGuide(bundle);
     if (!guide || String(guide.id) !== String(guideId)) {
@@ -1278,7 +1913,7 @@
       document.querySelectorAll('[data-cc-guide-bar="' + guide.id + '"]').forEach(function (el) {
         el.style.width = (items.length ? Math.round(doneCount / items.length * 100) : 0) + '%';
       });
-      if (window.toast) window.toast(box.checked ? 'Cuidado registrado 💛' : 'Cuidado desmarcado.');
+      if (window.toast) window.toast(box.checked ? 'Cuidado registrado ' : 'Cuidado desmarcado.');
     } catch (e) {
       fail('Erro real ao gravar: ' + (e && e.message || e));
     }
