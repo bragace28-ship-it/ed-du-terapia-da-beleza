@@ -156,14 +156,25 @@
     return result;
   }
   const CORE_ENTITIES = new Set(['clients','professionals','services','products','commands','command_items']);
-  async function sync() {
+  const LIVE_ENTITIES = ['appointments','appointment_services','commands','command_items','payments','notifications','clients','terms','anamneses'];
+  let syncPromise = null;
+  window.EDDU_DATA_CHANGED = function (entities, source) {
+    const list = Array.isArray(entities) ? entities : [entities].filter(Boolean);
+    for (const entity of list) window.dispatchEvent(new CustomEvent('eddu-neon-data-changed', { detail: { operation: 'external', entity, source: source || 'fluxo-fluido' } }));
+    if (list.length) sync(list).catch(() => {});
+  };
+  function sync(entities) {
+    if (syncPromise) return syncPromise;
+    syncPromise = syncNow(entities).finally(() => { syncPromise = null; });
+    return syncPromise;
+  }
+  async function syncNow(entities) {
     if (['client','client_unlinked','client_unverified'].includes(String(window.__EDDU_USER_ROLE||''))) {
       window.__EDDU_NEON_CONNECTED = false;
       window.__EDDU_NEON_ENTITY_STATUS = {};
       window.__EDDU_NEON_SYNC_ERRORS = [];
       return false;
     }
-    if (window.__EDDU_NEON_SYNCING) return;
     window.__EDDU_NEON_SYNCING = true;
     try {
       await waitReady();
@@ -174,7 +185,7 @@
         window.__EDDU_NEON_AUTH_REQUIRED?.();
         return false;
       }
-      const entities = Object.keys(TABLES);
+      entities = (Array.isArray(entities) && entities.length ? entities.filter(e => TABLES[e]) : Object.keys(TABLES));
       const results = await Promise.allSettled(entities.map(entity => load(entity, { limit: 500 })));
       const failed = results.map((result, index) => result.status === 'rejected' ? { entity: entities[index], error: String(result.reason?.message || result.reason) } : null).filter(Boolean);
       const entityStatus = {};
@@ -192,7 +203,8 @@
       window.__EDDU_NEON_SYNC_ERRORS = failed;
       window.__EDDU_NEON_CORE_SYNC_ERRORS = coreFailed;
       if (failed.length) console.error('[EDDU] Neon synchronization errors:', failed);
-      window.dispatchEvent(new CustomEvent('eddu-neon-sync-complete', { detail: { connected:coreFailed.length === 0, errors:failed, coreErrors:coreFailed, entityStatus } }));
+      window.__EDDU_NEON_LAST_SYNC_AT = Date.now();
+      window.dispatchEvent(new CustomEvent('eddu-neon-sync-complete', { detail: { connected:coreFailed.length === 0, errors:failed, coreErrors:coreFailed, entityStatus, entities } }));
       return coreFailed.length === 0;
     } finally {
       window.__EDDU_NEON_SYNCING = false;
@@ -224,10 +236,15 @@
   function autoSync() {
     if (!shouldAutoSync()) return;
     lastAutoSyncAt = Date.now();
-    sync();
+    sync(LIVE_ENTITIES);
   }
   window.EDDU_NEON_SHOULD_AUTO_SYNC = shouldAutoSync;
   setInterval(autoSync, 30 * 1000);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) autoSync(); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) return;
+    if (['client','client_unlinked','client_unverified'].includes(String(window.__EDDU_USER_ROLE || ''))) window.EDDU_CLIENT_REFRESH?.().catch?.(() => {});
+    else autoSync();
+  });
+  window.addEventListener('pageshow', () => { if (!document.hidden) autoSync(); });
   window.addEventListener('focus', autoSync);
 })();

@@ -463,7 +463,7 @@
     return '<div class="eddu-hc-doc"><div class="eddu-hc-brand">ED &amp; DU<small>TERAPIA DA BELEZA</small></div>' +
       '<h3>Termo de responsabilidade</h3>' +
       '<p class="eddu-hc-sub">' + (signed ? '✓ Assinado em ' + esc(new Date(signed).toLocaleString('pt-BR')) + (p.signature && p.signature.typed_name ? ' por ' + esc(p.signature.typed_name) : '') : 'Aguardando assinatura') + '</p>' +
-      '<div class="eddu-hc-term">' + esc(p.text || '') + '</div></div>';
+      '<div class="eddu-hc-term">' + esc(p.text || [p.procedure ? 'Procedimento: ' + p.procedure : '', p.recommendation || '', (p.clauses || []).join('\n\n')].filter(Boolean).join('\n\n') || 'Termo registrado no documento da cliente.') + '</div></div>';
   }
   window.EDDU_HOME_CARE.guideDocHtml = guideDocHtml;
   window.EDDU_HOME_CARE.termDocHtml = termDocHtml;
@@ -522,6 +522,7 @@
       '<h3>Regras do guia</h3>' + checkList(SECTIONS, 'edduHcSection', function (s) { return s.title; }, function () { return ''; }) +
       '<label>Recado personalizado (opcional)</label><textarea id="edduHcNotes" style="width:100%;min-height:80px;padding:11px;border-radius:11px;border:1px solid #dcd0e3;font:inherit;margin:5px 0 10px" placeholder="Ex.: Natália, seu fio respondeu bem…"></textarea>' +
       '<button type="button" class="btn full" data-eddu-hc-preview>👀 Ver prévia do guia</button>' +
+      '<button type="button" class="btn full" data-eddu-hc-preview-pdf>⬇️ Baixar PDF do guia</button>' +
       '<button type="button" class="btn primary full" data-eddu-hc-save="app">✓ Salvar no documento da cliente (app)</button>' +
       '<button type="button" class="btn primary full" data-eddu-hc-save="whatsapp">💬 Salvar e enviar pelo WhatsApp</button>' +
       '<div id="edduHcPreview"></div>' +
@@ -653,7 +654,7 @@
       return '<h2>' + esc(docTitle(row)) + '</h2>' + body + sign +
         (docKind(row) === 'home_care_guide'
           ? '<button type="button" class="btn primary full" data-eddu-download-guide-pdf="' + esc(row.id) + '">Baixar PDF do guia</button>'
-          : '<button type="button" class="btn full" data-eddu-print-doc>🖨️ Imprimir / salvar PDF</button>') +
+          : '<button type="button" class="btn primary full" data-eddu-download-term-pdf="' + esc(row.id) + '">⬇️ Baixar PDF do termo</button>') +
         '<button type="button" class="btn full" onclick="openSheet(\'documents\')">← Documentos</button>';
     };
     if (typeof window.openSheet === 'function') window.openSheet('homeCareDocument');
@@ -699,7 +700,11 @@
       ensureStyles();
       if (!isClientMode()) {
         var base = typeof priorDocuments === 'function' ? priorDocuments() : '<h2>Documentos</h2>';
-        var recent = documents().filter(function (d) { return docKind(d); }).slice(0, 10).map(function (d) {
+        var seenDoc = {};
+        var recent = documents().filter(function (d) { return docKind(d); })
+          .slice().sort(function (a, b) { return String(b.created_at || '').localeCompare(String(a.created_at || '')); })
+          .filter(function (d) { var k = docKind(d) + '|' + d.client_id + '|' + docTitle(d) + '|' + String(d.created_at || '').slice(0, 10); if (seenDoc[k]) return false; seenDoc[k] = 1; return true; })
+          .slice(0, 10).map(function (d) {
           var c = clients().filter(function (x) { return x.id === d.client_id; })[0];
           return '<div class="option" onclick="edduOpenDocument(\'' + esc(d.id) + '\')" style="cursor:pointer"><span><b>' + esc(docTitle(d)) + '</b><small>' + esc(c ? c.name : '') + ' · ' + esc(docStatus(d)) + (d.created_at ? ' · ' + esc(new Date(d.created_at).toLocaleDateString('pt-BR')) : '') + '</small></span><b>›</b></div>';
         }).join('');
@@ -754,7 +759,7 @@
     document.addEventListener('DOMContentLoaded', installViews);
     document.addEventListener('click', async function (event) {
       var t = event.target && event.target.closest
-        ? event.target.closest('[data-eddu-hc-add-custom],[data-eddu-hc-del-custom],[data-eddu-hc-preview],[data-eddu-hc-preview-pdf],[data-eddu-hc-save],[data-eddu-term-preview],[data-eddu-term-save],[data-eddu-sign-term],[data-eddu-print-doc],[data-eddu-download-guide-pdf]')
+        ? event.target.closest('[data-eddu-hc-add-custom],[data-eddu-hc-del-custom],[data-eddu-hc-preview],[data-eddu-hc-preview-pdf],[data-eddu-hc-save],[data-eddu-term-preview],[data-eddu-term-save],[data-eddu-sign-term],[data-eddu-print-doc],[data-eddu-download-guide-pdf],[data-eddu-download-term-pdf]')
         : null;
       if (!t) return;
       event.preventDefault();
@@ -789,12 +794,19 @@
         } else if (t.hasAttribute('data-eddu-sign-term')) {
           await signTerm(t.getAttribute('data-eddu-sign-term'));
         } else if (t.hasAttribute('data-eddu-hc-preview-pdf')) {
-          if (!draft.lastPreviewPayload) throw new Error('Veja a prévia do guia antes de baixar o PDF.');
-          downloadGuidePdf(draft.lastPreviewPayload);
+          downloadGuidePdf(draft.lastPreviewPayload || readGuideDraft().payload);
         } else if (t.hasAttribute('data-eddu-download-guide-pdf')) {
           var docRow = documents().filter(function (d) { return d.id === t.getAttribute('data-eddu-download-guide-pdf'); })[0];
           if (!docRow || !docRow.payload) throw new Error('Guia não encontrado. Atualize e tente de novo.');
           downloadGuidePdf(docRow.payload);
+        } else if (t.hasAttribute('data-eddu-download-term-pdf')) {
+          var termRow = documents().filter(function (d) { return d.id === t.getAttribute('data-eddu-download-term-pdf'); })[0];
+          if (!termRow || !termRow.payload) throw new Error('Termo não encontrado. Atualize e tente de novo.');
+          var tp = termRow.payload;
+          downloadPdf(buildPdf({ title: 'Termo de responsabilidade', subtitle: 'ED & DU | Terapia da Beleza',
+            blocks: [{ p: tp.text || [tp.procedure ? 'Procedimento: ' + tp.procedure : '', tp.recommendation || ''].filter(Boolean).join('\n\n') }] }),
+            'EDDU-Termo-' + (firstName(tp.client_name) || 'cliente').replace(/[^\wÀ-ÿ-]+/g, '') + '.pdf');
+          say('PDF do termo baixado.');
         } else if (t.hasAttribute('data-eddu-print-doc')) {
           window.print();
         }

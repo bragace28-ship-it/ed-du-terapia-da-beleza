@@ -375,7 +375,8 @@
     appointments.forEach(function (a) { if (CHEM.test(JSON.stringify(a.services || a.service || ''))) { var d = Math.floor((Date.now() - new Date(a.starts_at || a.date)) / 864e5); if (lastChemDays === null || d < lastChemDays) lastChemDays = d; } });
     if (fragile) alerts.push({ level: 'alto', text: 'Fragilidade registrada: nova química só após avaliação e teste de mecha. Terapia antes protege o fio.' });
     if (lastChemDays !== null && lastChemDays < 30) alerts.push({ level: 'medio', text: 'Última química há ' + lastChemDays + ' dia(s): respeitar o intervalo e priorizar reconstrução antes de nova química.' });
-    if (!anamneses.length) alerts.push({ level: 'info', text: 'Sem anamnese registrada: a memória do fio começa na primeira avaliação.' });
+    if (!anamneses.length && !input.hasAura) alerts.push({ level: 'info', text: 'Sem anamnese registrada: a memória do fio começa na primeira avaliação.' });
+    if (!anamneses.length && input.hasAura) alerts.push({ level: 'ok', text: 'Aura registrada — a memória do fio já começou. A anamnese completa entra na próxima avaliação.' });
     if (!alerts.length) alerts.push({ level: 'ok', text: 'Nenhum risco registrado nas regras atuais. Avaliação presencial continua mandando.' });
     return alerts;
   }
@@ -384,7 +385,7 @@
     arr(input.anamneses).forEach(function (a) { events.push({ at: a.created_at || a.date, kind: 'Anamnese', title: a.objective || 'Avaliação registrada', detail: '' }); });
     arr(input.appointments).forEach(function (a) { events.push({ at: a.starts_at || a.date, kind: 'Atendimento', title: arr(a.services).map(function (s) { return s.name || s; }).join(', ') || a.service || 'Atendimento', detail: a.professional || '' }); });
     arr(input.gallery).forEach(function (g) { events.push({ at: g.created_at, kind: 'Antes/depois', title: g.title || 'Transformação registrada', detail: g.caption || '', before: g.before_ref || g.before || null, after: g.after_ref || g.after || null }); });
-    arr(input.commands).forEach(function (c) { events.push({ at: c.created_at, kind: 'Comanda', title: arr(c.items).map(function (i) { return i.description; }).filter(Boolean).join(', ') || 'Serviços/produtos', detail: c.total != null ? money(c.total) : '' }); });
+    arr(input.commands).filter(function (c) { return ['paid','completed','closed','paga'].indexOf(String(c.status || '').toLowerCase()) >= 0; }).forEach(function (c) { events.push({ at: c.created_at, kind: 'Comanda', title: arr(c.items).map(function (i) { return i.description; }).filter(Boolean).join(', ') || 'Serviços/produtos', detail: c.total != null ? money(c.total) : '' }); });
     return events.filter(function (e) { return e.at; }).sort(function (a, b) { return new Date(b.at) - new Date(a.at); });
   }
   function checklistFromGuide(guide) {
@@ -800,7 +801,7 @@
       aura.factors.map(function (f) { return '<div class="cc-factor"><span>' + esc(f.label) + '</span><b>' + (f.delta > 0 ? '+' : '') + f.delta + '</b></div>'; }).join('') + '</details></div>';
   }
   function alertsHtml(bundle) {
-    return predictiveAlerts(bundle).map(function (a) {
+    return predictiveAlerts(Object.assign({}, bundle, { hasAura: !!(auraQuestionnaire(bundle) && auraQuestionnaire(bundle).answers) })).map(function (a) {
       var color = a.level === 'alto' ? '#b91c1c' : a.level === 'medio' ? '#b45309' : a.level === 'ok' ? '#1e9e57' : '#6b21a8';
       return '<div class="cc-alert" style="border-left:5px solid ' + color + '"><b style="color:' + color + '">' +
         (a.level === 'ok' ? '✓ Memória do fio' : 'Memória do fio') + '</b><p style="margin:5px 0;color:#5c4a33">' + esc(a.text) + '</p>' +
@@ -880,7 +881,9 @@
       var st = String(a.status || '').toLowerCase();
       if (['cancelled', 'canceled', 'cancelado', 'completed', 'concluido', 'no_show'].indexOf(st) >= 0) return false;
       if (isExpiredReservation(a, now)) return false;
-      return new Date(a.starts_at || a.date) >= now;
+      var start = new Date(a.starts_at || a.date);
+      var sameDay = start.toDateString() === new Date(now).toDateString();
+      return start >= now || sameDay || st === 'in_progress';
     }).sort(function (a, b) { return new Date(a.starts_at || a.date) - new Date(b.starts_at || b.date); })[0] || null;
   }
   function pendingTerm(bundle) {
