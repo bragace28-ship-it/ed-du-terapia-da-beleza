@@ -191,7 +191,13 @@
     '.cc-check{display:flex;gap:10px;align-items:center;background:#fff;border:1px solid #ecd9a8;border-radius:14px;padding:11px 12px;margin-top:9px;color:#2a1245}' +
     '.cc-check input{width:20px;height:20px;accent-color:#c9a227;flex:none}.cc-check small{color:#7a6a55}' +
     '.cc-alert{border-radius:16px;padding:13px 15px;margin-top:12px;background:#fffaf0;border:1px solid #e6cf8f;color:#2a1245;font-size:14px}' +
-    '.cc-title-serif{font-family:' + SERIF + ';font-size:27px;color:#24103f;margin:2px 0 4px;font-weight:600}';
+    '.cc-title-serif{font-family:' + SERIF + ';font-size:27px;color:#24103f;margin:2px 0 4px;font-weight:600}' +
+    /* conceito = HOME de verdade (21/12): cockpit/aura ao abrir, sem Mais */
+    '#professional.cc-home-pro{background:radial-gradient(120% 80% at 50% 0%,#3b1a63,#1d0b36 75%)!important}' +
+    '#professional.cc-home-pro .eddu-gold-scroll,#client.cc-home-client .eddu-gold-scroll{padding:10px 12px 18px!important;gap:10px!important}' +
+    '#professional.cc-home-pro .cc-cockpit,#client.cc-home-client .cc-client{border-radius:24px}' +
+    '.cc-home-pro .eddu-gold-top,.cc-home-client .eddu-gold-top{display:flex;justify-content:space-between;align-items:center;gap:10px}' +
+    '#professional.cc-home-pro .eddu-gold-pro-nav,#client.cc-home-client .client-bottom-nav-v20{display:none!important}';
   document.head.appendChild(style);
 
   function auraCard(bundle) {
@@ -350,10 +356,11 @@
       '<button onclick="openSheet(\'conceitoMarketing\')">📸 Marketing do atendimento</button>' +
       '<button onclick="openSheet(\'finance\')">💰 Dinheiro invisível</button></div>' +
       '<div class="cc-bottombar">' +
-      '<button onclick="openSheet(\'conceitoCockpit\')"><span>👥</span>Visão Geral</button>' +
+      '<button onclick="closeSheet();window.EDDU_CONCEITO_HOME&&window.EDDU_CONCEITO_HOME(true)"><span>⌂</span>Visão Geral</button>' +
       '<button onclick="openSheet(\'agenda\')"><span>▦</span>Agenda</button>' +
       '<button class="cc-lotus-center" aria-label="Orbe IA" onclick="openSheet(\'assistant\')">🪷</button>' +
-      '<button onclick="openSheet(\'clients\')"><span>👤</span>Equipe</button>' +
+      '<button onclick="openSheet(\'clients\')"><span>👥</span>Clientes</button>' +
+      '<button onclick="openSheet(\'finance\')"><span>$</span>Financeiro</button>' +
       '<button onclick="openSheet(\'more\')"><span>☰</span>Mais</button></div>' +
       '</div></div>';
   }
@@ -389,7 +396,32 @@
       '</div></div>';
   }
 
+  /* Conceito É a home: monta cockpit/aura dentro das seções reais ao abrir. */
+  var homeSignature = '';
+  function mountHomes(force) {
+    if (!document.getElementById) return;
+    var pro = document.getElementById('professional');
+    var cli = document.getElementById('client');
+    if (!pro || !cli) return;
+    var d = data();
+    var signature = [arr(d.appointments).length, arr(d.clients).length, arr(d.commands).length,
+      window.__EDDU_USER_ROLE || '', window.__EDDU_CLIENT_PREVIEW_ID || ''].join('|');
+    if (!force && signature === homeSignature && pro.querySelector('.cc-cockpit')) return;
+    homeSignature = signature;
+    [['professional', 'cc-home-pro', cockpitView], ['client', 'cc-home-client', clientView]].forEach(function (cfg) {
+      var section = document.getElementById(cfg[0]);
+      var scroll = section && section.querySelector('.eddu-gold-scroll');
+      if (!scroll) return;
+      var top = scroll.querySelector('.eddu-gold-top');
+      var topHtml = top ? top.outerHTML : '';
+      section.classList.add(cfg[1]);
+      scroll.innerHTML = topHtml + cfg[2]();
+    });
+  }
+  window.EDDU_CONCEITO_HOME = mountHomes;
+
   function install() {
+    mountHomes(false);
     if (!window.views || window.views.__edduConceitoInstalled) return;
     window.views.__edduConceitoInstalled = true;
     window.views.conceitoCockpit = cockpitView;
@@ -409,7 +441,11 @@
   }
   install();
   document.addEventListener('DOMContentLoaded', install);
+  document.addEventListener('eddu-neon-ready', function () { mountHomes(true); });
+  document.addEventListener('eddu-data-synced', function () { mountHomes(false); });
   setTimeout(install, 500); setTimeout(install, 2000);
+  setTimeout(function () { mountHomes(false); }, 4000);
+  setTimeout(function () { mountHomes(false); }, 9000);
 
   // Checklist vivo: grava no payload do guia no Neon (sem tabela nova).
   document.addEventListener('change', async function (event) {
