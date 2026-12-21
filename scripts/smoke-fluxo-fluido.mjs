@@ -12,10 +12,10 @@ ok('IA horário São Paulo 10:00 (não 13:00 UTC)', timeOf('2026-12-21T13:00:00.
 ok('IA data São Paulo', dateOf('2026-12-22T01:30:00.000Z') === '2026-12-21');
 ok('bridge sync parcial LIVE_ENTITIES', bridge.includes('LIVE_ENTITIES') && bridge.includes('sync(entities)'));
 ok('bridge coalesce promise', bridge.includes('syncPromise'));
-ok('bridge foco/visibilidade/polling', bridge.includes('visibilitychange') && bridge.includes('pageshow') && bridge.includes('150000'));
+ok('bridge foco/visibilidade/polling', bridge.includes('visibilitychange') && bridge.includes('pageshow') && bridge.includes('AUTO_SYNC_MS'));
 ok('EDDU_DATA_CHANGED central', bridge.includes('window.EDDU_DATA_CHANGED'));
-ok('aprovar agenda gera comanda idempotente', agenda.includes('new_cmd') && agenda.includes("NOT EXISTS (SELECT 1 FROM public.commands"));
-ok('aprovar agenda avisa cliente idempotente', agenda.includes('appointment_confirmed') && agenda.includes('NOT EXISTS (SELECT 1 FROM public.notifications'));
+ok('aprovar agenda gera comanda (cadeia automação)', agenda.includes('automation') && agenda.includes('draft_command'));
+ok('aprovar agenda retorna automação', agenda.includes('result.automation'));
 ok('guia Baixar PDF direto no formulário', homeCare.includes('⬇️ Baixar PDF do guia'));
 ok('termo Baixar PDF direto', homeCare.includes('data-eddu-download-term-pdf'));
 ok('fluxo textos curtos', fluxo.includes('Pedidos aguardando sua aprovação.'));

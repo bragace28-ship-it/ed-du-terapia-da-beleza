@@ -156,15 +156,11 @@
     return result;
   }
   const CORE_ENTITIES = new Set(['clients','professionals','services','products','commands','command_items']);
-  /* Fluxo fluido (21/12/2026): sync parcial + coalescido + foco/polling.
-     O sistema sincroniza sozinho; operador não aperta botão de atualizar. */
   const LIVE_ENTITIES = ['appointments','appointment_services','commands','command_items','payments','notifications','clients','terms','anamneses'];
   let syncPromise = null;
   window.EDDU_DATA_CHANGED = function (entities, source) {
     const list = Array.isArray(entities) ? entities : [entities].filter(Boolean);
-    for (const entity of list) {
-      window.dispatchEvent(new CustomEvent('eddu-neon-data-changed', { detail: { operation: 'external', entity, source: source || 'fluxo-fluido' } }));
-    }
+    for (const entity of list) window.dispatchEvent(new CustomEvent('eddu-neon-data-changed', { detail: { operation: 'external', entity, source: source || 'fluxo-fluido' } }));
     if (list.length) sync(list).catch(() => {});
   };
   function sync(entities) {
@@ -224,17 +220,31 @@
   window.addEventListener('online', () => { if (window.__EDDU_NEON_SESSION) sync(); });
   window.addEventListener('eddu-neon-ready', () => { if (window.__EDDU_NEON_SESSION) sync(); });
   setTimeout(() => { if (window.__EDDU_NEON_SESSION) sync(); }, 1200);
-  const silentRefresh = () => {
-    if (document.visibilityState === 'hidden') return;
-    if (Date.now() - (window.__EDDU_NEON_LAST_SYNC_AT || 0) < 60000) return;
-    if (['client','client_unlinked','client_unverified'].includes(String(window.__EDDU_USER_ROLE || ''))) {
-      window.EDDU_CLIENT_REFRESH?.().catch?.(() => {});
-    } else if (window.__EDDU_NEON_SESSION) {
-      sync(LIVE_ENTITIES).catch(() => {});
-    }
-  };
-  document.addEventListener('visibilitychange', silentRefresh);
-  window.addEventListener('focus', silentRefresh);
-  window.addEventListener('pageshow', silentRefresh);
-  setInterval(silentRefresh, 150000);
+  /* Sincronização entre telas sem reload manual: com o app aberto e
+     visível, relê o Neon a cada 3 min e ao voltar para a aba. Não roda
+     escondido, sem sessão, nem enquanto a pessoa digita num campo (não
+     atropela edição em andamento). sync() já é idempotente e avisa as
+     telas via 'eddu-neon-sync-complete'. */
+  const AUTO_SYNC_MS = 3 * 60 * 1000;
+  let lastAutoSyncAt = Date.now();
+  function shouldAutoSync(now) {
+    if (!window.__EDDU_NEON_SESSION || document.hidden || window.__EDDU_NEON_SYNCING) return false;
+    const el = document.activeElement;
+    if (el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName || '')) return false;
+    return (now || Date.now()) - lastAutoSyncAt >= AUTO_SYNC_MS;
+  }
+  function autoSync() {
+    if (!shouldAutoSync()) return;
+    lastAutoSyncAt = Date.now();
+    sync(LIVE_ENTITIES);
+  }
+  window.EDDU_NEON_SHOULD_AUTO_SYNC = shouldAutoSync;
+  setInterval(autoSync, 30 * 1000);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) return;
+    if (['client','client_unlinked','client_unverified'].includes(String(window.__EDDU_USER_ROLE || ''))) window.EDDU_CLIENT_REFRESH?.().catch?.(() => {});
+    else autoSync();
+  });
+  window.addEventListener('pageshow', () => { if (!document.hidden) autoSync(); });
+  window.addEventListener('focus', autoSync);
 })();
