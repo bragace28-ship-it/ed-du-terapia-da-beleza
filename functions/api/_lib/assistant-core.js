@@ -24,10 +24,12 @@ export const LEGAL_NOTICE = '\n\n⚖️ Aviso: isto não é parecer jurídico e 
 export const clean = v => String(v ?? '').trim();
 export const money = v => 'R$ ' + (Number(v) || 0).toFixed(2).replace('.', ',');
 export const trunc = (v, n) => { const s = clean(v); return s.length > n ? s.slice(0, n) + '…' : s; };
-// O driver do Neon devolve timestamptz como Date; os horários do salão são
-// gravados em UTC e mostrados como gravados (ex.: 13:00), sem conversão.
-export const timeOf = v => { try { return new Date(v).toISOString().slice(11, 16); } catch { return ''; } };
-export const dateOf = v => { try { return new Date(v).toISOString().slice(0, 10); } catch { return ''; } };
+// Horário do salão é America/Sao_Paulo: 10:00 na agenda é 10:00 na IA
+// (antes lia UTC e respondia 13:00 — defeito do teste 21/12/2026).
+const spTime = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit', hour12: false });
+const spDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' });
+export const timeOf = v => { try { return spTime.format(new Date(v)); } catch { return ''; } };
+export const dateOf = v => { try { return spDate.format(new Date(v)); } catch { return ''; } };
 
 export function saoPauloParts(d = new Date()) {
   const fmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' });
