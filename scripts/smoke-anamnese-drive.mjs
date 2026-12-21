@@ -146,5 +146,26 @@ check('vídeo: limite de 32 MB mantido no servidor',
   uploadApi.includes('32 * 1024 * 1024') && uploadApi.includes('VIDEO_TOO_LARGE'));
 check('foto: limite de 8 MB mantido no servidor', uploadApi.includes('MAX_BYTES = 8 * 1024 * 1024'));
 
-console.log('\nSmoke anamnese + Drive: ' + pass + ' ok, ' + fail + ' falha(s)');
+
+/* ---------- 6. ligações Drive: passo exato, sem fingir ligado (21/12) ---------- */
+const steps = sandbox.window.edduDriveConnectionSteps || [];
+check('Drive: passo a passo OAuth com 10 passos', steps.length === 10);
+const stepsText = steps.join(' ');
+for (const frag of ['drive.google.com','console.cloud.google.com','Google Drive API','Publicar app',
+  'oauthplayground','Use your own OAuth credentials','https://www.googleapis.com/auth/drive',
+  'Exchange authorization code for tokens','ed-du-terapia-da-beleza','GOOGLE_DRIVE_CLIENT_ID',
+  'GOOGLE_DRIVE_CLIENT_SECRET','GOOGLE_DRIVE_REFRESH_TOKEN','GOOGLE_DRIVE_FOLDER_ID','Conferir agora'])
+  check('Drive passo: ' + frag, stepsText.includes(frag));
+const htmlOff = sandbox.window.edduDriveConnectionHtml({ configured: false, folderConfigured: false });
+check('Drive desligado: diz NÃO ligado e mostra passo a passo',
+  htmlOff.includes('ainda NÃO está ligado') && htmlOff.includes('Passo a passo') && !htmlOff.includes('Drive ligado.'));
+const htmlOn = sandbox.window.edduDriveConnectionHtml({ configured: true, folderConfigured: true });
+check('Drive ligado: só afirma com configured:true do servidor',
+  htmlOn.includes('Drive ligado.') && htmlOn.includes('pasta das fotos está configurada'));
+check('Drive: entrada em Configurações + banner da anamnese apontam p/ ligações',
+  runtime.includes("openSheet(\\'driveConnection\\')") && runtime.includes('Ligações — Google Drive') &&
+  runtime.includes('Ver o passo a passo para ligar o Drive'));
+check('Drive: segredo nunca no chat está escrito na tela', htmlOff.includes('Segredo nunca vai no chat'));
+
+console.log('\\nSmoke anamnese + Drive: ' + pass + ' ok, ' + fail + ' falha(s)');
 if (fail) process.exit(1);

@@ -62,7 +62,7 @@ const validated = validateInvoiceImport({
   invoice: invoiceJan, purchases: [{ merchant: 'LOJA TESTE', amount: 90 }],
   force: true, forceDivergence: true
 });
-check('fatura: forceDivergence atravessa a validação', validated.forceDivergence === true && validated.force === true);
+check('fatura: divergência nunca é forçada (trava honesta 21/12)', validated.forceDivergence === false && validated.force === true);
 const payablesApi = await read('functions/api/payables.js');
 check('fatura: servidor exige forceDivergence',
   payablesApi.includes('DIVERGENCIA_FATURA') && payablesApi.includes('!forceDivergence'));
@@ -70,10 +70,10 @@ check('fatura: servidor substitui projeção e ignora duplicada',
   payablesApi.includes('superseded') && payablesApi.includes('skipped_duplicate_count') &&
   payablesApi.includes("cancelled_reason='Projeção substituída"));
 const ocrRuntime = await read('master/runtime-invoice-ocr.js');
-check('fatura UI: flags duplicada+divergente preservadas (sem loop)',
+check('fatura UI: duplicada força só a duplicidade, divergência trava',
   ocrRuntime.includes('edduInvoiceOcrConfirm(true,true)') &&
-  ocrRuntime.includes("force===true?'true':'false'") &&
-  ocrRuntime.includes('forceDivergence:forceDivergence===true'));
+  ocrRuntime.includes('forceDivergence:false') &&
+  !ocrRuntime.includes('Lançar mesmo assim com divergência'));
 
 /* ---------- D7: conciliação — afinidade, dinheiro, dedupe ---------- */
 check('conciliação: afinidade Nubank identificada',

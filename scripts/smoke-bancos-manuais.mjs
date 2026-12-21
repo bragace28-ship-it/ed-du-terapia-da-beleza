@@ -15,36 +15,36 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 // ---------- Só os três bancos + dinheiro ----------
 check('bancos manuais = PagBank/Nubank/PicPay', eq(MANUAL_BANK_GATEWAYS, ['PagBank', 'Nubank', 'PicPay']));
-check('kinds dos três bancos + dinheiro', eq(Object.keys(MANUAL_KINDS).sort(), ['cash', 'nubank_link', 'pagbank_link', 'picpay_link']));
+check('kinds: PagBank maquininha, Nubank/PicPay link+Tap, dinheiro (+legado pagbank_link)', eq(Object.keys(MANUAL_KINDS).sort(), ['cash','nubank_link','nubank_tap','pagbank_link','pagbank_maquininha','picpay_link','picpay_tap']));
 check('gateway manual honesto (sem fingir integração)',
   MANUAL_KINDS.pagbank_link.gateway === 'PagBank (manual)' &&
   MANUAL_KINDS.nubank_link.gateway === 'Nubank (manual)' &&
   MANUAL_KINDS.picpay_link.gateway === 'PicPay (manual)' &&
   MANUAL_KINDS.cash.gateway === 'Dinheiro (manual)');
-check('isManualLinkKind', isManualLinkKind('pagbank_link') && isManualLinkKind('picpay_link') && !isManualLinkKind('cash') && !isManualLinkKind('asaas'));
+check('isManualLinkKind só link Nubank/PicPay', isManualLinkKind('nubank_link') && isManualLinkKind('picpay_link') && !isManualLinkKind('nubank_tap') && !isManualLinkKind('pagbank_maquininha') && !isManualLinkKind('cash') && !isManualLinkKind('asaas'));
 
 // ---------- Ranking só três, maior líquido, cores, coroa ----------
 const pix = manualBankRanking(100, 'pix', 1);
-check('ranking Pix: exatamente três linhas, sem Asaas/Stripe',
-  pix.length === 3 && eq(pix.map(r => r.gateway).sort(), ['Nubank', 'PagBank', 'PicPay']));
-check('Pix Nubank 0% coroa com líquido integral', pix[0].gateway === 'Nubank' && pix[0].fee_percent === 0 && pix[0].net_amount === 100 && pix[0].crown === true && pix[0].color_position === 1 && pix[0].pix_zero === true);
-check('Pix PagBank 0,99% pendente, fora da coroa, laranja', pix[1].gateway === 'PagBank' && pix[1].fee_percent === 0.99 && pix[1].net_amount === 99.01 && pix[1].rate_status === 'pendente' && pix[1].crown === false && pix[1].color_position === 2);
-check('Pix PicPay taxa pendente sem líquido inventado', pix[2].gateway === 'PicPay' && pix[2].fee_known === false && pix[2].net_amount === null && pix[2].crown === false);
-
+check('ranking Pix: 5 modalidades dos três bancos, sem Asaas/Stripe/PagBank link',
+  pix.length === 5 && eq(pix.map(r => r.kind).sort(), ['nubank_link','nubank_tap','pagbank_maquininha','picpay_link','picpay_tap']));
+check('Pix Nubank link 0% coroa com líquido integral', pix[0].kind === 'nubank_link' && pix[0].fee_percent === 0 && pix[0].net_amount === 100 && pix[0].crown === true && pix[0].color_position === 1 && pix[0].pix_zero === true);
+check('Pix PagBank maquininha 0,50% cadastrado', pix.find(r=>r.kind==='pagbank_maquininha').fee_percent === 0.5 && pix.find(r=>r.kind==='pagbank_maquininha').net_amount === 99.5);
+check('Pix PicPay link/Tap taxa pendente sem líquido inventado', pix.filter(r=>r.gateway==='PicPay').every(r=>r.fee_known===false&&r.net_amount===null&&r.crown===false));
 const card1 = manualBankRanking(100, 'card', 1);
-check('cartão 1x ordenado pelo maior líquido (PagBank 97,01 > Nubank link 96,01)',
-  card1[0].gateway === 'PagBank' && card1[0].net_amount === 97.01 && card1[1].gateway === 'Nubank' && card1[1].net_amount === 96.01);
-check('cartão 1x: pendente no topo não ganha coroa nem verde', card1[0].crown === false && card1[0].color_position === 2 && card1.every(r => !r.crown));
-check('cartão 1x PicPay pendente sem líquido (conflito não vira número)', card1[2].gateway === 'PicPay' && card1[2].fee_known === false);
-
+check('cartão 1x ordenado pelo maior líquido (Nubank Tap 96,91 > link 96,01)',
+  card1[0].kind === 'nubank_tap' && card1[0].net_amount === 96.91 && card1[1].kind === 'nubank_link' && card1[1].net_amount === 96.01);
+check('cartão 1x: coroa só taxa confirmada no topo', card1[0].crown === true && card1[0].color_position === 1);
+check('cartão 1x PicPay/maquininha pendente sem líquido', card1.filter(r=>['picpay_link','picpay_tap','pagbank_maquininha'].includes(r.kind)).every(r=>r.fee_known===false));
 const card10 = manualBankRanking(1000, 'card', 10);
-check('cartão 10x: Nubank link 14,99% coroa (líquido 850,10)', card10[0].gateway === 'Nubank' && card10[0].fee_percent === 14.99 && card10[0].net_amount === 850.10 && card10[0].crown === true);
-check('cartão 10x: PagBank 2x–11x pendente sem líquido inventado', card10.find(r => r.gateway === 'PagBank').fee_known === false);
+check('cartão 10x: Nubank Tap 11,05% coroa (889,50); link 14,99% (850,10)',
+  card10[0].kind === 'nubank_tap' && card10[0].net_amount === 889.5 && card10[0].crown === true &&
+  card10.find(r=>r.kind==='nubank_link').net_amount === 850.1);
+check('cartão 10x: PagBank maquininha pendente sem líquido inventado', card10.find(r => r.kind === 'pagbank_maquininha').fee_known === false);
 const card12 = manualBankRanking(3759.60, 'card', 12);
-check('cartão 12x completo: PagBank operativo 8,49% líquido 3.440,41 pendente fora da coroa',
-  card12[0].gateway === 'PagBank' && card12[0].net_amount === 3440.41 && card12[0].crown === false);
+check('cartão 12x: sem taxa de checkout misturada (PagBank maquininha pendente)',
+  card12.find(r=>r.kind==='pagbank_maquininha').fee_known === false);
 check('ranking sempre manual e não cobrável automático', [...pix, ...card1, ...card10].every(r => r.manual === true && r.chargeable === false));
-check('kind por banco para abrir o fluxo manual', eq(pix.map(r => r.kind).sort(), ['nubank_link', 'pagbank_link', 'picpay_link']));
+check('kind por modalidade para abrir o fluxo manual', eq(pix.map(r => r.kind).sort(), ['nubank_link','nubank_tap','pagbank_maquininha','picpay_link','picpay_tap']));
 
 // ---------- Abrir o app do banco (Android intent; iOS instrução) ----------
 const androidUA = 'Mozilla/5.0 (Linux; Android 14; SM-S911B) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36';
@@ -53,7 +53,7 @@ check('intent Android PagBank pelo pacote', bankAppOpenUrl('pagbank', androidUA)
 check('intent Android Nubank pelo pacote', bankAppOpenUrl('nubank', androidUA).includes('package=com.nu.production'));
 check('intent Android PicPay pelo pacote', bankAppOpenUrl('picpay', androidUA).includes('package=com.picpay'));
 check('iOS sem deep link inventado (instrução manual na tela)', bankAppOpenUrl('nubank', iosUA) === '' && bankAppOpenUrl('pagbank', iosUA) === '');
-check('instrução clara por banco', Object.values(MANUAL_BANKS).every(b => b.instruction.includes('copie o link')));
+check('instrução clara por banco (link copia)', MANUAL_BANKS.nubank.instruction.includes('copie o link') && MANUAL_BANKS.picpay.instruction.includes('copie o link'));
 
 // ---------- Colar link: validação por banco ----------
 check('link PagBank válido', validateManualLink('https://pagbank.com.br/pagar/abc', 'pagbank').ok === true);
@@ -75,7 +75,7 @@ check('mensagem padrão continua Nubank (compatível)', manualCheckoutMessage({ 
 check('wa.me montado com a mensagem', whatsappLink('(11) 99999-0000', msg).startsWith('https://wa.me/5511999990000?text='));
 
 // ---------- Confirmação manual e divergência (três bancos + dinheiro) ----------
-for (const kind of ['pagbank_link', 'nubank_link', 'picpay_link']) {
+for (const kind of ['pagbank_maquininha','nubank_link','nubank_tap','picpay_link','picpay_tap']) {
   const exact = manualConfirmOutcome({ kind, charged: 385, received: 385 });
   const less = manualConfirmOutcome({ kind, charged: 385, received: 350 });
   const more = manualConfirmOutcome({ kind, charged: 385, received: 400 });
@@ -92,7 +92,7 @@ const pdv = await readFile('master/runtime-pdv-manual.js', 'utf8');
 const api = await readFile('functions/api/manual-payments.js', 'utf8');
 const payments = await readFile('functions/api/payments.js', 'utf8');
 check('tela de cobrança só três bancos + dinheiro', checkout.includes("['PagBank','Nubank','PicPay']") && checkout.includes('data-manual-bank') && checkout.includes('data-pdv-manual="cash"'));
-check('tela sem botão Asaas/Stripe e com aviso', !checkout.includes('data-gateway="Asaas"') && checkout.includes('Asaas e Stripe estão fora da cobrança por enquanto'));
+check('tela de cobrança sem Asaas/Stripe', !checkout.includes('data-gateway="Asaas"') && !checkout.includes('Asaas e Stripe'));
 check('tela Pix Nubank 0% em destaque dourado', checkout.includes('Pix 0% — sem taxa') && checkout.includes('#c9a227'));
 check('parcelas 1x–12x na tela', checkout.includes('<option value="12">12x</option>') && checkout.includes('<option value="7">7x</option>'));
 check('canais WhatsApp/app/ambos preservados, sem e-mail', checkout.includes('name="v52Channel"') && !/value="email"/.test(checkout));

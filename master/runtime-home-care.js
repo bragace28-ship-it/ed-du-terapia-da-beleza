@@ -107,60 +107,93 @@
      identificado e a cliente quer fazer mesmo assim, ela assume e
      assina. Texto completo e organizado, com aviso de revisão por
      advogado — nunca garantia jurídica. */
-  var LAWYER_NOTICE = 'Aviso: este texto foi organizado pelo salão para registrar a conversa e a decisão. Ele não é parecer jurídico e não substitui a revisão de um advogado; recomendamos essa revisão antes de usar o termo como documento formal.';
+  var LAWYER_NOTICE = 'AVISO DE REVISÃO JURÍDICA: este é um rascunho forte, organizado pelo salão para registrar informação, avaliação, riscos e decisão compartilhada. Ele não é parecer jurídico, não substitui advogado e deve ser revisado por advogado(a) antes de ser usado como documento formal definitivo.';
   function buildTermPayload(input) {
     input = input || {};
     var name = String(input.clientName || '').trim();
     var procedure = String(input.procedure || '').trim();
     var risks = (input.risks || []).map(function (r) { return String(r || '').trim(); }).filter(Boolean);
     var recommendation = String(input.recommendation || '').trim();
+    var chemicalHistory = String(input.chemicalHistory || '').trim();
+    var allergies = String(input.allergies || '').trim();
+    var strandTest = String(input.strandTest || '').trim();
+    var sensitivityTest = String(input.sensitivityTest || '').trim();
+    var professional = String(input.professionalName || '').trim();
     var lines = [
-      'TERMO DE RESPONSABILIDADE E CONSENTIMENTO — TRANSFORMAÇÃO CAPILAR',
-      'ED & DU | Terapia da Beleza — Vila Romana, São Paulo',
+      'TERMO DE RESPONSABILIDADE E CONSENTIMENTO INFORMADO — PROCESSO QUÍMICO CAPILAR',
+      'ED & DU | Terapia da Beleza — R. Aurélia, 608, Vila Romana, São Paulo/SP',
       '',
       'Cliente: ' + name,
-      'Procedimento solicitado: ' + procedure,
+      'Procedimento químico solicitado/combinado: ' + procedure,
+      'Profissional responsável pela avaliação/execução: ' + (professional || 'a registrar na ficha do atendimento'),
       '',
-      '1. O QUE FOI AVALIADO',
-      'Antes do procedimento, o profissional avaliou o fio (resistência, porosidade, massa, histórico de químicas e sinais de corte químico) e a ficha/anamnese da cliente, incluindo alergias, gestação, medicamentos e reações anteriores informados por ela.',
+      LAWYER_NOTICE,
       '',
-      '2. RISCOS IDENTIFICADOS NESTE CASO',
-      risks.length ? risks.map(function (r) { return '- ' + r; }).join('\n') : '- Nenhum risco específico foi registrado pelo profissional neste termo.',
+      '1. OBJETO E CONSENTIMENTO INFORMADO',
+      'Este termo registra, antes do início, o procedimento acima, a avaliação do fio, os riscos explicados em linguagem clara e a decisão livre da cliente. Consentimento só vale se for informado: a cliente pode fazer perguntas, pedir tempo para pensar, recusar ou adiar o procedimento sem constrangimento, e receber a alternativa segura indicada pelo profissional. Assinar não obriga a fazer química se, na hora, o fio não estiver apto.',
+      'Embasamento: dever de informação e proteção da saúde/segurança da consumidora (Código de Defesa do Consumidor — CDC, Lei nº 8.078/1990, arts. 4º, 6º, I e III, 8º, 9º e 31) e boa-fé nas relações contratuais (Código Civil, arts. 113 e 422).',
       '',
-      '3. O QUE PODE ACONTECER',
-      'Transformação capilar (coloração, descoloração, alisamento, selagem, progressiva e similares) altera a estrutura do fio. Em fio fraco ou com histórico de químicas, os riscos incluem quebra, corte químico, emborrachamento, perda de massa, porosidade, alteração de cor, resultado diferente do esperado e, em casos de alergia ou sensibilidade, reação no couro cabeludo. O resultado também depende dos cuidados em casa e de não lavar antes da hora combinada.',
+      '2. AVALIAÇÃO PRÉVIA E TESTE DE MECHA',
+      'Antes do processo, o profissional avalia resistência, elasticidade, porosidade, massa, quebra, cor, couro cabeludo e histórico do fio. O teste de mecha, quando indicado, é feito em mecha discreta para observar resistência, clareamento/cor e reação do fio; o resultado registrado neste termo é: ' + (strandTest || 'não registrado — registrar antes de iniciar') + '.',
+      'Teste de sensibilidade/alergia, quando indicado pelo produto ou pelo histórico: ' + (sensitivityTest || 'não registrado — registrar antes de iniciar') + '. Teste aprovado reduz risco, mas não o elimina nem garante o resultado final, porque o restante do cabelo pode ter histórico e resistência diferentes da mecha testada. Se o teste reprovar, se houver ardência intensa, dor, ferida no couro cabeludo ou sinal de corte químico, o salão deve suspender/adiar o processo e indicar recuperação — mesmo com este termo assinado.',
       '',
-      '4. RECOMENDAÇÃO DO PROFISSIONAL',
-      recommendation || 'O profissional explicou os riscos acima e a alternativa segura (recuperar o fio antes, por cerca de 1 mês de protocolo, até estar apto).',
+      '3. HISTÓRICO QUÍMICO DECLARADO PELA CLIENTE',
+      chemicalHistory || 'Não registrado neste termo — perguntar e registrar antes de iniciar (coloração, descoloração, progressiva/selagem/alisamento, relaxamento, henê, guanidina/hidróxido, tintura metálica/progressiva, piscina/mar, calor frequente e datas aproximadas).',
+      'A cliente declara que esse histórico é verdadeiro e completo, inclusive químicas feitas em casa ou em outro salão. Químicas incompatíveis entre si (por exemplo, determinados alisamentos/relaxamentos, henê e descoloração) podem causar quebra imediata. Informação omitida, esquecida ou incorreta pode mudar a conduta segura e o resultado; nesse caso, a consequência decorrente da omissão é de responsabilidade da cliente, sem prejuízo do dever do salão de avaliar, testar e interromper ao perceber risco.',
       '',
-      '5. DECISÃO DA CLIENTE',
-      'Mesmo ciente dos riscos identificados e da recomendação do profissional, a cliente declara que quer realizar o procedimento assim mesmo, por vontade própria, e assume a responsabilidade por essa decisão e pelas consequências descritas neste termo, desde que o procedimento seja executado com a técnica e os produtos combinados.',
+      '4. ALERGIA, SAÚDE E CONDIÇÕES QUE DEVEM SER INFORMADAS',
+      allergies || 'Não registrado neste termo — perguntar e registrar alergias, reações anteriores, gestação/amamentação, medicamentos, doenças/condições do couro cabeludo e sensibilidade a cosméticos antes de iniciar.',
+      'A cliente deve informar alergia conhecida a tintura, descolorante, alisante, perfume ou qualquer componente, reação anterior, gestação, uso de medicamentos e feridas/dermatite no couro cabeludo. O salão não faz diagnóstico médico: havendo dúvida de saúde, a orientação é procurar médico/dermatologista antes do processo. Durante o procedimento, ardência leve passageira deve ser comunicada; dor, queimação intensa, inchaço, falta de ar ou mal-estar exigem interrupção imediata e, se necessário, atendimento de saúde.',
       '',
-      '6. COMPROMISSOS DA CLIENTE',
-      'Informar com verdade alergias, gestação, medicamentos, químicas anteriores e qualquer reação; seguir o guia home care; não fazer outra química em casa ou em outro salão sem avisar; e voltar nas sessões combinadas. Informação omitida ou cuidado não seguido podem mudar o resultado e são de responsabilidade da cliente.',
+      '5. RISCOS INERENTES AO PROCESSO QUÍMICO',
+      'Processo químico altera a estrutura do fio e, mesmo com técnica e produtos adequados, pode causar: quebra e corte químico; emborrachamento/elasticidade excessiva; perda de massa, porosidade, ressecamento e frizz; cor mais clara/escura, mancha, desbotamento ou tom diferente do esperado/foto de referência; necessidade de cortar pontas, corrigir em nova sessão ou fazer protocolo de recuperação; irritação, alergia ou queimadura química no couro cabeludo; e, em casos graves, queda. Resultado idêntico a foto, rede social ou cabelo de outra pessoa não é garantido, porque base, histórico e resistência do fio são individuais.',
       '',
-      '7. COMPROMISSOS DO SALÃO',
-      'Executar o procedimento com técnica profissional, produtos adequados e teste prévio quando indicado; interromper se o fio mostrar sinal de corte químico durante o processo; e registrar o que foi feito na ficha da cliente.',
+      '6. RISCOS IDENTIFICADOS NESTE CASO E RECOMENDAÇÃO DO PROFISSIONAL',
+      risks.length ? risks.map(function (r) { return '- ' + r; }).join('\n') : '- Nenhum risco específico foi registrado pelo profissional neste termo — se houver fio fraco, histórico relevante ou recomendação contrária, registrar aqui antes da assinatura.',
+      'Recomendação registrada: ' + (recommendation || 'o profissional explicou os riscos acima e, quando aplicável, a alternativa segura de recuperar o fio antes (protocolo por cerca de 1 mês, até estar apto) ou de fazer processo mais leve/etapado.'),
       '',
-      '8. ASSINATURA E REGISTRO',
-      'Ao assinar (no app, digitando o nome completo e marcando o aceite, ou no papel), a cliente confirma que leu, entendeu e concorda com este termo. O registro fica guardado no documento da cliente no app do salão, com data e hora.',
+      '7. RISCO COMPARTILHADO E DECISÃO DA CLIENTE',
+      'Ciente dos riscos inerentes e dos riscos identificados neste caso, a cliente declara que quer realizar o procedimento assim mesmo, por vontade própria, e assume a responsabilidade por essa decisão e pelas consequências previsíveis descritas neste termo, desde que o procedimento seja executado com a técnica, os produtos, o tempo de pausa e os cuidados combinados. É risco compartilhado: a cliente responde pela decisão informada, pela veracidade do histórico/saúde e pelos cuidados pós-processo; o salão responde pela avaliação, pela técnica, pelos produtos e pela condução segura do atendimento.',
+      'Este termo NÃO é renúncia genérica de direitos nem exclui responsabilidade do salão por erro técnico, negligência, produto inadequado/vencido, descumprimento do combinado ou dano causado por falha do serviço. Cláusula que afaste direito indisponível da consumidora ou a coloque em desvantagem exagerada é nula (CDC, arts. 14, 20, 25 e 51). Também ficam preservados, quando cabíveis, a facilitação da defesa e a inversão do ônus da prova previstas no CDC, art. 6º, VIII.',
+      '',
+      '8. COMPROMISSOS DA CLIENTE — CUIDADOS ANTES E DEPOIS',
+      'Informar com verdade histórico, alergia e saúde; não omitir química recente; seguir o guia home care entregue; não lavar antes da hora combinada quando houver essa orientação; usar só shampoo/produtos indicados; calor somente com proteção térmica; não fazer outra química, tonalização ou alisamento em casa ou em outro salão sem avisar e aguardar liberação; proteger do mar/piscina conforme o guia; voltar às sessões de recuperação/avaliação combinadas; e comunicar de imediato quebra intensa, ardência persistente, ferida ou queda. Cuidado não seguido pode agravar o dano e será considerado na apuração da causa.',
+      '',
+      '9. COMPROMISSOS DO SALÃO',
+      'Executar com técnica profissional, produtos adequados ao fio e dentro da validade, seguindo instruções do fabricante; monitorar mecha/tempo de pausa; interromper ou ajustar se o fio mostrar sinal de corte químico ou reação; registrar procedimento, produtos/fórmula, testes e intercorrências na ficha; orientar cuidados e retorno; e, havendo reação, interromper, enxaguar/retirar o produto conforme a orientação técnica e orientar atendimento de saúde quando necessário. Sessão extra de correção/recuperação só é cobrada com orçamento prévio e aprovação da cliente, salvo o que já estiver expressamente combinado.',
+      '',
+      '10. DADOS, FOTOS E PRIVACIDADE',
+      'Dados de histórico, alergia e saúde são usados para segurança do atendimento e registro na ficha/documento da cliente, com acesso restrito à equipe, nos termos da Lei Geral de Proteção de Dados (LGPD, Lei nº 13.709/2018), inclusive por se tratar de dado sensível quando revelar saúde. Foto/vídeo de antes/depois só é usado em divulgação com autorização específica separada; este termo, sozinho, não autoriza publicar imagem da cliente.',
+      '',
+      '11. DESISTÊNCIA, INTERRUPÇÃO E NOVA AVALIAÇÃO',
+      'Antes de aplicar o produto, a cliente pode desistir. Depois de iniciado, interromper pode exigir enxágue, neutralização ou etapa de segurança indicada pelo profissional. Se a avaliação do dia, o teste de mecha ou a condição do couro cabeludo mudar, este termo deve ser refeito/atualizado antes de novo processo — assinatura antiga não autoriza química futura automaticamente.',
+      '',
+      '12. ASSINATURA, CÓPIA E REGISTRO',
+      'Ao assinar no app (digitando o nome completo igual ao cadastro e marcando o aceite) ou no papel, a cliente confirma que leu ou teve o conteúdo lido/explicado, entendeu os riscos, pôde perguntar e concorda com este termo. O registro fica guardado no documento da cliente no app do salão, com data e hora, e ela pode abrir, imprimir/salvar em PDF e pedir cópia. Em caso de divergência, vale o texto integral guardado neste documento.',
+      'Foro e direitos: eventual conflito pode ser resolvido de forma amigável e, se necessário, no foro do domicílio da consumidora, conforme o CDC, art. 101, I, sem prejuízo de órgãos de defesa do consumidor.',
       '',
       LAWYER_NOTICE
     ];
     return {
-      kind: 'responsibility_term', version: 2,
-      title: 'Termo de responsabilidade — transformação',
+      kind: 'responsibility_term', version: 3,
+      template: 'responsibility_chemical_v3',
+      title: 'Termo de responsabilidade — processo químico',
       client_name: name, procedure: procedure,
       risks_identified: risks,
       professional_recommendation: recommendation,
+      chemical_history: chemicalHistory,
+      allergies_health: allergies,
+      strand_test: strandTest,
+      sensitivity_test: sensitivityTest,
+      professional_name: professional,
       text: lines.join('\n'),
       lawyer_notice: LAWYER_NOTICE,
       generated_at: new Date().toISOString()
     };
   }
   function termWhatsAppText(payload) {
-    return 'ED & DU | Terapia da Beleza — Termo de responsabilidade\n\nOlá, ' + firstName(payload.client_name) +
-      '! Antes da sua transformação (' + payload.procedure + '), preparamos o termo de responsabilidade com os riscos identificados no seu fio e a sua decisão. Ele está na área de documentos do seu app: leia com calma e assine por lá (nome completo + aceite). Qualquer dúvida, chama a gente antes de assinar.';
+    return 'ED & DU | Terapia da Beleza — Termo de responsabilidade (processo químico)\n\nOlá, ' + firstName(payload.client_name) +
+      '! Antes do seu procedimento (' + payload.procedure + '), preparamos o termo com avaliação, teste de mecha, histórico químico, alergia/saúde, riscos e a decisão compartilhada. Ele está na área de documentos do seu app: leia com calma, tire dúvidas antes e assine por lá (nome completo + aceite). Você também pode imprimir/salvar em PDF em Documentos. Não assine se algo não estiver claro — chama a gente antes.';
   }
 
   window.EDDU_HOME_CARE = {
@@ -169,6 +202,203 @@
     buildTermPayload: buildTermPayload, termWhatsAppText: termWhatsAppText,
     LAWYER_NOTICE: LAWYER_NOTICE
   };
+
+  /* ================= PDF real (download, identidade ED & DU) =================
+     Correção 21/12/2026: "Imprimir / salvar PDF" via window.print()
+     não baixava nada no celular. Agora o guia (e o orçamento, que
+     reusa este construtor) gera um PDF de verdade no aparelho —
+     dourado/roxo, lótus desenhada, multipágina — e baixa pelo toque,
+     sem window.open (que abria about:blank). */
+  function pdfClean(s) {
+    return String(s == null ? '' : s)
+      .replace(/[•·]/g, '-').replace(/[–—]/g, '-').replace(/[‘’]/g, "'")
+      .replace(/[“”]/g, '"').replace(/…/g, '...').replace(/→/g, '->')
+      .replace(/[✓✔⚠🪷💜👀✍️🖨️]/g, '').replace(/[^\x20-\xFF]/g, '?');
+  }
+  function pdfEscape(s) {
+    return pdfClean(s).replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
+  }
+  function pdfWrap(text, size, bold) {
+    var max = Math.max(24, Math.floor(499 / (size * (bold ? 0.54 : 0.50))));
+    var out = [];
+    String(text || '').split('\n').forEach(function (para) {
+      var words = para.split(/\s+/).filter(Boolean);
+      if (!words.length) { out.push(''); return; }
+      var line = '';
+      words.forEach(function (w) {
+        while (w.length > max) { if (line) { out.push(line); line = ''; } out.push(w.slice(0, max)); w = w.slice(max); }
+        if (line && (line + ' ' + w).length > max) { out.push(line); line = w; }
+        else line = line ? line + ' ' + w : w;
+      });
+      if (line) out.push(line);
+    });
+    return out;
+  }
+  function lotusOps(cx, cy, scale) {
+    /* Cinco pétalas em curvas de Bézier, dourado sobre o roxo. */
+    var petal = function (dx, dy, w, h, shade) {
+      var x = cx + dx * scale, y = cy + dy * scale;
+      return shade + ' rg ' + x.toFixed(1) + ' ' + y.toFixed(1) + ' m ' +
+        (x - w * scale).toFixed(1) + ' ' + (y + h * 0.55 * scale).toFixed(1) + ' ' +
+        (x - w * 0.35 * scale).toFixed(1) + ' ' + (y + h * scale).toFixed(1) + ' ' +
+        x.toFixed(1) + ' ' + (y + h * scale).toFixed(1) + ' c ' +
+        (x + w * 0.35 * scale).toFixed(1) + ' ' + (y + h * scale).toFixed(1) + ' ' +
+        (x + w * scale).toFixed(1) + ' ' + (y + h * 0.55 * scale).toFixed(1) + ' ' +
+        x.toFixed(1) + ' ' + y.toFixed(1) + ' c f';
+    };
+    return [
+      petal(-34, 0, 15, 30, '0.72 0.55 0.18'),
+      petal(34, 0, 15, 30, '0.72 0.55 0.18'),
+      petal(-18, 2, 14, 38, '0.83 0.66 0.25'),
+      petal(18, 2, 14, 38, '0.83 0.66 0.25'),
+      petal(0, 4, 15, 46, '0.95 0.80 0.38'),
+      '0.83 0.66 0.25 rg ' + (cx - 42 * scale).toFixed(1) + ' ' + (cy - 4 * scale).toFixed(1) +
+        ' ' + (84 * scale).toFixed(1) + ' ' + (3 * scale).toFixed(1) + ' re f'
+    ].join('\n');
+  }
+  function buildPdf(doc) {
+    doc = doc || {};
+    var pages = [], ops = [], y = 0;
+    var header = function () {
+      ops = [
+        '0.13 0.06 0.24 rg 0 756 595 86 re f',
+        '0.79 0.64 0.30 rg 0 752 595 4 re f',
+        lotusOps(508, 772, 0.9),
+        'BT /F2 21 Tf 0.95 0.80 0.38 rg 48 802 Td (ED & DU) Tj ET',
+        'BT /F1 9 Tf 1 1 1 rg 48 786 Td (T E R A P I A   D A   B E L E Z A) Tj ET',
+        'BT /F1 8.5 Tf 0.88 0.80 0.95 rg 48 770 Td (Vila Romana, São Paulo - WhatsApp (11) 99210-2905) Tj ET'
+      ];
+      y = 716;
+      if (doc.title) {
+        pdfWrap(doc.title, 19, true).forEach(function (line) {
+          ops.push('BT /F2 19 Tf 0.29 0.10 0.45 rg 48 ' + y + ' Td (' + pdfEscape(line) + ') Tj ET');
+          y -= 24;
+        });
+      }
+      if (doc.subtitle) {
+        pdfWrap(doc.subtitle, 11, false).forEach(function (line) {
+          ops.push('BT /F1 11 Tf 0.43 0.35 0.18 rg 48 ' + y + ' Td (' + pdfEscape(line) + ') Tj ET');
+          y -= 15;
+        });
+      }
+      y -= 8;
+    };
+    var newPage = function () { pages.push(ops); header(); };
+    var ensure = function (need) { if (y - need < 64) newPage(); };
+    header();
+    (doc.blocks || []).forEach(function (b) {
+      if (b.rule) {
+        ensure(16);
+        ops.push('0.79 0.64 0.30 RG 1.2 w 48 ' + y + ' m 547 ' + y + ' l S');
+        y -= 16; return;
+      }
+      if (b.space) { y -= b.space; return; }
+      if (b.h) {
+        ensure(34); y -= 8;
+        pdfWrap(b.h, 13.5, true).forEach(function (line) {
+          ensure(20);
+          ops.push('BT /F2 13.5 Tf 0.43 0.13 0.70 rg 48 ' + y + ' Td (' + pdfEscape(line) + ') Tj ET');
+          y -= 18;
+        });
+        ops.push('0.79 0.64 0.30 rg 48 ' + (y + 4) + ' 64 2.4 re f');
+        y -= 8; return;
+      }
+      if (b.row) {
+        ensure(20);
+        var left = pdfClean(b.row[0]), right = pdfClean(b.row[1]);
+        var size = b.size || 11.5;
+        ops.push('BT /F1 ' + size + ' Tf 0.17 0.07 0.27 rg 48 ' + y + ' Td (' + pdfEscape(left) + ') Tj ET');
+        var rx = Math.max(300, 547 - right.length * size * 0.56);
+        ops.push('BT /F2 ' + size + ' Tf ' + (b.gold ? '0.48 0.36 0.08' : '0.29 0.10 0.45') + ' rg ' +
+          rx.toFixed(0) + ' ' + y + ' Td (' + pdfEscape(right) + ') Tj ET');
+        y -= (b.big ? 24 : 18); return;
+      }
+      var size2 = b.size || 11, lh = Math.round(size2 * 1.42);
+      pdfWrap(b.p || '', size2, !!b.bold).forEach(function (line) {
+        ensure(lh + 4);
+        if (line) {
+          ops.push('BT /' + (b.bold ? 'F2' : 'F1') + ' ' + size2 + ' Tf ' +
+            (b.color || '0.17 0.07 0.27') + ' rg 48 ' + y + ' Td (' + pdfEscape(line) + ') Tj ET');
+        }
+        y -= lh;
+      });
+      y -= (b.after == null ? 5 : b.after);
+    });
+    pages.push(ops);
+    var total = pages.length;
+    pages.forEach(function (pageOps, i) {
+      pageOps.push('0.79 0.64 0.30 RG 0.8 w 48 46 m 547 46 l S');
+      pageOps.push('BT /F1 8.5 Tf 0.43 0.35 0.18 rg 48 33 Td (ED & DU | Terapia da Beleza - espaço de transformação) Tj ET');
+      pageOps.push('BT /F1 8.5 Tf 0.43 0.35 0.18 rg 500 33 Td (' + (i + 1) + ' / ' + total + ') Tj ET');
+    });
+    var objs = [];
+    objs.push('<< /Type /Catalog /Pages 2 0 R >>');
+    var kids = pages.map(function (_, i) { return (5 + i * 2) + ' 0 R'; }).join(' ');
+    objs.push('<< /Type /Pages /Kids [' + kids + '] /Count ' + total + ' >>');
+    objs.push('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
+    objs.push('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>');
+    pages.forEach(function (pageOps, i) {
+      var stream = pageOps.join('\n');
+      objs.push('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ' + (6 + i * 2) + ' 0 R >>');
+      objs.push('<< /Length ' + stream.length + ' >>\nstream\n' + stream + '\nendstream');
+    });
+    var pdf = '%PDF-1.4\n', offsets = [0];
+    objs.forEach(function (o, i) { offsets[i + 1] = pdf.length; pdf += (i + 1) + ' 0 obj\n' + o + '\nendobj\n'; });
+    var xref = pdf.length;
+    pdf += 'xref\n0 ' + (objs.length + 1) + '\n0000000000 65535 f \n';
+    for (var i = 1; i < offsets.length; i++) pdf += String(offsets[i]).padStart(10, '0') + ' 00000 n \n';
+    pdf += 'trailer\n<< /Size ' + (objs.length + 1) + ' /Root 1 0 R >>\nstartxref\n' + xref + '\n%%EOF';
+    var bytes = new Uint8Array(pdf.length);
+    for (var j = 0; j < pdf.length; j++) bytes[j] = pdf.charCodeAt(j) & 0xff;
+    return { bytes: bytes, text: pdf, pages: total, blob: new Blob([bytes], { type: 'application/pdf' }) };
+  }
+  function downloadPdf(result, name) {
+    var url = URL.createObjectURL(result.blob);
+    var a = document.createElement('a');
+    a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+  }
+  window.EDDU_PDF = { buildPdf: buildPdf, downloadPdf: downloadPdf, pdfClean: pdfClean };
+
+  function guidePdfBlocks(payload) {
+    var blocks = [{ p: 'Seu cuidado em casa, montado para o seu fio. Guarde este guia: ele faz parte do resultado.', size: 11.5 }];
+    var lastCat = '';
+    (payload.items || []).forEach(function (item) {
+      if (item.category !== lastCat) { lastCat = item.category; blocks.push({ h: lastCat }); }
+      blocks.push({ p: item.name, bold: true, size: 12, after: 2 });
+      if (item.detail) blocks.push({ p: item.detail, after: 2 });
+      if (item.how) blocks.push({ p: 'Como usar: ' + item.how, after: 2 });
+      if (item.warning) blocks.push({ p: 'Atenção: ' + item.warning, color: '0.48 0.36 0.08', after: 2 });
+      if (item.link) blocks.push({ p: 'Ver o produto (referência): ' + item.link, size: 9.5, color: '0.43 0.13 0.70' });
+    });
+    (payload.sections || []).forEach(function (s) {
+      blocks.push({ h: s.title });
+      blocks.push({ p: s.body });
+    });
+    if (payload.notes) {
+      blocks.push({ h: 'Recado do salão para você' });
+      blocks.push({ p: payload.notes });
+    }
+    blocks.push({ rule: true });
+    blocks.push({ p: 'Dúvida sobre qualquer item? Chama a gente no WhatsApp do salão (11) 99210-2905 antes de trocar ou suspender algum produto.' });
+    return blocks;
+  }
+  function buildGuidePdf(payload) {
+    return buildPdf({
+      title: 'Guia home care de ' + firstName(payload.client_name),
+      subtitle: 'ED & DU | Terapia da Beleza — seu ritual de cuidado em casa',
+      blocks: guidePdfBlocks(payload)
+    });
+  }
+  function downloadGuidePdf(payload) {
+    var name = 'EDDU-Guia-Home-Care-' + (firstName(payload.client_name) || 'cliente').replace(/[^\wÀ-ÿ-]+/g, '') + '.pdf';
+    downloadPdf(buildGuidePdf(payload), name);
+    say('PDF do guia baixado: ' + name);
+  }
+  window.EDDU_HOME_CARE.buildGuidePdf = buildGuidePdf;
+  window.EDDU_HOME_CARE.downloadGuidePdf = downloadGuidePdf;
+  window.EDDU_HOME_CARE.guidePdfBlocks = guidePdfBlocks;
 
   /* ================= documento bonito (identidade dourada) ================= */
   function ensureStyles() {
@@ -258,7 +488,7 @@
   }
 
   /* ================= tela da equipe: gerar guia / termo ================= */
-  var draft = { clientId: null, customItems: [] };
+  var draft = { clientId: null, customItems: [], lastPreviewPayload: null };
   function clientOptions(selectedId) {
     var list = clients().slice().sort(function (a, b) { return String(a.name || '').localeCompare(String(b.name || '')); });
     if (!list.length) return '<option value="">Nenhuma cliente no cadastro ainda</option>';
@@ -299,16 +529,22 @@
   }
   function termFormHtml() {
     ensureStyles();
-    return '<h2>Termo de responsabilidade</h2><p class="sub">Para transformações em geral: fio fraco ou risco identificado e a cliente quer fazer mesmo assim — ela assume e assina. O termo fica no documento dela, para assinar no app.</p>' +
+    return '<h2>Termo — processo químico</h2><p class="sub">Consentimento informado e risco compartilhado: avaliação, teste de mecha, histórico químico, alergia/saúde, riscos, recomendação e decisão da cliente. Salva no documento dela para ler e assinar no app (ou imprimir/PDF).</p>' +
       '<div id="edduHcError" class="eddu-hc-error" role="alert"></div>' +
       '<label>Cliente (do cadastro)</label><select id="edduTermClient" style="width:100%;padding:12px;border-radius:11px;border:1px solid #dcd0e3;font:inherit;margin:5px 0 10px">' + clientOptions(draft.clientId) + '</select>' +
       '<label>Procedimento / transformação</label><input id="edduTermProcedure" placeholder="Ex.: descoloração + coloração" style="width:100%;padding:11px;border-radius:11px;border:1px solid #dcd0e3;font:inherit;margin:5px 0 10px">' +
+      '<label>Profissional responsável</label><input id="edduTermProfessional" placeholder="Ex.: Edgard" style="width:100%;padding:11px;border-radius:11px;border:1px solid #dcd0e3;font:inherit;margin:5px 0 10px">' +
+      '<label>Histórico químico declarado (o que ela já fez, onde e quando)</label><textarea id="edduTermChemicalHistory" style="width:100%;min-height:80px;padding:11px;border-radius:11px;border:1px solid #dcd0e3;font:inherit;margin:5px 0 10px" placeholder="Ex.: coloração há 2 meses; progressiva em casa há 6 meses; nunca descoloriu"></textarea>' +
+      '<label>Alergia / saúde informada</label><textarea id="edduTermAllergies" style="width:100%;min-height:64px;padding:11px;border-radius:11px;border:1px solid #dcd0e3;font:inherit;margin:5px 0 10px" placeholder="Ex.: sem alergia conhecida; não gestante; couro cabeludo íntegro"></textarea>' +
+      '<label>Teste de mecha</label><select id="edduTermStrandTest" style="width:100%;padding:12px;border-radius:11px;border:1px solid #dcd0e3;font:inherit;margin:5px 0 10px"><option value="">Não registrado ainda</option><option>Aprovado — fio resistiu e cor respondeu como esperado</option><option>Aprovado com ressalva — resistiu, mas exige cautela/etapas</option><option>Reprovado — química suspensa até recuperar</option><option>Não indicado neste caso (registrar o motivo nos riscos)</option><option>Cliente recusou o teste (registrar nos riscos)</option></select>' +
+      '<label>Teste de sensibilidade/alergia</label><select id="edduTermSensitivityTest" style="width:100%;padding:12px;border-radius:11px;border:1px solid #dcd0e3;font:inherit;margin:5px 0 10px"><option value="">Não registrado ainda</option><option>Feito — sem reação no período observado</option><option>Feito — com reação (não aplicar; registrar nos riscos)</option><option>Não indicado neste caso</option><option>Cliente recusou o teste (registrar nos riscos)</option></select>' +
       '<label>Riscos identificados no fio dela (um por linha)</label><textarea id="edduTermRisks" style="width:100%;min-height:90px;padding:11px;border-radius:11px;border:1px solid #dcd0e3;font:inherit;margin:5px 0 10px" placeholder="Ex.: fio fraco, sem resistência nas pontas&#10;Histórico de duas químicas nos últimos 3 meses"></textarea>' +
       '<label>Recomendação do profissional</label><textarea id="edduTermRecommendation" style="width:100%;min-height:80px;padding:11px;border-radius:11px;border:1px solid #dcd0e3;font:inherit;margin:5px 0 10px" placeholder="Ex.: recomendamos recuperar o fio por cerca de 1 mês antes de transformar."></textarea>' +
       '<p class="sub">⚖️ ' + esc(LAWYER_NOTICE) + '</p>' +
       '<button type="button" class="btn full" data-eddu-term-preview>👀 Ver prévia do termo</button>' +
       '<button type="button" class="btn primary full" data-eddu-term-save="app">✓ Salvar no documento da cliente (app)</button>' +
       '<button type="button" class="btn primary full" data-eddu-term-save="whatsapp">💬 Salvar e avisar pelo WhatsApp</button>' +
+      '<button type="button" class="btn full" data-eddu-print-doc>🖨️ Imprimir prévia / salvar PDF</button>' +
       '<div id="edduHcPreview"></div>' +
       '<button type="button" class="btn full" onclick="openSheet(\'documents\')">← Documentos</button>';
   }
@@ -349,7 +585,12 @@
     var risks = String((document.getElementById('edduTermRisks') || {}).value || '').split('\n');
     var payload = buildTermPayload({
       clientName: client.name, procedure: procedure, risks: risks,
-      recommendation: (document.getElementById('edduTermRecommendation') || {}).value || ''
+      recommendation: (document.getElementById('edduTermRecommendation') || {}).value || '',
+      chemicalHistory: (document.getElementById('edduTermChemicalHistory') || {}).value || '',
+      allergies: (document.getElementById('edduTermAllergies') || {}).value || '',
+      strandTest: (document.getElementById('edduTermStrandTest') || {}).value || '',
+      sensitivityTest: (document.getElementById('edduTermSensitivityTest') || {}).value || '',
+      professionalName: (document.getElementById('edduTermProfessional') || {}).value || ''
     });
     return { client: client, payload: payload };
   }
@@ -403,14 +644,16 @@
           sign = '<div class="card"><h3>Assinar o termo</h3><p class="sub">Digite seu nome completo igual ao cadastro e marque o aceite. A assinatura fica registrada com data e hora no seu documento.</p>' +
             '<div id="edduHcError" class="eddu-hc-error" role="alert"></div>' +
             '<input id="edduSignName" placeholder="Seu nome completo" style="width:100%;padding:11px;border-radius:11px;border:1px solid #dcd0e3;font:inherit;margin-bottom:8px">' +
-            '<label class="eddu-hc-check"><input type="checkbox" id="edduSignAgree"><span>Li, entendi os riscos e concordo com o termo.</span></label>' +
+            '<label class="eddu-hc-check"><input type="checkbox" id="edduSignAgree"><span>Li (ou tive explicado), entendi os riscos, o teste de mecha, o histórico/alergia registrados e concordo com o termo de processo químico.</span></label>' +
             '<button type="button" class="btn primary full" data-eddu-sign-term="' + esc(row.id) + '">✍️ Assinar digitalmente</button></div>';
         } else {
           sign = '<p class="sub">A assinatura é feita pela cliente, na conta dela, em Documentos. Na pré-visualização do salão não se assina por ela.</p>';
         }
       }
       return '<h2>' + esc(docTitle(row)) + '</h2>' + body + sign +
-        '<button type="button" class="btn full" data-eddu-print-doc>🖨️ Imprimir / salvar PDF</button>' +
+        (docKind(row) === 'home_care_guide'
+          ? '<button type="button" class="btn primary full" data-eddu-download-guide-pdf="' + esc(row.id) + '">Baixar PDF do guia</button>'
+          : '<button type="button" class="btn full" data-eddu-print-doc>🖨️ Imprimir / salvar PDF</button>') +
         '<button type="button" class="btn full" onclick="openSheet(\'documents\')">← Documentos</button>';
     };
     if (typeof window.openSheet === 'function') window.openSheet('homeCareDocument');
@@ -463,7 +706,7 @@
         return base +
           '<div class="card"><h3>Guia home care e termo</h3><p class="sub">Monte o guia no padrão da casa e o termo de responsabilidade das transformações. Ficam guardados no documento da cliente.</p>' +
           '<button type="button" class="btn primary full" onclick="edduOpenHomeCare()">🪷 Gerar guia home care</button>' +
-          '<button type="button" class="btn full" onclick="edduOpenResponsibilityTerm()">📄 Gerar termo de responsabilidade</button></div>' +
+          '<button type="button" class="btn full" onclick="edduOpenResponsibilityTerm()">📄 Gerar termo — processo químico</button></div>' +
           (recent ? '<h3>Documentos gerados</h3>' + recent : '');
       }
       var previewId = window.__EDDU_CLIENT_PREVIEW_ID || null;
@@ -494,7 +737,7 @@
                 var div = document.createElement('div');
                 div.setAttribute('data-eddu-hc-ficha', '1');
                 div.innerHTML = '<button type="button" class="btn primary full" onclick="edduOpenHomeCare(\'' + esc(c.id) + '\')">🪷 Gerar guia home care</button>' +
-                  '<button type="button" class="btn full" onclick="edduOpenResponsibilityTerm(\'' + esc(c.id) + '\')">📄 Termo de responsabilidade</button>';
+                  '<button type="button" class="btn full" onclick="edduOpenResponsibilityTerm(\'' + esc(c.id) + '\')">📄 Termo — processo químico</button>';
                 host.appendChild(div);
               }
             }
@@ -511,7 +754,7 @@
     document.addEventListener('DOMContentLoaded', installViews);
     document.addEventListener('click', async function (event) {
       var t = event.target && event.target.closest
-        ? event.target.closest('[data-eddu-hc-add-custom],[data-eddu-hc-del-custom],[data-eddu-hc-preview],[data-eddu-hc-save],[data-eddu-term-preview],[data-eddu-term-save],[data-eddu-sign-term],[data-eddu-print-doc]')
+        ? event.target.closest('[data-eddu-hc-add-custom],[data-eddu-hc-del-custom],[data-eddu-hc-preview],[data-eddu-hc-preview-pdf],[data-eddu-hc-save],[data-eddu-term-preview],[data-eddu-term-save],[data-eddu-sign-term],[data-eddu-print-doc],[data-eddu-download-guide-pdf]')
         : null;
       if (!t) return;
       event.preventDefault();
@@ -533,7 +776,9 @@
           refreshCustomList();
         } else if (t.hasAttribute('data-eddu-hc-preview')) {
           var g = readGuideDraft();
-          document.getElementById('edduHcPreview').innerHTML = '<h3>Prévia — é assim que ela vê</h3>' + guideDocHtml(g.payload);
+          draft.lastPreviewPayload = g.payload;
+          document.getElementById('edduHcPreview').innerHTML = '<h3>Prévia — é assim que ela vê</h3>' + guideDocHtml(g.payload) +
+            '<button type="button" class="btn primary full" data-eddu-hc-preview-pdf>Baixar PDF do guia</button>';
         } else if (t.hasAttribute('data-eddu-term-preview')) {
           var tm = readTermDraft();
           document.getElementById('edduHcPreview').innerHTML = '<h3>Prévia do termo</h3>' + termDocHtml({ payload: tm.payload });
@@ -543,6 +788,13 @@
           await saveAndMaybeWhatsApp('term', t.getAttribute('data-eddu-term-save'));
         } else if (t.hasAttribute('data-eddu-sign-term')) {
           await signTerm(t.getAttribute('data-eddu-sign-term'));
+        } else if (t.hasAttribute('data-eddu-hc-preview-pdf')) {
+          if (!draft.lastPreviewPayload) throw new Error('Veja a prévia do guia antes de baixar o PDF.');
+          downloadGuidePdf(draft.lastPreviewPayload);
+        } else if (t.hasAttribute('data-eddu-download-guide-pdf')) {
+          var docRow = documents().filter(function (d) { return d.id === t.getAttribute('data-eddu-download-guide-pdf'); })[0];
+          if (!docRow || !docRow.payload) throw new Error('Guia não encontrado. Atualize e tente de novo.');
+          downloadGuidePdf(docRow.payload);
         } else if (t.hasAttribute('data-eddu-print-doc')) {
           window.print();
         }

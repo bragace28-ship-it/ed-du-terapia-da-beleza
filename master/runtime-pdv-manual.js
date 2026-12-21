@@ -1,4 +1,5 @@
-/* Bancos manuais — PagBank, Nubank e PicPay (link colado) e dinheiro.
+/* Cobrança manual — SÓ PagBank maquininha física, Nubank link/Tap,
+   PicPay link/Tap e dinheiro. Nada além.
    Decisão do Carlos (15/12/2026): cansou dos gateways; a cobrança é só
    nesses três bancos, no fluxo manual: escolher o banco abre o app dele
    (Android: intent pelo pacote; iPhone/outros: instrução clara, sem deep
@@ -49,13 +50,17 @@ function whatsappDigits(raw){
  return d.length>=12&&d.length<=13?d:'';
 }
 const BANKS={
- pagbank_link:{bank:'PagBank',bankKey:'pagbank',label:'PagBank (link manual)',androidPackage:'br.com.uol.ps.myaccount',knownHosts:['pagbank.com.br','pagseguro.com.br','pagseguro.uol.com.br'],instruction:'No app do PagBank, abra a área de vendas/cobranças, gere um link de pagamento com o valor da comanda, copie o link e volte para cá para colar.'},
- nubank_link:{bank:'Nubank',bankKey:'nubank',label:'Nubank (link manual)',androidPackage:'com.nu.production',knownHosts:['nubank.com.br','nu.com.br'],instruction:'No app do Nubank, abra a área de cobrança/link de pagamento, gere o link com o valor da comanda, copie o link e volte para cá para colar. Pix pelo Nubank é 0% de taxa.'},
- picpay_link:{bank:'PicPay',bankKey:'picpay',label:'PicPay (link manual)',androidPackage:'com.picpay',knownHosts:['picpay.com','picpay.me'],instruction:'No app do PicPay, abra a área de cobrança/link de pagamento, gere o link com o valor da comanda, copie o link e volte para cá para colar.'},
- cash:{bank:null,bankKey:null,label:'PDV dinheiro',androidPackage:null,knownHosts:[],instruction:''}
+ pagbank_maquininha:{bank:'PagBank',bankKey:'pagbank',mode:'presential',label:'PagBank — maquininha física',androidPackage:null,knownHosts:[],instruction:'Cobre na maquininha física do PagBank com o valor da comanda (Pix ou cartão, nas parcelas combinadas). Quando aprovar na maquininha, confirme o recebimento abaixo.'},
+ nubank_link:{bank:'Nubank',bankKey:'nubank',mode:'link',label:'Nubank — link de pagamento',androidPackage:'com.nu.production',knownHosts:['nubank.com.br','nu.com.br'],instruction:'No app do Nubank, abra a área de cobrança/link de pagamento, gere o link com o valor da comanda, copie o link e volte para cá para colar. Pix pelo Nubank é 0% de taxa.'},
+ nubank_tap:{bank:'Nubank',bankKey:'nubank',mode:'presential',label:'Nubank — Tap (aproximação)',androidPackage:'com.nu.production',knownHosts:[],instruction:'Abra o Tap/NuTap dentro do app do Nubank, digite o valor da comanda e peça para a cliente aproximar o cartão ou celular. Quando aprovar, confirme o recebimento abaixo.'},
+ picpay_link:{bank:'PicPay',bankKey:'picpay',mode:'link',label:'PicPay — link de pagamento',androidPackage:'com.picpay',knownHosts:['picpay.com','picpay.me'],instruction:'No app do PicPay, abra a área de cobrança/link de pagamento, gere o link com o valor da comanda, copie o link e volte para cá para colar.'},
+ picpay_tap:{bank:'PicPay',bankKey:'picpay',mode:'presential',label:'PicPay — Tap (aproximação)',androidPackage:'com.picpay',knownHosts:[],instruction:'Abra o Tap dentro do app do PicPay, digite o valor da comanda e peça para a cliente aproximar o cartão ou celular. Quando aprovar, confirme o recebimento abaixo.'},
+ cash:{bank:null,bankKey:null,mode:'cash',label:'PDV dinheiro',androidPackage:null,knownHosts:[],instruction:''},
+ pagbank_link:{bank:'PagBank',bankKey:'pagbank',mode:'link',label:'PagBank (link manual)',androidPackage:'br.com.uol.ps.myaccount',knownHosts:['pagbank.com.br','pagseguro.com.br','pagseguro.uol.com.br'],instruction:'No app do PagBank, abra a área de vendas/cobranças, gere um link de pagamento com o valor da comanda, copie o link e volte para cá para colar.'}
 };
 const LABELS=Object.fromEntries(Object.entries(BANKS).map(([k,v])=>[k,v.label]));
-function isLinkKind(kind){return kind!=='cash'&&!!BANKS[kind]}
+function isLinkKind(kind){return BANKS[kind]?.mode==='link'}
+function isPresentialKind(kind){return BANKS[kind]?.mode==='presential'}
 function bankAppOpenUrl(kind,userAgent){
  const spec=BANKS[kind];
  if(!spec||!spec.androidPackage)return '';
@@ -106,11 +111,12 @@ function headerCard(p,state){
   :rate&&rate.fee_known
    ?'<div class="row"><span>Taxa estimada ('+esc(spec.bank)+')</span><b>'+Number(rate.fee_percent).toFixed(2).replace('.',',')+'% · líquido '+money(rate.net_amount)+(rate.rate_status==='pendente'?' · taxa pendente de validação':'')+'</b></div>'
    :'<div class="row"><span>Taxa</span><b>pendente de validação no cadastro</b></div>';
- const pixZero=state.kind==='nubank_link'&&state.method!=='card'
+ const pixZero=(state.kind==='nubank_link'||state.kind==='nubank_tap')&&state.method!=='card'
   ?'<p class="sub" style="border:2px solid #c9a227;border-radius:10px;padding:8px 10px"><b>Pix Nubank 0% de taxa</b> — o valor inteiro é do salão.</p>':'';
  return '<h2>'+esc(LABELS[state.kind])+'</h2>'+
   '<p class="sub">'+(isLinkKind(state.kind)
-   ?'Cobrança manual pelo '+esc(spec.bank)+', sem gateway automático: abra o app do banco, gere o link de pagamento, volte e cole aqui. O ED & DU envia ao cliente e você confirma na mão quando o valor cair.'
+   ?'Cobrança manual pelo '+esc(spec.bank)+', sem gateway automático: abra o app do banco, gere o link de pagamento, volte e cole aqui. O ED & DU envia ao cliente (WhatsApp e/ou área do cliente) e você confirma na mão quando o valor cair.'
+   :isPresentialKind(state.kind)?'Cobrança presencial pelo '+esc(spec.bank)+' ('+(state.kind==='pagbank_maquininha'?'maquininha física':'Tap por aproximação')+'), sem link: cobre a cliente na hora e confirme o recebimento abaixo.'
    :'Pagamento em espécie no balcão, com confirmação manual registrada. Sem taxa.')+'</p>'+pixZero+
   '<div class="card"><div class="row"><span>Comanda</span><b>'+esc(String(p.commandId).slice(0,8))+'</b></div>'+
   '<div class="row"><span>Cliente</span><b>'+esc(p.client?.name||'Cliente')+'</b></div>'+
@@ -119,6 +125,16 @@ function headerCard(p,state){
   '</div>';
 }
 function openBankCard(p,state){
+ if(isPresentialKind(state.kind)){
+  const spec=BANKS[state.kind];
+  const ua=(typeof navigator!=='undefined'&&navigator.userAgent)||'';
+  const intentUrl=bankAppOpenUrl(state.kind,ua);
+  return '<div class="card" style="border:2px solid #c9a227"><h3>1 · Cobre a cliente agora</h3>'+
+   '<p class="sub">'+esc(spec.instruction)+'</p>'+
+   '<p class="sub">Valor para cobrar: <b>'+money(p.amount)+'</b> · '+esc(methodLabelOf(state))+'</p>'+
+   (intentUrl?'<a class="btn primary full" style="display:block;text-align:center;text-decoration:none" href="'+esc(intentUrl)+'">Abrir o app do '+esc(spec.bank)+'</a>':'')+
+   '<button class="btn full" type="button" id="pdvCopyAmount">Copiar o valor ('+money(p.amount)+')</button></div>';
+ }
  if(!isLinkKind(state.kind))return '';
  const spec=BANKS[state.kind];
  const ua=(typeof navigator!=='undefined'&&navigator.userAgent)||'';
@@ -147,7 +163,7 @@ function statusCard(p,state){
  }
  if(st==='CANCELLED')return '<div class="card"><h3>Pagamento manual cancelado</h3><p class="sub">Você pode gerar um novo envio abaixo.</p></div>';
  return '<div class="card"><h3>⏳ Aguardando confirmação manual</h3>'+
-  '<p class="sub">'+(isLinkKind(state.kind)?'O link já foi registrado para esta comanda. Quando o cliente pagar e o valor cair no '+(BANKS[state.kind].bank||'banco')+', confirme abaixo com o valor recebido.':'Confirme abaixo o valor recebido em espécie.')+'</p>'+
+  '<p class="sub">'+(isLinkKind(state.kind)?'O link já foi registrado para esta comanda. Quando o cliente pagar e o valor cair no '+(BANKS[state.kind].bank||'banco')+', confirme abaixo com o valor recebido.':state.kind==='cash'?'Confirme abaixo o valor recebido em espécie.':'Cobrança presencial registrada. Confirme abaixo o valor aprovado.')+'</p>'+
   (pay.metadata?.checkoutUrl?'<p class="sub" style="word-break:break-all">Link: '+esc(pay.metadata.checkoutUrl)+'</p>':'')+
   '</div>';
 }
@@ -171,17 +187,17 @@ function bankForm(p,state){
    :'<input type="hidden" id="pdvInstallments" value="1">')+
   '<label style="display:block;margin:6px 0"><input type="checkbox" id="pdvChannelWhatsapp" '+(channels.includes('whatsapp')?'checked':'')+'> Enviar pelo WhatsApp</label>'+
   '<label style="display:block;margin:6px 0"><input type="checkbox" id="pdvChannelApp" '+(channels.includes('app')?'checked':'')+'> Enviar para o app do cliente</label>'+
-  '<button class="btn primary full" id="pdvSend" type="button">'+(pending?'Atualizar link e reenviar':'Enviar para pagamento')+'</button>'+
+   '<button class="btn primary full" id="pdvSend" data-pdv-action="send-link" type="button">'+(pending?'Atualizar link e reenviar ao cliente':'Enviar link ao cliente')+'</button>'+
   '<div id="pdvSendActions" style="margin-top:10px"></div></div>';
 }
 function confirmForm(p,state){
  const pay=state.payment,pending=pay&&!['PAID','CANCELLED'].includes(String(pay.status||'').toUpperCase());
  if(isLinkKind(state.kind)&&!pending)return '';
- return '<div class="card"><h3>'+(state.kind==='cash'?'Confirmar recebimento em dinheiro':'3 · Confirmar recebimento')+'</h3>'+
+ return  '<div class="card"><h3>'+(state.kind==='cash'?'Confirmar recebimento em dinheiro':isPresentialKind(state.kind)?'2 · Confirmar recebimento':'3 · Confirmar recebimento')+'</h3>'+
   '<label class="sub">Valor recebido (R$)</label>'+
   '<input id="pdvReceived" type="text" inputmode="decimal" value="'+amountInputValue(p.amount)+'" style="width:100%;margin:6px 0">'+
   (state.kind==='cash'?'<p id="pdvChange" class="sub"></p>':'')+
-  '<button class="btn primary full" id="pdvConfirm" type="button">'+(state.kind==='cash'?'Recebi — baixar comanda':'Confirmar que caiu no '+(BANKS[state.kind].bank||'banco'))+'</button>'+
+  '<button class="btn primary full" id="pdvConfirm" type="button">'+(state.kind==='cash'?'Recebi — baixar comanda':isPresentialKind(state.kind)?'Aprovou — baixar comanda':'Confirmar que caiu no '+(BANKS[state.kind].bank||'banco'))+'</button>'+
   (pending?'<button class="btn full" id="pdvCancel" type="button" style="margin-top:8px">Cancelar este pagamento manual</button>':'')+
   '</div>';
 }
@@ -318,6 +334,6 @@ function bind(p,state){
   }catch(error){setError(p,state,String(error?.message||error))}
  });
 }
-window.__edduManualBankHelpers={BANKS,LABELS,isLinkKind,bankAppOpenUrl,validateLinkClient,methodLabelOf,checkoutMessage};
+window.__edduManualBankHelpers={BANKS,LABELS,isLinkKind,isPresentialKind,bankAppOpenUrl,validateLinkClient,methodLabelOf,checkoutMessage};
 window.EDDU_PDV_MANUAL_READY=true;
 })();

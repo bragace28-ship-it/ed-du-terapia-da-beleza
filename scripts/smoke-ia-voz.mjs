@@ -108,4 +108,19 @@ ok(source.includes("apiPost('/api/commands'") && source.includes("apiPost('/api/
 ok(!source.includes('clientAssistant') && source.includes('isClientRole'), 'assistente do cliente separado, sem ações internas');
 ok(source.includes('eddu-voice-ball') && source.includes('450'), 'bolinha animada + pressionar e segurar');
 
+
+// Segurar -> soltar envia + resposta falada/escrita (21/12)
+ok(sandbox.edduIaVozTtsSupport({}).supported === false, 'sem TTS: fallback honesto escrito');
+ok(sandbox.edduIaVozTtsSupport({ speechSynthesis: {}, SpeechSynthesisUtterance: function () {} }).supported === true, 'com TTS detecta');
+const spoken = sandbox.edduIaVozCleanForSpeech('**Hoje** tem 3 clientes 😀 veja https://exemplo.com/x agora.');
+ok(!spoken.includes('*') && !spoken.includes('http') && spoken.includes('Hoje'), 'texto p/ falar limpo de markdown/URL/emoji');
+const longSpoken = sandbox.edduIaVozCleanForSpeech('Frase completa aqui. '.repeat(200));
+ok(longSpoken.length < 1600 && longSpoken.includes('restante está escrito'), 'fala longa corta com aviso, completo na caixinha');
+for (const frag of ['edduIaVoiceRelease','releaseVoice','solte para enviar','SOLTE o botão para enviar',
+  'speechSynthesis','pt-BR','eddu-voice-answer','showAnswer','watchAnswer','edduAssistantSend()',
+  "closest('.cc-orb,.cc-lotus-center')",'orbPointerDown','Microfone bloqueado','iPhone/Safari','Segure para falar'])
+  ok(source.includes(frag), 'voz hold-release: ' + frag);
+ok(!source.includes('Toque em Enviar para perguntar'), 'sem passo extra de Enviar na voz');
+ok(source.includes('nada foi gravado ainda') && source.includes('requiresConfirmation:true'), 'ação que grava segue exigindo confirmação');
+
 console.log(`smoke-ia-voz: PASS (${n}/${n})`);

@@ -147,7 +147,25 @@ function merchantPlausible(merchant){
   return words.some(function(w){return /[A-Za-zÀ-ÿ]{3,}/.test(w)&&!MERCHANT_STOP.test(w);});
 }
 var TOTAL_LINE=/\b(total da fatura|valor total da fatura|valor total|total a pagar|valor a pagar|saldo da fatura|valor da fatura|total desta fatura|saldo total da fatura|total geral da fatura)\b/i;
-var CREDIT_LINE=/\b(estorno|cr[eé]dito de|cr[eé]dito em|devolu[cç][aã]o|reembolso|ajuste a cr[eé]dito|cancelamento de compra|cancelamento|pagamento recebido|pagamento efetuado|pagamento da fatura|pagamento anterior|pagto\.?|abatimento)\b/i;
+/* Correção 21/12/2026 (teste real do Carlos): pagamento da fatura
+   anterior e "crédito saldo parc./parcelamento" NÃO são compra nem
+   estorno deste mês — são acerto do saldo anterior e ficam FORA da
+   soma (listados na revisão como fora da soma, nunca lançados).
+   Estorno de verdade (compõe o total, entra negativo) é só devolução
+   de compra: estorno, devolução, reembolso, cancelamento, abatimento
+   e "crédito de/em <estabelecimento>". A palavra "crédito" sozinha
+   ("compra a crédito", "cartão de crédito") NUNCA torna a compra
+   negativa — era isso que fazia tudo virar estorno/crédito. */
+var NON_PURCHASE_LINE=/\b(pagamento\s+(de|da|do)?\s*fatura|pagamento\s+recebido|pagamento\s+efetuado|pagamento\s+anterior|pagto\.?\s*(fatura|cart[aã]o)?|cr[eé]dito\s+saldo|saldo\s+parc|cr[eé]dito\s+(de\s+)?parcelamento|ajuste\s+de\s+saldo|saldo\s+anterior|saldo\s+parcelado)\b/i;
+var CREDIT_LINE=/\b(estorno|devolu[cç][aã]o|reembolso|ajuste a cr[eé]dito|cancelamento de compra|cancelamento|abatimento|cr[eé]dito\s+(de|em|do|da)\b)/i;
+function creditKeyword(line){
+  if(NON_PURCHASE_LINE.test(line))return false;
+  if(CREDIT_LINE.test(line))return true;
+  /* "CRÉDITO LOJA TESTE 25,00" (Santander): crédito no início, sem
+     ser saldo/rotativo/disponível, é devolução. */
+  if(/^\s*(?:\d{1,2}\/\d{1,2}(?:\/\d{2,4})?\s+)?cr[eé]dito\b(?!\s+(saldo|rotativo|dispon[ií]vel|parcelamento))/i.test(line))return true;
+  return false;
+}
 /* Correção 14/12/2026 (2º teste real Inter): o traço SEPARADOR da linha
    ("28/11 MERCADOLIVRE * AMERIC OSASCO BR - Virtual - 1742 - 34,82") não
    é sinal — compra é positiva. Negativo só com marcador explícito de
@@ -161,9 +179,8 @@ var CREDIT_LINE=/\b(estorno|cr[eé]dito de|cr[eé]dito em|devolu[cç][aã]o|reem
    "crédito rotativo" nunca são crédito de lançamento. */
 function explicitCredit(line){
   var aggregate=/^(pagamentos efetuados|total de pagamentos|total de cr[eé]ditos)\b/i.test(line)
-    ||/\b(pagamento m[ií]nimo|limite de cr[eé]dito|cr[eé]dito rotativo|cart[aã]o de cr[eé]dito)\b/i.test(line);
-  if(!aggregate&&CREDIT_LINE.test(line))return true;
-  if(!aggregate&&/\bcr[eé]dito\b/i.test(line))return true;
+    ||/\b(pagamento m[ií]nimo|limite de cr[eé]dito|cr[eé]dito rotativo|cart[aã]o de cr[eé]dito|compra a cr[eé]dito|compra no cr[eé]dito)\b/i.test(line);
+  if(!aggregate&&creditKeyword(line))return true;
   if(/\d{1,3}(?:\.\d{3})*,\d{2}\s*CR\b/i.test(line))return true;
   if(/\d{1,3}(?:\.\d{3})*,\d{2}\s+C\s*$/i.test(line))return true;
   if(/\(\s*(?:R\$\s*)?\d{1,3}(?:\.\d{3})*,\d{2}\s*\)/.test(line))return true;
@@ -171,6 +188,14 @@ function explicitCredit(line){
   if(/(?:^|[\s(])-\d{1,3}(?:\.\d{3})*,\d{2}/.test(line))return true;
   if(/\d{1,3}(?:\.\d{3})*,\d{2}-(\s|$)/.test(line))return true;
   return false;
+}
+/* 'keyword' = devolução nomeada (estorno/devolução/…): negativo certo.
+   'sign' = só o sinal/coluna CR: pode ser o traço SEPARADOR do layout
+   colado no valor pela extração do PDF ("-34,82") — a conferência
+   contra o total decide no fim da leitura. */
+function creditReason(line){
+  if(!explicitCredit(line))return null;
+  return creditKeyword(line)?'keyword':'sign';
 }
 /* Detecção de banco/layout por pontuação (15/12/2026): nome no
    cabeçalho/rodapé ou no nome do arquivo pesa; menção solta no meio
@@ -220,7 +245,7 @@ var MONTH_NAMES={jan:1,fev:2,mar:3,abr:4,mai:5,jun:6,jul:7,ago:8,set:9,out:10,no
 function edduInvoiceOcrParse(text,fileName){
   var raw=String(text||'');
   var rawLines=raw.split(/\r?\n/).map(function(l){return l.replace(/\s+/g,' ').trim();}).filter(Boolean);
-  var purchases=[],total=null,totalExplicit=false,due_at=null,card_last4=null,ignored=0;
+  var purchases=[],excluded=[],total=null,totalExplicit=false,due_at=null,card_last4=null,ignored=0;
   var layout=detectBankLayout(rawLines,fileName);
   var card_name=layout.recognized?layout.name:'';
   var last4Match=raw.match(/(?:final|terminado em|termina em)[^\d]{0,8}(\d{4})\b/i)
@@ -253,6 +278,7 @@ function edduInvoiceOcrParse(text,fileName){
   };
   var merchantTextOf=function(line){
     return String(line)
+      .replace(/\b(compra\s+a\s+cr[eé]dito|compra\s+no\s+cr[eé]dito|compra\s+a\s+d[eé]bito|cart[aã]o\s+de\s+cr[eé]dito|cr[eé]dito\s+saldo\s+parc\w*|pagamento\s+(de|da)\s+fatura)\b/gi,' ')
       .replace(/(?:R|US)\$\s*/gi,' ').replace(/\b(?:USD|EUR)\b/gi,' ')
       .replace(/parc(?:ela)?\.?\s*\d{1,2}\s*(?:de|\/|-)\s*\d{1,2}/gi,' ')
       .replace(/\b\d{1,2}\s+de\s+\d{1,2}\s+parcelas?\b/gi,' ')
@@ -263,6 +289,7 @@ function edduInvoiceOcrParse(text,fileName){
       .replace(/\b\d{1,2}x\b/gi,' ')
       .replace(/\b(?:final|terminado em)\s*\d{4}\b/gi,' ')
       .replace(/\b\d{6,}\b/g,' ')
+      .replace(/\s*-\s*virtual\b(\s*-\s*\d+)?/gi,' ')
       .replace(/(^|\s)CR(?=\s|$)/gi,' ')
       .replace(/[^A-Za-zÀ-ÿ0-9 &.'\-]/g,' ')
       .replace(/\s+/g,' ').trim()
@@ -345,6 +372,19 @@ function edduInvoiceOcrParse(text,fileName){
     if(TOTAL_LINE.test(line)||(/\b(total|subtotal)\b/i.test(line)&&!date)){ignored++;continue;}
     /* Cabeçalho de cartão/titular com subtotal não é compra. */
     if(/^(cart[aã]o|titular|adicional|dependente)\b/i.test(line)&&!date){ignored++;continue;}
+    /* Pagamento da fatura anterior / crédito saldo parc.: acerto do
+       saldo anterior, fora da soma e fora do lançamento — mas visível
+       na revisão, para a pessoa ver que foi lido e classificado. */
+    if(NON_PURCHASE_LINE.test(line)&&!/pagamento m[ií]nimo/i.test(line)){
+      var seenExKey=line.toLowerCase();
+      if(!seenLines[seenExKey]){
+        seenLines[seenExKey]=true;
+        excluded.push({merchant:merchantTextOf(line)||'Pagamento/crédito de saldo',amount:-Math.abs(amount),date:date,
+          kind:'pagamento',reason:'Pagamento da fatura anterior ou crédito de saldo — não é compra deste mês e não entra na soma.',
+          line:line.slice(0,140)});
+      }
+      ignored++;continue;
+    }
     /* Pagamento recebido/estorno é crédito de verdade: entra negativo,
        não cai na lista de avisos ignorados. */
     if(SKIP_LINE.test(line)&&!explicitCredit(line)){ignored++;continue;}
@@ -394,14 +434,36 @@ function edduInvoiceOcrParse(text,fileName){
     /* Frase longa sem data é aviso, não estabelecimento. */
     if(!date&&merchant.split(/\s+/).length>8){ignored++;continue;}
     var confidence=merchant!=='A conferir'&&date?'alta':(merchant!=='A conferir'?'média':'baixa');
-    purchases.push({merchant:merchant,amount:amount,date:date,installments:installments,installment_no:installmentNo,kind:isCredit?'estorno':'compra',confidence:confidence,line:line.slice(0,140)});
+    purchases.push({merchant:merchant,amount:amount,date:date,installments:installments,installment_no:installmentNo,kind:isCredit?'estorno':'compra',credit_reason:isCredit?creditReason(line):null,confidence:confidence,line:line.slice(0,140)});
+  }
+  /* Conferência de sinal contra o total (21/12/2026): fatura com total
+     positivo não é feita só de estorno. Se os negativos são só pelo
+     sinal (traço separador colado no valor) e virá-los para compra
+     aproxima/fecha a soma com o total — ou se TODOS os lançamentos
+     vieram negativos — o traço era separador do layout: compra
+     positiva. Estorno nomeado (keyword) nunca vira. */
+  var signFlipped=0;
+  if(totalExplicit&&total>0){
+    var signOnly=purchases.filter(function(p){return p.amount<0&&p.credit_reason==='sign';});
+    if(signOnly.length){
+      var rawSum=purchases.reduce(function(s,p){return s+Number(p.amount||0);},0);
+      var flippedSum=rawSum+2*signOnly.reduce(function(s,p){return s+Math.abs(p.amount);},0);
+      var allNegative=purchases.every(function(p){return p.amount<0;});
+      if(allNegative||Math.abs(flippedSum-total)<Math.abs(rawSum-total)){
+        signOnly.forEach(function(p){
+          p.amount=Math.abs(p.amount);p.kind='compra';p.credit_reason=null;
+          if(p.confidence==='alta')p.confidence='média';
+          signFlipped++;
+        });
+      }
+    }
   }
   var sum=purchases.reduce(function(s,p){return s+Number(p.amount||0);},0);
   if(total===null)total=Math.round(sum*100)/100;
   return {purchases:purchases,total:total,total_explicit:totalExplicit,due_at:due_at,card_name:card_name,card_last4:card_last4,
     bank_id:layout.id,layout_label:layout.recognized?layout.name:null,layout_recognized:layout.recognized,
     layout_message:layout.recognized?('Banco/layout detectado: '+layout.name):'Layout não reconhecido — confira com atenção',
-    ignored_lines:ignored,divergence:round2(sum-total),raw_text:raw.slice(0,4000),lines:lines.length};
+    ignored_lines:ignored,excluded:excluded,sign_flipped:signFlipped,divergence:round2(sum-total),raw_text:raw.slice(0,4000),lines:lines.length};
 }
 window.edduInvoiceOcrParse=edduInvoiceOcrParse;
 
@@ -492,7 +554,7 @@ function paintSummary(){
     +'<div class="row"><span>Total da fatura</span><b>'+money(s.total)+'</b></div>'
     +'<div class="row"><span>'+(ok?'✓ Soma confere com o total':'⚠ Divergência (soma − total)')+'</span><b style="color:'+(ok?'#28743c':'#b94332')+'">'+money(s.divergence)+'</b></div>'
     +(s.futureCount?'<div class="row"><span>Parcelas futuras projetadas</span><b>'+s.futureCount+' conta(s) · '+money(s.futureTotal)+'</b></div>':'')
-    +(ok?'':'<p class="sub" style="color:#b94332;font-weight:700">⚠ A soma NÃO fecha com o total da fatura. Não confirme sem corrigir: confira se faltou lançamento, se algum valor foi lido errado ou se entrou linha que não é compra (desmarque). Nenhum lançamento é inventado para fechar a conta; a divergência fica registrada se você lançar mesmo assim.</p>');
+    +(ok?'':'<p class="sub" style="color:#b94332;font-weight:700">⚠ A soma NÃO fecha com o total da fatura — a confirmação fica travada. Corrija antes de lançar: confira se faltou lançamento, se algum valor foi lido errado ou se entrou linha que não é compra (desmarque). Nenhum lançamento é inventado para fechar a conta e nada é lançado com a soma errada.</p>');
 }
 window.edduInvoiceOcrPaintSummary=paintSummary;
 
@@ -508,6 +570,8 @@ function renderReview(parsed){
       ?'<p class="sub">Banco/layout detectado: <b>'+esc(parsed.layout_label)+'</b>. Confira mesmo assim cada lançamento e o total antes de lançar.</p>'
       :'<p class="sub" style="color:#b94332;font-weight:700">Layout não reconhecido — confira com atenção cada lançamento, o total e o vencimento antes de lançar. Se faltou ou entrou linha errada, corrija ou desmarque aqui.</p>')
     +(parsed.ignored_lines?'<p class="sub">'+parsed.ignored_lines+' linha(s) de resumo, avisos e textos da fatura foram ignoradas — não são compras.</p>':'')
+    +(parsed.sign_flipped?'<p class="sub">O traço antes do valor era separador do layout (não sinal): '+parsed.sign_flipped+' compra(s) lida(s) como positiva(s), conferindo com o total.</p>':'')
+    +((parsed.excluded&&parsed.excluded.length)?'<div class="card"><b>Fora da soma — não são compras deste mês</b>'+parsed.excluded.map(function(x){return '<div class="row"><span>'+esc(x.merchant)+'<br><small>'+esc(x.reason)+'</small></span><b>'+money(x.amount)+'</b></div>';}).join('')+'<p class="sub">Pagamento da fatura anterior e crédito de saldo não entram no lançamento nem na soma.</p></div>':'')
     +'<div class="card">'
     +'<label>Cartão<input id="edduOcrCard" value="'+esc(parsed.card_name||'')+'" placeholder="Ex.: Nubank" maxlength="120"></label>'
     +'<div class="grid2"><label>Final do cartão<input id="edduOcrLast4" value="'+esc(parsed.card_last4||'')+'" placeholder="1234" maxlength="4" inputmode="numeric"></label>'
@@ -585,10 +649,13 @@ window.edduInvoiceOcrConfirm=async function(force,forceDivergence){
   if(!/^\d{4}-\d{2}-\d{2}$/.test(dueAt)){fail('Informe o vencimento da fatura.');return;}
   if(!(total>0)){fail('Informe o total da fatura.');return;}
   var summaryNow=reviewSummary();
-  if(summaryNow&&Math.abs(summaryNow.divergence)>0.01&&forceDivergence!==true){
-    var divMsg='A soma dos lançamentos ('+money(summaryNow.checked)+') não fecha com o total da fatura ('+money(summaryNow.total)+'): divergência de '+money(summaryNow.divergence)+'. Corrija os lançamentos antes de confirmar — ou lance mesmo assim, com a divergência registrada.';
-    if(errBox)errBox.innerHTML='<div class="card" style="border:1px solid #e5b4ac;background:#fff0ed;color:#a32f2f">'+esc(divMsg)+'<div class="action-row"><button class="btn" onclick="edduInvoiceOcrConfirm('+(force===true?'true':'false')+',true)">Lançar mesmo assim com divergência</button></div></div>';
+  if(summaryNow&&Math.abs(summaryNow.divergence)>0.01){
+    /* Trava honesta (21/12/2026): soma divergente NÃO confirma, sem
+       botão de "lançar mesmo assim". Corrigir a leitura é o caminho. */
+    var divMsg='A soma dos lançamentos ('+money(summaryNow.checked)+') não fecha com o total da fatura ('+money(summaryNow.total)+'): divergência de '+money(summaryNow.divergence)+'. Nada foi lançado. Corrija os lançamentos (valor, estabelecimento, desmarque o que não é compra) até a soma fechar com o total.';
+    if(errBox)errBox.innerHTML='<div class="card" role="alert" style="border:1px solid #e5b4ac;background:#fff0ed;color:#a32f2f">'+esc(divMsg)+'</div>';
     setStatus(divMsg);
+    toast(divMsg);
     return;
   }
   var chosen=[];
@@ -615,7 +682,7 @@ window.edduInvoiceOcrConfirm=async function(force,forceDivergence){
     var res=await apiPost('/api/payables',{
       action:'invoice-import',
       force:force===true,
-      forceDivergence:forceDivergence===true,
+      forceDivergence:false,
       invoice:{
         card_name:cardName,
         card_last4:String(($('edduOcrLast4')||{}).value||'').replace(/\D/g,'').slice(-4)||null,

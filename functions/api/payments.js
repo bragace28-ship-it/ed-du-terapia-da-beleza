@@ -1,7 +1,7 @@
 import { neon } from '@neondatabase/serverless';
 import { getNeonAuthUser } from './_lib/neon-jwt.js';
 import { gatewayReference, gatewayReferenceLong } from './_lib/gateway-reference.js';
-import { operativeRate, onlineChargeableGateways, manualAlternatives, manualBankRanking, MANUAL_BANK_GATEWAYS } from './_lib/gateway-rates.js';
+import { operativeRate, onlineChargeableGateways, manualAlternatives, manualBankRanking, MANUAL_BANK_GATEWAYS, MANUAL_BANK_OPTIONS } from './_lib/gateway-rates.js';
 const json=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store, private','Vary':'Cookie, Authorization'}});
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const clean=v=>String(v??'').trim();
@@ -105,7 +105,7 @@ export async function onRequestGet({request,env}){
     Asaas/Stripe fora da tela de cobrança por enquanto (código e histórico
     mantidos). Pix geralmente Nubank: Pix Nubank 0% coroa o ranking. */
  const ranking=manualBankRanking(amount,method,installments);
- const manual_alternatives=manualAlternatives(amount,method,installments).filter(x=>MANUAL_BANK_GATEWAYS.includes(x.gateway));
+ const manual_alternatives=manualAlternatives(amount,method,installments).filter(x=>MANUAL_BANK_OPTIONS.some(o=>o.gateway===x.gateway&&o.modality===x.modality));
  return json({ok:true,method,installments,currency:'BRL',manual_banks:true,ranking,manual_alternatives,generated_at:new Date().toISOString()});
 }
 export async function onRequestPost({request,env}){
@@ -123,7 +123,7 @@ export async function onRequestPost({request,env}){
  // Varredura 15/12/2026: PagBank automático também fora — a cobrança é
  // só manual (link gerado no app do banco e colado na comanda). O código
  // do checkout automático fica para histórico, mas não cria cobrança.
- if(provider==='PagBank')return json({ok:false,error:'PagBank automático está fora da cobrança por enquanto (decisão do Carlos, 15/12/2026). Cobre pelo PagBank no fluxo manual: gere o link no app do PagBank e cole na comanda.'},409);
+ if(provider==='PagBank')return json({ok:false,error:'PagBank automático está fora da cobrança por enquanto (decisão do Carlos, 15/12/2026). Cobre pela maquininha física do PagBank, ou link/Tap do Nubank ou do PicPay.'},409);
  if(provider==='PicPay')return json({ok:false,error:'PicPay automático permanece desabilitado. Cobre pelo PicPay no fluxo manual: gere o link no app do PicPay e cole na comanda.'},409);
  if(method==='card'&&![1,12].includes(installments))return json({ok:false,error:'O Smart Gateway só libera parcelamentos com taxa homologada: 1x ou 12x.'},400);
  if(method==='wallet')return json({ok:false,error:'Carteira digital ainda não está habilitada neste fluxo.'},400);
