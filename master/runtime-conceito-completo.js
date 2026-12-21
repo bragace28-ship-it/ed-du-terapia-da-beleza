@@ -132,76 +132,143 @@
     return { week: week, done: arr(state[week]) };
   }
 
-  /* ---------- visual ---------- */
+  /* ---------- visual IDÊNTICO ao conceito apresentado (21/12) ---------- */
+  var SERIF = "Georgia,'Playfair Display','Times New Roman',serif";
   var style = document.createElement('style');
   style.textContent =
-    '.cc-wrap{box-sizing:border-box;max-width:100%;overflow-x:hidden}' +
-    '.cc-ivory{background:linear-gradient(160deg,#fffaf0,#f7ecd4);border:1.5px solid #d4af37;border-radius:22px;padding:18px;color:#2a1245;box-sizing:border-box}' +
-    '.cc-dark{background:radial-gradient(120% 100% at 50% 0%,#3b1a63,#1d0b36 70%);border:1.5px solid #d4af37;border-radius:22px;padding:18px;color:#fdf3c4;box-sizing:border-box}' +
-    '.cc-aura{width:132px;height:132px;border-radius:50%;margin:8px auto;display:flex;flex-direction:column;align-items:center;justify-content:center;background:radial-gradient(circle,#fffdf6 58%,transparent 59%);text-align:center}' +
-    '.cc-gold{color:#b8912a;font-weight:800}.cc-dark .cc-gold{color:#f3d27a}' +
-    '.cc-row{display:flex;gap:10px;flex-wrap:wrap}.cc-row>*{flex:1 1 140px;min-width:0}' +
-    '.cc-kpi{background:rgba(255,255,255,.08);border:1px solid rgba(212,175,55,.55);border-radius:16px;padding:12px}' +
-    '.cc-ivory .cc-kpi{background:#fff;border-color:#e3cf8f}' +
-    '.cc-kpi b{font-size:20px;display:block}.cc-kpi small{opacity:.8}' +
-    '.cc-orb{width:92px;height:92px;border-radius:50%;margin:10px auto;border:2px solid #d4af37;background:radial-gradient(circle at 35% 30%,#fff3c4,#d4af37 45%,#6b21a8 100%);box-shadow:0 0 34px rgba(212,175,55,.65);display:flex;align-items:center;justify-content:center;font-size:30px;cursor:pointer;color:#2a1245}' +
-    '.cc-time{border-left:3px solid #d4af37;padding:8px 0 8px 14px;margin-left:6px;position:relative}' +
-    '.cc-time:before{content:"";position:absolute;left:-8px;top:14px;width:13px;height:13px;border-radius:50%;background:#d4af37}' +
-    '.cc-check{display:flex;gap:10px;align-items:flex-start;background:#fff;border:1px solid #e3cf8f;border-radius:14px;padding:12px;margin:8px 0;color:#2a1245}' +
-    '.cc-bar{height:12px;border-radius:99px;background:rgba(120,90,20,.18);overflow:hidden}.cc-bar i{display:block;height:100%;background:linear-gradient(90deg,#d4af37,#f3d27a)}' +
-    '.cc-ba{position:relative;border-radius:18px;overflow:hidden;border:1.5px solid #d4af37}.cc-ba img{display:block;width:100%}.cc-ba input{width:100%}';
+    '.cc-wrap{box-sizing:border-box;max-width:100%;overflow-x:hidden;font-family:Arial,Helvetica,sans-serif}' +
+    '.cc-serif{font-family:' + SERIF + '}' +
+    /* cliente marfim/creme */
+    '.cc-client{background:linear-gradient(175deg,#fffdf7,#fdf6e7 55%,#f9edd2);border-radius:26px;padding:20px 18px 14px;color:#2a1245;box-sizing:border-box;box-shadow:0 14px 34px rgba(90,60,10,.14)}' +
+    '.cc-hello{display:flex;align-items:center;gap:12px}.cc-hello img,.cc-avatar{width:52px;height:52px;border-radius:50%;object-fit:cover;border:2px solid #c9a227;background:radial-gradient(circle at 35% 30%,#fff3c4,#c9a227);display:flex;align-items:center;justify-content:center;font-size:22px;color:#2a1245;flex:none}' +
+    '.cc-hello h2{font-family:' + SERIF + ';font-size:25px;margin:0;font-weight:600;color:#24103f}.cc-hello p{margin:2px 0 0;color:#7a6a55;font-size:13px}' +
+    '.cc-card{background:#fffaf0;border:1px solid #e6cf8f;border-radius:20px;padding:16px;margin-top:14px;box-shadow:0 8px 22px rgba(120,90,20,.10);box-sizing:border-box}' +
+    '.cc-eyebrow{letter-spacing:.22em;font-size:11px;font-weight:800;color:#8a6d1f;text-transform:uppercase}' +
+    '.cc-aura-flex{display:flex;gap:16px;align-items:center;margin-top:10px}' +
+    '.cc-ring{width:118px;height:118px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center}' +
+    '.cc-ring-in{width:94px;height:94px;border-radius:50%;background:#fffdf6;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}' +
+    '.cc-ring-in b{font-family:' + SERIF + ';font-size:30px;color:#24103f;line-height:1}.cc-ring-in small{color:#7a6a55;font-size:10px;margin-top:3px}' +
+    '.cc-excellent{color:#1e9e57;font-weight:800;font-size:16px}.cc-up{color:#1e9e57;font-weight:700;font-size:12px}' +
+    '.cc-factor{display:flex;justify-content:space-between;gap:10px;font-size:12px;color:#5c4a33;padding:3px 0}' +
+    '.cc-next{display:flex;gap:12px;align-items:center;margin-top:10px}.cc-next img,.cc-thumb{width:54px;height:64px;border-radius:12px;object-fit:cover;background:linear-gradient(160deg,#e9d8a6,#b8912a);display:flex;align-items:center;justify-content:center;font-size:24px;flex:none}' +
+    '.cc-btn-gold{display:block;width:100%;margin-top:12px;border:0;border-radius:14px;padding:13px;background:linear-gradient(180deg,#e8c766,#c9a227);color:#2a1a05;font-weight:800;font-size:15px;cursor:pointer;box-shadow:0 8px 18px rgba(201,162,39,.35)}' +
+    '.cc-points{background:radial-gradient(130% 140% at 85% 0%,#4a2078,#22103f 65%);border:1px solid #c9a227;border-radius:20px;padding:16px;margin-top:14px;color:#fdf3c4;box-shadow:0 12px 26px rgba(29,11,54,.35)}' +
+    '.cc-points .cc-eyebrow{color:#e8c766}.cc-points-num{font-family:' + SERIF + ';font-size:34px;color:#fff;margin:4px 0 0}.cc-points-num small{font-size:14px;color:#e8c766}' +
+    '.cc-level{font-family:' + SERIF + ';font-style:italic;color:#e8c766;font-size:16px}' +
+    '.cc-bar{height:8px;border-radius:99px;background:rgba(201,162,39,.25);overflow:hidden;margin-top:10px}.cc-bar i{display:block;height:100%;background:linear-gradient(90deg,#c9a227,#f3d27a);border-radius:99px}' +
+    '.cc-shortcuts{display:flex;justify-content:space-around;margin-top:16px;text-align:center}' +
+    '.cc-shortcuts button{background:none;border:0;cursor:pointer;color:#5c4a33;font-size:12px;font-weight:700}.cc-shortcuts span{display:block;font-size:22px;color:#b8912a;margin-bottom:4px}' +
+    '.cc-bottombar{display:flex;justify-content:space-around;align-items:center;margin-top:16px;padding:10px 4px 4px;border-top:1px solid #ecd9a8;text-align:center}' +
+    '.cc-bottombar button{background:none;border:0;cursor:pointer;color:#7a6a55;font-size:11px;font-weight:700}.cc-bottombar span{display:block;font-size:19px}' +
+    '.cc-lotus-center{width:54px;height:54px;border-radius:50%!important;background:radial-gradient(circle at 35% 30%,#fff3c4,#c9a227 70%)!important;color:#2a1245!important;font-size:24px!important;box-shadow:0 8px 20px rgba(201,162,39,.5);margin-top:-26px;border:3px solid #fffaf0!important}' +
+    /* cockpit roxo profundo */
+    '.cc-cockpit{background:radial-gradient(120% 90% at 50% 0%,#3b1a63,#1d0b36 72%);border:1px solid #c9a227;border-radius:26px;padding:20px 18px 14px;color:#f5ead0;box-sizing:border-box;box-shadow:0 16px 36px rgba(29,11,54,.45)}' +
+    '.cc-cockpit .cc-eyebrow{color:#cbb26a}.cc-cockpit h2{font-family:' + SERIF + ';font-size:26px;margin:4px 0 2px;color:#fff;font-weight:600}.cc-cockpit .cc-sub{color:#c9b8e6;font-size:13px;margin:0}' +
+    '.cc-dark-card{background:rgba(255,255,255,.05);border:1px solid rgba(201,162,39,.45);border-radius:20px;padding:16px;margin-top:14px}' +
+    '.cc-agenda-row{display:flex;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid rgba(201,162,39,.18)}.cc-agenda-row:last-child{border-bottom:0}' +
+    '.cc-time-col{color:#cbb26a;font-size:12px;font-weight:700;width:42px;flex:none;text-align:right}' +
+    '.cc-agenda-row img,.cc-mini-avatar{width:42px;height:42px;border-radius:50%;object-fit:cover;border:1.5px solid #c9a227;background:radial-gradient(circle at 35% 30%,#fff3c4,#8a6d1f);display:flex;align-items:center;justify-content:center;flex:none;color:#24103f}' +
+    '.cc-chip{margin-left:auto;flex:none;font-size:11px;font-weight:800;padding:5px 10px;border-radius:99px;background:rgba(30,158,87,.18);color:#5ee39a;border:1px solid rgba(94,227,154,.5)}' +
+    '.cc-chip.ia{background:rgba(201,162,39,.16);color:#f3d27a;border-color:rgba(243,210,122,.55)}' +
+    '.cc-orb-wrap{text-align:center;padding:18px 0 6px}' +
+    '.cc-orb{width:150px;height:150px;border-radius:50%;margin:0 auto;cursor:pointer;position:relative;background:radial-gradient(circle at 50% 50%,#fff7d6 0%,#f3d27a 18%,#c9a227 38%,#5b2a86 68%,#1d0b36 100%);box-shadow:0 0 54px rgba(243,210,122,.55),inset 0 0 34px rgba(255,243,196,.8);animation:ccPulse 2.6s ease-in-out infinite}' +
+    '.cc-orb:before,.cc-orb:after{content:"";position:absolute;inset:12px;border-radius:50%;border:2px solid rgba(255,243,196,.55);border-top-color:transparent;border-bottom-color:transparent;transform:rotate(24deg)}' +
+    '.cc-orb:after{inset:28px;transform:rotate(-38deg)}' +
+    '@keyframes ccPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.045)}}' +
+    '.cc-orb-title{font-family:' + SERIF + ';letter-spacing:.34em;color:#f3d27a;font-size:17px;margin-top:14px}' +
+    '.cc-kpis{display:flex;gap:10px;margin-top:12px}.cc-kpi{flex:1;min-width:0;background:rgba(255,255,255,.05);border:1px solid rgba(201,162,39,.4);border-radius:16px;padding:12px}' +
+    '.cc-kpi small{color:#cbb26a;font-size:11px;display:block}.cc-kpi b{font-family:' + SERIF + ';font-size:20px;color:#fff;display:block;margin-top:3px}.cc-kpi em{color:#5ee39a;font-style:normal;font-size:11px;font-weight:700}' +
+    '.cc-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}.cc-actions button{flex:1 1 44%;background:rgba(255,255,255,.06);border:1px solid rgba(201,162,39,.5);color:#f5ead0;border-radius:13px;padding:11px 6px;font-weight:700;font-size:13px;cursor:pointer}' +
+    '.cc-cockpit .cc-bottombar{border-top-color:rgba(201,162,39,.3)}.cc-cockpit .cc-bottombar button{color:#c9b8e6}' +
+    /* transformação */
+    '.cc-ba-grid{display:flex;gap:10px;margin-top:12px}.cc-ba-col{flex:1;min-width:0;text-align:center}.cc-ba-col .cc-eyebrow{color:#7a6a55}' +
+    '.cc-ba-col img,.cc-ba-ph{width:100%;height:190px;object-fit:cover;border-radius:16px;border:1px solid #e6cf8f;background:linear-gradient(165deg,#f3e2b3,#c9a227);display:flex;align-items:center;justify-content:center;font-size:38px;margin-top:6px;box-sizing:border-box}' +
+    '.cc-slider{width:100%;accent-color:#c9a227;margin-top:10px}' +
+    '.cc-milestones{display:flex;justify-content:space-between;margin-top:14px;text-align:center;position:relative}' +
+    '.cc-milestones:before{content:"";position:absolute;left:8%;right:8%;top:15px;height:2px;background:#e6cf8f}' +
+    '.cc-mile{position:relative;flex:1;font-size:11px;color:#7a6a55;font-weight:700}.cc-mile i{display:flex;width:30px;height:30px;margin:0 auto 5px;border-radius:50%;background:#fffaf0;border:2px solid #c9a227;color:#8a6d1f;align-items:center;justify-content:center;font-style:normal;font-size:11px}' +
+    '.cc-mile.done i{background:linear-gradient(180deg,#e8c766,#c9a227);color:#2a1a05}' +
+    '.cc-check{display:flex;gap:10px;align-items:center;background:#fff;border:1px solid #ecd9a8;border-radius:14px;padding:11px 12px;margin-top:9px;color:#2a1245}' +
+    '.cc-check input{width:20px;height:20px;accent-color:#c9a227;flex:none}.cc-check small{color:#7a6a55}' +
+    '.cc-alert{border-radius:16px;padding:13px 15px;margin-top:12px;background:#fffaf0;border:1px solid #e6cf8f;color:#2a1245;font-size:14px}' +
+    '.cc-title-serif{font-family:' + SERIF + ';font-size:27px;color:#24103f;margin:2px 0 4px;font-weight:600}';
   document.head.appendChild(style);
 
-  function auraHtml(bundle) {
+  function auraCard(bundle) {
     var guide = latestGuide(bundle);
     var aura = computeAura({ anamneses: bundle.anamneses, appointments: bundle.appointments, commands: bundle.commands,
       checklistDone: guide ? checklistState(guide).done : [] });
-    if (aura.forming) return '<div class="cc-aura" style="border:3px dashed #d4af37"><b style="font-size:17px">Aura em<br>formação</b></div>' +
-      '<p class="sub" style="text-align:center">Falta: ' + esc(aura.missing.join(' e ')) + '. Sem dado real, sem porcentagem inventada.</p>';
+    if (aura.forming) return '<div class="cc-card"><div class="cc-eyebrow">Aura Capilar</div><div class="cc-aura-flex">' +
+      '<div class="cc-ring" style="border:3px dashed #c9a227"><div class="cc-ring-in"><b style="font-size:16px">Aura em<br>formação</b></div></div>' +
+      '<div><p style="margin:0;color:#5c4a33">Falta: ' + esc(aura.missing.join(' e ')) + '.</p><p class="cc-up">Sem dado real, sem porcentagem inventada.</p></div></div></div>';
     var deg = Math.round(aura.percent * 3.6);
-    return '<div class="cc-aura" style="border:3px solid #d4af37;background:conic-gradient(#d4af37 ' + deg + 'deg,rgba(212,175,55,.18) ' + deg + 'deg)">' +
-      '<span style="background:#fffdf6;border-radius:50%;width:104px;height:104px;display:flex;flex-direction:column;align-items:center;justify-content:center">' +
-      '<b style="font-size:30px;color:#2a1245">' + aura.percent + '%</b><small style="color:#6b21a8;font-weight:700">Aura Capilar</small></span></div>' +
-      '<p style="text-align:center"><b>' + esc(aura.label) + '</b></p>' +
-      aura.factors.map(function (f) { return '<div class="row"><span>' + esc(f.label) + '</span><b>' + (f.delta > 0 ? '+' : '') + f.delta + '</b></div>'; }).join('');
+    var trend = aura.factors.filter(function (f) { return f.delta > 0; }).reduce(function (s, f) { return s + f.delta; }, 0);
+    return '<div class="cc-card"><div class="cc-eyebrow">Aura Capilar</div><div class="cc-aura-flex">' +
+      '<div class="cc-ring" style="background:conic-gradient(#c9a227 ' + deg + 'deg,rgba(201,162,39,.16) ' + deg + 'deg)">' +
+      '<div class="cc-ring-in"><b>' + aura.percent + '%</b><small>Saúde Capilar</small></div></div>' +
+      '<div><div class="cc-excellent">' + esc(aura.label) + ' ✓</div>' +
+      '<p style="margin:5px 0;color:#5c4a33;font-size:13px">Seu cabelo está mais forte, brilhante e equilibrado.</p>' +
+      (trend ? '<div class="cc-up">↗ +' + trend + ' pontos de evolução registrada</div>' : '') + '</div></div>' +
+      '<details style="margin-top:10px"><summary style="color:#8a6d1f;font-weight:700;font-size:13px;cursor:pointer">Ver diagnóstico completo ›</summary>' +
+      aura.factors.map(function (f) { return '<div class="cc-factor"><span>' + esc(f.label) + '</span><b>' + (f.delta > 0 ? '+' : '') + f.delta + '</b></div>'; }).join('') + '</details></div>';
   }
   function alertsHtml(bundle) {
     return predictiveAlerts(bundle).map(function (a) {
-      var color = a.level === 'alto' ? '#b91c1c' : a.level === 'medio' ? '#b45309' : a.level === 'ok' ? '#15803d' : '#6b21a8';
-      return '<div class="card" style="border-left:5px solid ' + color + '"><b style="color:' + color + '">' +
-        (a.level === 'ok' ? '✓ Memória do fio' : '⚠ Memória do fio') + '</b><p class="sub">' + esc(a.text) + '</p>' +
-        '<small>Regra transparente do salão — não é diagnóstico médico; a avaliação presencial manda.</small></div>';
+      var color = a.level === 'alto' ? '#b91c1c' : a.level === 'medio' ? '#b45309' : a.level === 'ok' ? '#1e9e57' : '#6b21a8';
+      return '<div class="cc-alert" style="border-left:5px solid ' + color + '"><b style="color:' + color + '">' +
+        (a.level === 'ok' ? '✓ Memória do fio' : '⚠ Memória do fio') + '</b><p style="margin:5px 0;color:#5c4a33">' + esc(a.text) + '</p>' +
+        '<small style="color:#7a6a55">Regra transparente do salão — não é diagnóstico médico; a avaliação presencial manda.</small></div>';
     }).join('');
   }
   function checklistHtml(bundle) {
     var guide = latestGuide(bundle);
-    if (!guide) return '<div class="card"><b>Guia home care ainda não gerado.</b><p class="sub">Quando o salão gerar seu guia, ele vira checklist vivo aqui.</p></div>';
+    if (!guide) return '<div class="cc-card"><div class="cc-eyebrow">Guia Home Care</div><p style="color:#5c4a33">Guia ainda não gerado. Quando o salão gerar o seu, ele vira checklist vivo aqui.</p></div>';
     var items = checklistFromGuide(guide), state = checklistState(guide);
     var doneCount = items.filter(function (i) { return state.done.indexOf(i.id) >= 0; }).length;
     var pct = items.length ? Math.round(doneCount / items.length * 100) : 0;
-    return '<h3>✦ Guia home care vivo</h3><p class="sub">Semana de ' + esc(fmtDay(state.week)) + ' · ' + doneCount + '/' + items.length + ' cuidados</p>' +
-      '<div class="cc-bar"><i style="width:' + pct + '%"></i></div>' +
+    return '<div class="cc-card"><div style="display:flex;justify-content:space-between;align-items:baseline"><b class="cc-serif" style="font-size:19px;color:#24103f">Guia Home Care</b><small style="color:#8a6d1f;font-weight:700">Ver tudo ›</small></div>' +
+      '<p style="margin:3px 0;color:#7a6a55;font-size:13px">Personalizado para você · semana de ' + esc(fmtDay(state.week)) + '</p>' +
       items.map(function (i) {
         var done = state.done.indexOf(i.id) >= 0;
         return '<label class="cc-check"><input type="checkbox" data-cc-check="' + esc(i.id) + '" data-cc-guide="' + esc(guide.id || '') + '"' + (done ? ' checked' : '') + '>' +
           '<span><b>' + esc(i.name) + '</b>' + (i.how ? '<br><small>' + esc(i.how) + '</small>' : '') + '</span></label>';
-      }).join('') + '<p class="sub">Lembrete gentil: pouco e certo vence muito e errado. Na dúvida, chama o salão no WhatsApp.</p>';
+      }).join('') +
+      '<button class="cc-btn-gold" onclick="openSheet(\'documents\')">Continuar meu ritual ›</button>' +
+      '<p style="color:#7a6a55;font-size:12px;margin:10px 0 0">Progresso da semana: ' + doneCount + '/' + items.length + ' cuidados</p>' +
+      '<div class="cc-bar"><i style="width:' + pct + '%"></i></div></div>';
   }
-  function memoryHtml(bundle) {
-    var events = hairMemory(bundle);
+  function transformationHtml(bundle) {
     var pair = arr(bundle.gallery).filter(function (g) { return (g.before_ref || g.before) && (g.after_ref || g.after); })[0];
-    var slider = pair ? '<h3>Antes / depois</h3><div class="cc-ba"><img src="' + esc(pair.after_ref || pair.after) + '" alt="Depois">' +
-      '<img src="' + esc(pair.before_ref || pair.before) + '" alt="Antes" style="position:absolute;inset:0;height:100%;object-fit:cover;clip-path:inset(0 50% 0 0)" id="cc-ba-before"></div>' +
-      '<input type="range" min="0" max="100" value="50" aria-label="Deslizar antes e depois" oninput="document.getElementById(\'cc-ba-before\').style.clipPath=\'inset(0 \'+(100-this.value)+\'% 0 0)\'">' : '';
-    return slider + '<h3>🌸 Memória do fio</h3>' + (events.length ? events.map(function (e) {
-      return '<div class="cc-time"><small>' + esc(fmtDay(e.at)) + ' · ' + esc(e.kind) + '</small><br><b>' + esc(e.title) + '</b>' +
-        (e.detail ? '<br><small>' + esc(e.detail) + '</small>' : '') + '</div>';
-    }).join('') : '<div class="card"><b>Nenhum registro ainda.</b><p class="sub">Anamnese, atendimentos e fotos reais aparecem aqui — nada fictício.</p></div>');
+    var events = hairMemory(bundle);
+    var stages = ['Diagnóstico', 'Terapia', 'Reconstrução', 'Brilho Ritual'];
+    var doneStages = Math.min(4, (bundle.anamneses.length ? 1 : 0) + Math.min(2, bundle.appointments.length) + (pair ? 1 : 0));
+    var ba = pair
+      ? '<div class="cc-ba-grid"><div class="cc-ba-col"><div class="cc-eyebrow">Antes</div><img id="cc-ba-before" src="' + esc(pair.before_ref || pair.before) + '" alt="Antes"></div>' +
+        '<div class="cc-ba-col"><div class="cc-eyebrow">Depois</div><img src="' + esc(pair.after_ref || pair.after) + '" alt="Depois"></div></div>' +
+        '<input class="cc-slider" type="range" min="0" max="100" value="50" aria-label="Deslizar antes e depois" oninput="document.getElementById(\'cc-ba-before\').style.opacity=(1-this.value/200)">'
+      : '<div class="cc-ba-grid"><div class="cc-ba-col"><div class="cc-eyebrow">Antes</div><div class="cc-ba-ph">🪷</div></div>' +
+        '<div class="cc-ba-col"><div class="cc-eyebrow">Depois</div><div class="cc-ba-ph">✨</div></div></div>' +
+        '<p style="color:#7a6a55;font-size:13px;text-align:center">Sem fotos reais registradas ainda — nada de antes/depois inventado.</p>';
+    return '<div class="cc-card"><div class="cc-eyebrow">Transformação Capilar</div><div class="cc-title-serif">Linha do Tempo</div>' + ba +
+      '<div class="cc-milestones">' + stages.map(function (s, i) {
+        return '<div class="cc-mile' + (i < doneStages ? ' done' : '') + '"><i>0' + (i + 1) + '</i>' + s + '</div>';
+      }).join('') + '</div>' +
+      (events.length ? events.slice(0, 8).map(function (e) {
+        return '<div class="cc-factor" style="border-top:1px solid #f0e2ba;padding:8px 0"><span><b>' + esc(e.title) + '</b><br><small>' + esc(e.kind) + (e.detail ? ' · ' + esc(e.detail) : '') + '</small></span><small>' + esc(fmtDay(e.at)) + '</small></div>';
+      }).join('') : '<p style="color:#7a6a55;font-size:13px">Anamnese, atendimentos e fotos reais aparecem aqui.</p>') + '</div>';
   }
   function nextAppointment(bundle) {
     var now = Date.now();
     return arr(bundle.appointments).filter(function (a) { return new Date(a.starts_at || a.date) >= now && !/cancel/i.test(String(a.status || '')); })
       .sort(function (a, b) { return new Date(a.starts_at || a.date) - new Date(b.starts_at || b.date); })[0] || null;
+  }
+  function bottomBar(dark) {
+    return '<div class="cc-bottombar">' +
+      '<button onclick="openSheet(\'conceitoCliente\')"><span>⌂</span>Início</button>' +
+      '<button onclick="openSheet(\'appointments\')"><span>▦</span>Agenda</button>' +
+      '<button class="cc-lotus-center" aria-label="Aura" onclick="openSheet(\'conceitoCliente\')">🪷</button>' +
+      '<button onclick="openSheet(\'documents\')"><span>▤</span>Documentos</button>' +
+      '<button onclick="openSheet(\'clientAssistant\')"><span>◉</span>Assistente</button></div>';
   }
 
   /* ---------- telas ---------- */
@@ -210,46 +277,85 @@
     var name = firstName(bundle.client && bundle.client.name) || 'você';
     var next = nextAppointment(bundle);
     var hour = new Date().getHours(), greet = hour < 12 ? 'Bom dia' : hour < 18 ? 'Boa tarde' : 'Boa noite';
-    return '<div class="cc-wrap"><h2>' + greet + ', ' + esc(name) + ' ✨</h2><p class="sub">Seu ritual de beleza começa agora.</p>' +
-      '<div class="cc-ivory">' + auraHtml(bundle) + '</div>' + alertsHtml(bundle) +
-      '<div class="cc-row" style="margin-top:12px"><div class="cc-kpi"><small>Próximo ritual</small><b>' +
-      (next ? esc(fmtDay(next.starts_at || next.date)) + ' ' + esc(fmtTime(next.starts_at || next.date)) : 'A agendar') + '</b><small>' +
-      (next ? esc(arr(next.services).map(function (s) { return s.name || s; }).join(', ') || next.service || '') : 'Chama a gente e avaliamos sua agenda') + '</small></div>' +
-      '<div class="cc-kpi"><small>Lótus fidelidade</small><b>' + (bundle.points == null ? '—' : num(bundle.points).toLocaleString('pt-BR') + ' pontos') + '</b><small>1.000 pontos = R$ 100,00</small></div></div>' +
-      checklistHtml(bundle) + memoryHtml(bundle) +
-      '<button class="btn primary full" onclick="openSheet(\'clientAssistant\')">💬 Falar com minha assistente</button>' +
-      '<button class="btn full" onclick="openSheet(\'documents\')">📄 Meus documentos e guia</button></div>';
+    var photo = bundle.client && (bundle.client.photo_url || bundle.client.photo);
+    var points = bundle.points == null ? null : num(bundle.points);
+    var level = points == null ? '' : points >= 3000 ? 'Nível Platina' : points >= 1000 ? 'Nível Ouro' : 'Nível Lótus';
+    var toNext = points == null ? null : points >= 3000 ? 0 : (points >= 1000 ? 3000 - points : 1000 - points);
+    return '<div class="cc-wrap"><div class="cc-client">' +
+      '<div class="cc-hello">' + (photo ? '<img src="' + esc(photo) + '" alt="">' : '<div class="cc-avatar">🪷</div>') +
+      '<div><h2>' + greet + ', ' + esc(name) + '</h2><p>Seu ritual de beleza começa agora.</p></div></div>' +
+      auraCard(bundle) + alertsHtml(bundle) +
+      '<div class="cc-card"><div class="cc-eyebrow">Próxima Consulta</div><div class="cc-next"><div class="cc-thumb">✨</div><div>' +
+      '<b class="cc-serif" style="font-size:17px;color:#24103f">' + (next ? esc(fmtDay(next.starts_at || next.date)) + ' · ' + esc(fmtTime(next.starts_at || next.date)) : 'A agendar') + '</b>' +
+      '<p style="margin:3px 0;color:#5c4a33;font-size:13px">' + (next ? esc(arr(next.services).map(function (s) { return s.name || s; }).join(', ') || next.service || 'Ritual ED & DU') : 'Chama a gente e avaliamos sua agenda com carinho') + '</p></div></div>' +
+      '<button class="cc-btn-gold" onclick="openSheet(\'appointments\')">Ver detalhes</button></div>' +
+      '<div class="cc-points"><div style="display:flex;gap:14px;align-items:center"><div style="font-size:44px">🪷</div><div>' +
+      '<div class="cc-eyebrow">Lotus Points</div><div class="cc-points-num">' + (points == null ? '—' : points.toLocaleString('pt-BR')) + ' <small>pontos</small></div>' +
+      '<div class="cc-level">' + esc(level || 'Sua lótus está nascendo') + '</div></div></div>' +
+      '<div class="cc-bar"><i style="width:' + (points == null ? 0 : Math.min(100, points / 30)) + '%"></i></div>' +
+      '<p style="color:#cbb26a;font-size:12px;margin:8px 0 0">' + (points == null ? '1.000 pontos = R$ 100,00' : toNext > 0 ? 'Faltam ' + toNext.toLocaleString('pt-BR') + ' pontos para o próximo nível · 1.000 pontos = R$ 100,00' : 'Nível máximo alcançado · 1.000 pontos = R$ 100,00') + '</p></div>' +
+      '<div class="cc-shortcuts">' +
+      '<button onclick="openSheet(\'appointments\')"><span>✂</span>Agendar</button>' +
+      '<button onclick="openSheet(\'conceitoCliente\')"><span>✦</span>Rituais</button>' +
+      '<button onclick="openSheet(\'documents\')"><span>🧴</span>Meus Produtos</button>' +
+      '<button onclick="openSheet(\'clientAssistant\')"><span>♡</span>Favoritos</button></div>' +
+      transformationHtml(bundle) + checklistHtml(bundle) +
+      '<button class="cc-btn-gold" onclick="openSheet(\'clientAssistant\')">💬 Falar com minha assistente</button>' +
+      bottomBar(false) + '</div></div>';
   }
   function cockpitView() {
     var d = data(), today = dayKey(new Date());
     var todays = arr(d.appointments).filter(function (a) { return dayKey(a.starts_at || a.date) === today && !/cancel/i.test(String(a.status || '')); })
       .sort(function (a, b) { return new Date(a.starts_at || a.date) - new Date(b.starts_at || b.date); });
-    var profs = arr(d.professionals);
     var clientName = function (id) { var c = arr(d.clients).filter(function (x) { return String(x.id) === String(id); })[0]; return c ? c.name : 'Cliente'; };
-    var profName = function (id) { var p = profs.filter(function (x) { return String(x.id) === String(id); })[0]; return p ? p.name : ''; };
+    var clientPhoto = function (id) { var c = arr(d.clients).filter(function (x) { return String(x.id) === String(id); })[0]; return c && (c.photo_url || c.photo); };
     var slots = suggestedSlots(d.appointments, d.services);
+    var slotValue = slots.reduce(function (s, x) { return s + num(x.value); }, 0);
     var moneyDay = dayMoney({ payments: d.payments, commands: d.commands, goal: window.state && window.state.dailyGoal });
     var pendingApprovals = arr(d.appointments).filter(function (a) { return /requested|pendent|aguardando/i.test(String(a.status || '')); }).length;
-    return '<div class="cc-wrap"><h2>🪷 Cockpit ED &amp; DU</h2><p class="sub">O salão inteiro pulsando numa tela só — números reais do Neon ou zero honesto.</p>' +
-      '<div class="cc-dark"><div class="cc-orb" role="button" aria-label="Orbe IA" onclick="openSheet(\'assistant\')">✦</div>' +
-      '<p style="text-align:center"><b class="cc-gold">Orbe IA</b><br><small>Toque para abrir as áreas · segure o botão da IA para falar · nada grava sem sua revisão</small></p>' +
-      '<div class="cc-row"><div class="cc-kpi"><small>Recebido hoje</small><b>' + money(moneyDay.received) + '</b></div>' +
-      '<div class="cc-kpi"><small>Comandas abertas</small><b>' + moneyDay.openCommands + ' · ' + money(moneyDay.pending) + '</b></div>' +
-      '<div class="cc-kpi"><small>Meta do dia</small><b>' + (moneyDay.goal ? money(moneyDay.goal) + ' (' + moneyDay.goalPct + '%)' : 'Não definida') + '</b></div></div>' +
-      (moneyDay.goal ? '<div class="cc-bar" style="margin-top:10px"><i style="width:' + moneyDay.goalPct + '%"></i></div>' : '<p class="sub" style="color:#f3d27a">Sem meta inventada: defina a meta para o termômetro de ouro acender.</p>') + '</div>' +
-      '<h3>🌊 Agenda-rio de hoje</h3>' + (todays.length ? todays.map(function (a) {
-        return '<div class="cc-time"><small>' + esc(fmtTime(a.starts_at || a.date)) + (a.ends_at ? '–' + esc(fmtTime(a.ends_at)) : '') + ' · ' + esc(profName(a.professional_id)) + '</small><br><b>' + esc(clientName(a.client_id)) + '</b>' +
-          '<br><small>' + esc(arr(a.services).map(function (s) { return s.name || s; }).join(', ') || a.service || a.status || '') + '</small> ' +
-          '<button class="btn" onclick="window.__EDDU_CONCEITO_CLIENT=\'' + esc(a.client_id || '') + '\';openSheet(\'conceitoMemoria\')">Memória do fio</button></div>';
-      }).join('') : '<div class="card"><b>Nenhum atendimento hoje no Neon.</b><p class="sub">Quando houver agenda real, o rio aparece aqui com os dois profissionais e os descansos.</p></div>') +
-      '<h3>✨ Encaixes que a agenda permite</h3>' + (slots.length ? slots.map(function (s) {
-        return '<div class="card"><b>' + esc(fmtTime(s.from)) + '–' + esc(fmtTime(s.to)) + '</b> · ' + s.minutes + ' min livres (descanso respeitado)' +
-          (s.service ? '<p class="sub">Cabe: ' + esc(s.service) + ' · potencial ' + money(s.value) + ' (preço real do cadastro)</p>' : '<p class="sub">Nenhum serviço do cadastro cabe nesse buraco.</p>') + '</div>';
-      }).join('') : '<div class="card"><b>Nenhum encaixe calculado.</b><p class="sub">Encaixe só aparece com buraco real entre atendimentos de hoje.</p></div>') +
-      '<div class="cc-row"><button class="btn primary" onclick="openSheet(\'agendaAprovacoes\')">📲 Aprovações WhatsApp' + (pendingApprovals ? ' (' + pendingApprovals + ')' : '') + '</button>' +
-      '<button class="btn" onclick="openSheet(\'conceitoMemoria\')">🌸 Memória do fio</button></div>' +
-      '<div class="cc-row"><button class="btn" onclick="openSheet(\'conceitoMarketing\')">📸 Marketing do atendimento</button>' +
-      '<button class="btn" onclick="openSheet(\'finance\')">💰 Dinheiro invisível</button></div></div>';
+    var ratings = arr(d.reviews || d.ratings).map(function (r) { return num(r.rating || r.stars); }).filter(Boolean);
+    var avgRating = ratings.length ? (ratings.reduce(function (s, x) { return s + x; }, 0) / ratings.length) : null;
+    return '<div class="cc-wrap"><div class="cc-cockpit">' +
+      '<div class="cc-eyebrow">Cockpit Profissional</div><h2>Olá, Equipe ED &amp; DU</h2><p class="cc-sub">Sua agenda inteligente de hoje.</p>' +
+      '<div class="cc-dark-card"><div style="display:flex;justify-content:space-between;align-items:center"><span class="cc-eyebrow">Agenda Inteligente</span><span class="cc-chip ia">Hoje · ' + esc(fmtDay(new Date())) + ' ✦</span></div>' +
+      (todays.length ? todays.map(function (a) {
+        var photo = clientPhoto(a.client_id);
+        var confirmed = /confirm|conclu|done/i.test(String(a.status || ''));
+        return '<div class="cc-agenda-row"><div class="cc-time-col">' + esc(fmtTime(a.starts_at || a.date)) + '</div>' +
+          (photo ? '<img src="' + esc(photo) + '" alt="">' : '<div class="cc-mini-avatar">🪷</div>') +
+          '<div style="min-width:0"><b style="color:#fff">' + esc(clientName(a.client_id)) + '</b><br><small style="color:#c9b8e6">' +
+          esc(arr(a.services).map(function (s) { return s.name || s; }).join(', ') || a.service || 'Atendimento') +
+          (a.ends_at ? ' · até ' + esc(fmtTime(a.ends_at)) : '') + '</small></div>' +
+          '<span class="cc-chip' + (confirmed ? '' : ' ia') + '">' + (confirmed ? 'Confirmada' : 'IA Otimizada') + '</span></div>';
+      }).join('') : '<p style="color:#c9b8e6">Nenhum atendimento hoje no Neon. Quando houver agenda real, ela aparece aqui com fotos, horários e chips.</p>') + '</div>' +
+      '<div class="cc-orb-wrap"><div class="cc-orb" role="button" aria-label="Orbe IA" onclick="openSheet(\'assistant\')"></div>' +
+      '<div class="cc-orb-title">ORBE IA</div>' +
+      '<p style="color:#f5ead0;margin:8px 0 2px">' + (slots.length ? slots.length + ' encaixe(s) possível(is) encontrado(s)' : 'Analisando agenda…') + '</p>' +
+      '<p style="color:#cbb26a;margin:0;font-size:13px">' + (slots.length ? '+ ' + money(slotValue) + ' em receita potencial (preços reais do cadastro)' : 'Encaixe só aparece com buraco real entre atendimentos, descanso respeitado') + '</p>' +
+      '<button class="cc-btn-gold" style="width:auto;padding:11px 26px;margin:14px auto 0" onclick="openSheet(\'agendaAprovacoes\')">Otimizar agenda</button></div>' +
+      '<div class="cc-dark-card"><div class="cc-eyebrow">Comando Inteligente</div><div class="cc-kpis">' +
+      '<div class="cc-kpi"><small>Meta do dia</small><b>' + (moneyDay.goal ? money(moneyDay.goal) : money(moneyDay.received)) + '</b><em>' + (moneyDay.goal ? moneyDay.goalPct + '% da meta' : 'recebido hoje · sem meta inventada') + '</em></div>' +
+      '<div class="cc-kpi"><small>Atendimentos</small><b>' + todays.length + '</b><em>' + pendingApprovals + ' pedido(s) aguardando</em></div>' +
+      '<div class="cc-kpi"><small>Avaliação média</small><b>' + (avgRating ? avgRating.toFixed(1).replace('.', ',') + ' ★' : '— ★') + '</b><em>' + (avgRating ? 'Excelente' : 'sem avaliações no Neon') + '</em></div></div>' +
+      (moneyDay.goal ? '<div class="cc-bar"><i style="width:' + moneyDay.goalPct + '%"></i></div>' : '') +
+      '<p style="color:#c9b8e6;font-size:13px;margin:10px 0 0">Comandas abertas: ' + moneyDay.openCommands + ' · ' + money(moneyDay.pending) + ' pendente</p></div>' +
+      '<div class="cc-actions">' +
+      '<button onclick="openSheet(\'agenda\')">+ Nova Reserva</button>' +
+      '<button onclick="openSheet(\'clients\')">👥 Clientes</button>' +
+      '<button onclick="openSheet(\'finance\')">▥ Relatórios</button>' +
+      '<button onclick="openSheet(\'estoque\')">▦ Estoque</button></div>' +
+      '<div class="cc-actions">' +
+      '<button onclick="openSheet(\'agendaAprovacoes\')">📲 Aprovações WhatsApp' + (pendingApprovals ? ' (' + pendingApprovals + ')' : '') + '</button>' +
+      '<button onclick="openSheet(\'conceitoMemoria\')">🌸 Memória do fio</button>' +
+      '<button onclick="openSheet(\'conceitoMarketing\')">📸 Marketing do atendimento</button>' +
+      '<button onclick="openSheet(\'finance\')">💰 Dinheiro invisível</button></div>' +
+      '<div class="cc-bottombar">' +
+      '<button onclick="openSheet(\'conceitoCockpit\')"><span>👥</span>Visão Geral</button>' +
+      '<button onclick="openSheet(\'agenda\')"><span>▦</span>Agenda</button>' +
+      '<button class="cc-lotus-center" aria-label="Orbe IA" onclick="openSheet(\'assistant\')">🪷</button>' +
+      '<button onclick="openSheet(\'clients\')"><span>👤</span>Equipe</button>' +
+      '<button onclick="openSheet(\'more\')"><span>☰</span>Mais</button></div>' +
+      '</div></div>';
   }
   function memoryView() {
     var d = data();
@@ -257,25 +363,30 @@
     var picker = '<label>Cliente</label><select id="cc-client-picker" onchange="window.__EDDU_CONCEITO_CLIENT=this.value;openSheet(\'conceitoMemoria\')">' +
       (arr(d.clients).length ? arr(d.clients).map(function (c) { return '<option value="' + esc(c.id) + '"' + (String(c.id) === String(selected) ? ' selected' : '') + '>' + esc(c.name) + '</option>'; }).join('')
         : '<option>Nenhuma cliente no cadastro ainda</option>') + '</select>';
-    if (!selected) return '<div class="cc-wrap"><h2>🌸 Memória do fio</h2>' + picker + '<div class="card"><b>Sem clientes no Neon nesta prévia.</b><p class="sub">Em produção, escolha a cliente e veja aura, linha do tempo e alertas reais.</p></div></div>';
+    if (!selected) return '<div class="cc-wrap"><div class="cc-client"><div class="cc-eyebrow">Transformação Capilar</div><div class="cc-title-serif">Linha do Tempo</div>' + picker +
+      '<div class="cc-card"><b>Sem clientes no Neon nesta prévia.</b><p style="color:#5c4a33">Em produção, escolha a cliente e veja aura, antes/depois e guia reais.</p></div></div></div>';
     var bundle = clientBundle(selected);
-    return '<div class="cc-wrap"><h2>🌸 Memória do fio — ' + esc(firstName(bundle.client && bundle.client.name)) + '</h2>' + picker +
-      '<div class="cc-ivory" style="margin-top:12px">' + auraHtml(bundle) + '</div>' + alertsHtml(bundle) +
-      checklistHtml(bundle) + memoryHtml(bundle) +
-      '<button class="btn full" onclick="openSheet(\'conceitoMarketing\')">📸 Gerar card da transformação</button></div>';
+    return '<div class="cc-wrap"><div class="cc-client"><div class="cc-eyebrow">Memória do Fio — ' + esc(firstName(bundle.client && bundle.client.name)) + '</div>' + picker +
+      auraCard(bundle) + alertsHtml(bundle) + transformationHtml(bundle) + checklistHtml(bundle) +
+      '<button class="cc-btn-gold" onclick="openSheet(\'conceitoMarketing\')">📸 Gerar card da transformação</button>' +
+      bottomBar(false) + '</div></div>';
   }
   function marketingView() {
     var d = data();
     var pair = arr(d.beforeAfterGallery).filter(function (g) { return (g.before_ref || g.before) && (g.after_ref || g.after); })[0];
     var caption = shareCaption('', pair && pair.title);
-    return '<div class="cc-wrap"><h2>📸 Marketing nasce do atendimento</h2><p class="sub">Card pronto na identidade dourada — quem publica é você, o app nunca posta sozinho.</p>' +
-      (pair ? '<div class="cc-dark" style="text-align:center"><b class="cc-gold" style="font-size:22px">ED &amp; DU</b><br><small>TERAPIA DA BELEZA</small>' +
-        '<div class="cc-row" style="margin-top:12px"><img src="' + esc(pair.before_ref || pair.before) + '" alt="Antes" style="width:100%;border-radius:14px"><img src="' + esc(pair.after_ref || pair.after) + '" alt="Depois" style="width:100%;border-radius:14px"></div>' +
-        '<p><b>Antes → Depois</b><br><small>' + esc(pair.title || 'Transformação registrada') + '</small></p></div>'
-        : '<div class="card"><b>Nenhum antes/depois com foto registrado ainda.</b><p class="sub">Ao concluir uma transformação e registrar as fotos, o card nasce aqui. Sem foto real, sem card inventado.</p></div>') +
-      '<label>Legenda pronta</label><textarea id="cc-caption" rows="7" style="width:100%">' + esc(caption) + '</textarea>' +
-      '<button class="btn primary full" onclick="navigator.clipboard&&navigator.clipboard.writeText(document.getElementById(\'cc-caption\').value);window.toast&&window.toast(\'Legenda copiada 💛\')">Copiar legenda</button>' +
-      '<button class="btn full" onclick="openSheet(\'beforeAfterGallery\')">🌸 Abrir galeria antes/depois</button></div>';
+    return '<div class="cc-wrap"><div class="cc-client"><div class="cc-eyebrow">Marketing nasce do atendimento</div>' +
+      '<div class="cc-title-serif">Card da Transformação</div>' +
+      '<p style="color:#5c4a33">Pronto na identidade dourada — quem publica é você, o app nunca posta sozinho.</p>' +
+      (pair ? '<div class="cc-points" style="text-align:center"><div class="cc-serif" style="font-size:24px;color:#fff">ED &amp; DU</div><div class="cc-eyebrow">Terapia da Beleza</div>' +
+        '<div class="cc-ba-grid"><div class="cc-ba-col"><img src="' + esc(pair.before_ref || pair.before) + '" alt="Antes"></div>' +
+        '<div class="cc-ba-col"><img src="' + esc(pair.after_ref || pair.after) + '" alt="Depois"></div></div>' +
+        '<p><b>Antes → Depois</b><br><small style="color:#cbb26a">' + esc(pair.title || 'Transformação registrada') + '</small></p></div>'
+        : '<div class="cc-card"><b>Nenhum antes/depois com foto registrado ainda.</b><p style="color:#5c4a33">Ao concluir uma transformação e registrar as fotos, o card nasce aqui. Sem foto real, sem card inventado.</p></div>') +
+      '<label>Legenda pronta</label><textarea id="cc-caption" rows="7" style="width:100%;box-sizing:border-box;border:1px solid #e6cf8f;border-radius:14px;padding:12px">' + esc(caption) + '</textarea>' +
+      '<button class="cc-btn-gold" onclick="navigator.clipboard&&navigator.clipboard.writeText(document.getElementById(\'cc-caption\').value);window.toast&&window.toast(\'Legenda copiada 💛\')">Copiar legenda</button>' +
+      '<button class="cc-btn-gold" onclick="openSheet(\'beforeAfterGallery\')">🌸 Abrir galeria antes/depois</button>' +
+      '</div></div>';
   }
 
   function install() {
