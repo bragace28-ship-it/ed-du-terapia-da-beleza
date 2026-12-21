@@ -221,51 +221,6 @@ export async function onRequest({ request, env }) {
         overrideReason: body.override_reason || body.overrideReason || ''
       });
       if (!result.ok) return json({ ok: false, error: result.error, message: result.message, needs_override: !!result.needs_override }, 409);
-      // Cadeia automática (21/12/2026): aprovou -> comanda rascunho pronta
-      // com os serviços do agendamento + aviso no app da cliente. Idempotente:
-      // aprovar de novo não duplica comanda nem aviso.
-      let chain = null;
-      if (decision === 'approve') {
-        try {
-          const rows = await sql`
-            WITH appt AS (
-              SELECT id, client_id, professional_id, starts_at FROM public.appointments WHERE id = ${String(body.appointment_id)}::uuid
-            ), svc AS (
-              SELECT aps.service_id, s.name, COALESCE(aps.price, s.price_base, 0) AS price
-              FROM public.appointment_services aps JOIN public.services s ON s.id = aps.service_id
-              WHERE aps.appointment_id = ${String(body.appointment_id)}::uuid
-            ), new_cmd AS (
-              INSERT INTO public.commands (client_id, professional_id, appointment_id, status, subtotal, discount, total)
-              SELECT a.client_id, a.professional_id, a.id, 'open',
-                     COALESCE((SELECT sum(price) FROM svc), 0), 0, COALESCE((SELECT sum(price) FROM svc), 0)
-              FROM appt a
-              WHERE a.client_id IS NOT NULL AND a.professional_id IS NOT NULL
-                AND EXISTS (SELECT 1 FROM svc)
-                AND NOT EXISTS (SELECT 1 FROM public.commands c WHERE c.appointment_id = a.id AND c.status <> 'cancelled')
-              RETURNING id
-            ), new_items AS (
-              INSERT INTO public.command_items (command_id, item_type, service_id, description, quantity, unit_price, professional_id)
-              SELECT nc.id, 'service', svc.service_id, svc.name, 1, svc.price, (SELECT professional_id FROM appt)
-              FROM new_cmd nc CROSS JOIN svc
-              RETURNING id
-            ), notice AS (
-              INSERT INTO public.notifications (user_id, type, title, message, metadata)
-              SELECT cl.user_id, 'appointment_confirmed', 'Horário confirmado',
-                     'Seu horário no ED & DU está confirmado. Te esperamos!',
-                     jsonb_build_object('kind', 'appointment_confirmed', 'appointment_id', a.id::text)
-              FROM appt a JOIN public.clients cl ON cl.id = a.client_id
-              WHERE cl.user_id IS NOT NULL
-                AND NOT EXISTS (SELECT 1 FROM public.notifications n WHERE n.user_id = cl.user_id AND n.metadata->>'kind' = 'appointment_confirmed' AND n.metadata->>'appointment_id' = a.id::text)
-              RETURNING id
-            )
-            SELECT (SELECT count(*) FROM new_cmd)::int AS command_created,
-                   (SELECT count(*) FROM notice)::int AS notified`;
-          chain = rows[0] || null;
-        } catch (chainError) {
-          console.error('[EDDU] cadeia pós-aprovação falhou', chainError);
-          chain = { error: String(chainError?.message || chainError).slice(0, 160) };
-        }
-      }
       const missingLabel = { cpf: 'CPF', email: 'e-mail' };
       const pendingNote = completion?.missing?.length
         ? ` Pendência registrada: falta ${completion.missing.map(m => missingLabel[m]).join(' e ')} da cliente — complete na ficha quando ela mandar.`
@@ -280,8 +235,10 @@ export async function onRequest({ request, env }) {
         google: result.google
           ? { status: result.google.status, reason: result.google.reason }
           : null,
-        chain,
-        message: (chain?.command_created ? 'Comanda já aberta com o serviço. ' : '') + (result.decision === 'approved'
+        automation: result.automation || null,
+        message: (result.decision === 'approved' && result.automation?.draft_command?.created
+            ? 'Comanda rascunho criada com os serviços aprovados — confira antes de cobrar. '
+            : '') + (result.decision === 'approved'
           ? (result.fromCalendar
               ? 'Agendamento confirmado no app, com a cliente vinculada/cadastrada. O evento já estava no Google Agenda, nada foi duplicado. A IA já pode confirmar para a cliente.' + pendingNote + warningNote
               : result.google?.status === 'synced'
