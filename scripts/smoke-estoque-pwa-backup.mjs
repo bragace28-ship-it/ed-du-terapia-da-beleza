@@ -136,7 +136,34 @@ const backupHtml = R.backupHtml();
 ok(backupHtml.includes('Exportar backup (JSON)') && backupHtml.includes('A restauração não é feita por esta tela') &&
    backupHtml.includes('Neon') && backupHtml.includes('não grava nada'),
   'tela de backup: exporta, restauração via Neon/suporte, conferir não grava');
-ok(source.includes("EDDU_NEON_API.get(entity, { limit: BACKUP_LIMIT })"),
-  'export busca dado real na hora, módulo a módulo');
+ok(source.includes('fetchAllPages') && source.includes('offset: offset'),
+  'export busca dado real na hora, paginado (limit+offset), módulo a módulo');
+ok(R.BACKUP_MODULES.length >= 30 &&
+   ['appointment_services','receivable_installments','notifications','account_actions'].every(e => R.BACKUP_MODULES.some(m => m.entity === e)),
+  'backup cobre todos os módulos da API genérica');
+// Paginação: servidor com offset entrega tudo; sem offset, detecta e marca truncado
+{
+  const all = Array.from({ length: 7 }, (_, i) => ({ id: 'r' + i }));
+  const paged = await R.fetchAllPages(async (limit, offset) => {
+    const page = all.slice(offset, offset + limit);
+    page.truncated = offset + limit < all.length;
+    return page;
+  }, 3);
+  ok(paged.rows.length === 7 && paged.pages === 3 && paged.truncated === false,
+    'paginação com offset traz todos os registros');
+  const noOffset = await R.fetchAllPages(async (limit) => {
+    const page = all.slice(0, limit);
+    page.truncated = true;
+    return page;
+  }, 3);
+  ok(noOffset.rows.length === 3 && noOffset.truncated === true,
+    'servidor sem offset: sem duplicar, módulo marcado truncado');
+  const backup2 = R.buildBackup({ clients: paged.rows }, null, { clients: { pages: 3, fetched: 7, truncated: false } });
+  ok(backup2.version === 2 && backup2.possibly_truncated.length === 0 && backup2.pagination.clients.pages === 3,
+    'backup v2 registra paginação por módulo');
+}
+ok(sw.includes('__EDDU_CACHE_VERSION__') && !sw.includes("'eddu-pwa-v1'"),
+  'SW com marcador de versão de cache carimbado pelo build');
+ok(source.includes("updateViaCache: 'none'"), 'registro do SW sem cache HTTP da casca');
 
 console.log('SMOKE ESTOQUE/PWA/BACKUP/HORÁRIOS: PASS (' + n + ')');

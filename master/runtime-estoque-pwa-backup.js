@@ -221,11 +221,51 @@
     { entity: 'loyalty_transactions', label: 'Fidelidade (movimentos)' },
     { entity: 'quotes', label: 'Orçamentos' },
     { entity: 'referrals', label: 'Indicações' },
-    { entity: 'gift_cards', label: 'Gift cards' }
+    { entity: 'gift_cards', label: 'Gift cards' },
+    { entity: 'appointment_services', label: 'Serviços dos agendamentos' },
+    { entity: 'receivable_installments', label: 'Parcelas a receber' },
+    { entity: 'notifications', label: 'Notificações' },
+    { entity: 'credit_accounts', label: 'Crédito de clientes (contas)' },
+    { entity: 'credit_alerts', label: 'Crédito de clientes (alertas)' },
+    { entity: 'recurring_payments', label: 'Pagamentos recorrentes' },
+    { entity: 'ocr_documents', label: 'Documentos lidos (OCR)' },
+    { entity: 'open_finance_connections', label: 'Conexões Open Finance' },
+    { entity: 'account_actions', label: 'Ações de conta (auditoria)' }
   ];
   var BACKUP_LIMIT = 500;
 
-  function buildBackup(entitiesData, exportedAt) {
+  /* Paginação do backup (auditoria 21/12): busca página a página
+     (limit+offset) até a API dizer que não truncou. Se o servidor
+     ainda não suportar offset (devolve a mesma primeira página), a
+     duplicidade é detectada, a busca para e o módulo é marcado como
+     truncado no arquivo e na tela — nunca duplica nem finge completo. */
+  async function fetchAllPages(fetchPage, pageSize) {
+    var size = pageSize || BACKUP_LIMIT;
+    var all = [];
+    var seen = {};
+    var offset = 0;
+    var pages = 0;
+    var truncated = false;
+    for (;;) {
+      var page = await fetchPage(size, offset);
+      var list = Array.isArray(page) ? page : [];
+      pages++;
+      var fresh = list.filter(function (row) {
+        var key = row && row.id != null ? String(row.id) : null;
+        if (key && seen[key]) return false;
+        if (key) seen[key] = true;
+        return true;
+      });
+      all = all.concat(fresh);
+      var pageTruncated = list.truncated === true || list.length >= size;
+      if (!pageTruncated) break;
+      if (!fresh.length || list.length < size) { truncated = true; break; }
+      offset += list.length;
+      if (pages >= 40) { truncated = true; break; } /* teto de segurança: 20 mil registros/módulo */
+    }
+    return { rows: all, pages: pages, truncated: truncated };
+  }
+  function buildBackup(entitiesData, exportedAt, pagination) {
     var entities = {};
     var counts = {};
     var possiblyTruncated = [];
@@ -233,15 +273,18 @@
       var rows = Array.isArray(entitiesData[entity]) ? entitiesData[entity] : [];
       entities[entity] = rows;
       counts[entity] = rows.length;
-      if (rows.length >= BACKUP_LIMIT) possiblyTruncated.push(entity);
+      var meta = pagination && pagination[entity];
+      if (meta ? meta.truncated : rows.length >= BACKUP_LIMIT) possiblyTruncated.push(entity);
     });
     return {
       app: 'ED & DU | Terapia da Beleza',
       kind: 'eddu-backup',
-      version: 1,
+      version: 2,
       exported_at: exportedAt || new Date().toISOString(),
-      source: 'Neon PostgreSQL (buscado na hora da exportação)',
+      source: 'Neon PostgreSQL (buscado na hora da exportação, paginado)',
+      page_size: BACKUP_LIMIT,
       limit_per_module: BACKUP_LIMIT,
+      pagination: pagination || {},
       possibly_truncated: possiblyTruncated,
       counts: counts,
       entities: entities
@@ -266,7 +309,7 @@
       '<p class="sub">Exporta um arquivo JSON com os dados reais do Neon, buscados na hora. Guarde o arquivo em lugar seguro: ele contém dados pessoais e financeiros do salão.</p>';
     if (backupError) html += '<div class="card" role="alert" style="border-color:#c0392b;color:#8b1e12"><b>Não deu certo:</b> ' + esc(backupError) + '</div>';
     if (backupResult) html += '<div class="card" role="status">' + backupResult + '</div>';
-    html += '<div class="card"><h3>Exportar</h3><p class="sub">Escolha os módulos (até ' + BACKUP_LIMIT + ' registros por módulo nesta exportação; se algum módulo bater no limite, o arquivo avisa).</p>' +
+    html += '<div class="card"><h3>Exportar</h3><p class="sub">Escolha os módulos. A exportação busca página a página (' + BACKUP_LIMIT + ' por página) até trazer tudo; se algum módulo não puder ser completado, o arquivo e esta tela avisam qual.</p>' +
       BACKUP_MODULES.map(function (m) {
         return '<label style="display:flex;gap:10px;align-items:center;font-size:14px"><input type="checkbox" data-eddu-backup-module="' + esc(m.entity) + '" checked style="width:auto;margin:0"> ' + esc(m.label) + '</label>';
       }).join('') +
@@ -288,11 +331,16 @@
     var boxes = Array.prototype.slice.call(document.querySelectorAll('[data-eddu-backup-module]:checked'));
     if (!boxes.length) throw new Error('Marque pelo menos um módulo para exportar.');
     var data = {};
+    var pagination = {};
     for (var i = 0; i < boxes.length; i++) {
       var entity = boxes[i].getAttribute('data-eddu-backup-module');
-      data[entity] = await window.EDDU_NEON_API.get(entity, { limit: BACKUP_LIMIT });
+      var result = await fetchAllPages(function (limit, offset) {
+        return window.EDDU_NEON_API.get(entity, { limit: limit, offset: offset });
+      }, BACKUP_LIMIT);
+      data[entity] = result.rows;
+      pagination[entity] = { pages: result.pages, fetched: result.rows.length, truncated: result.truncated };
     }
-    var backup = buildBackup(data);
+    var backup = buildBackup(data, null, pagination);
     var blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
     var url = URL.createObjectURL(blob);
     var a = document.createElement('a');
@@ -305,7 +353,7 @@
     var total = Object.keys(backup.counts).reduce(function (s, k) { return s + backup.counts[k]; }, 0);
     backupResult = '<b>✓ Backup exportado:</b> ' + total + ' registros em ' + Object.keys(backup.counts).length + ' módulos.' +
       (backup.possibly_truncated.length
-        ? '<br>⚠️ Módulos no limite de ' + BACKUP_LIMIT + ' registros (podem ter mais no Neon): ' + esc(backup.possibly_truncated.join(', ')) + '.'
+        ? '<br>⚠️ Módulos incompletos nesta exportação (o servidor não entregou todas as páginas): ' + esc(backup.possibly_truncated.join(', ')) + '.'
         : '');
     say('✓ Backup exportado.');
   }
@@ -372,7 +420,9 @@
     try {
       if (!('serviceWorker' in navigator)) return;
       if (location.protocol !== 'https:' && location.hostname !== 'localhost') return;
-      navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(function () {
+      navigator.serviceWorker.register('/sw.js', { scope: '/', updateViaCache: 'none' })
+        .then(function (registration) { if (registration && registration.update) return registration.update(); })
+        .catch(function () {
         /* Sem SW o app continua funcionando no navegador; nada é fingido. */
       });
     } catch (e) { /* idem */ }
@@ -516,6 +566,7 @@
     productAlert: productAlert,
     lowStockProducts: lowStockProducts,
     buildBackup: buildBackup,
+    fetchAllPages: fetchAllPages,
     validateBackupFile: validateBackupFile,
     installInstructions: installInstructions,
     productsStockHtml: productsStockHtml,

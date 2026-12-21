@@ -19,12 +19,14 @@ const httpsUrl = (v) => {
 /* Valida o payload antes de gravar em terms (API genérica de dados).
    Retorna null quando válido ou o código de erro em português técnico
    curto, no padrão das outras validações da API. */
-export function validateDocumentPayload(row) {
+export function validateDocumentPayload(row, { partial = false } = {}) {
   if (!row || typeof row !== 'object') return 'INVALID_DOCUMENT';
   const payload = row.payload;
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null; // termos antigos sem kind seguem como estão
   if (!DOCUMENT_KINDS.includes(payload.kind)) return null;
-  if (!row.client_id) return 'DOCUMENT_CLIENT_REQUIRED';
+  // PATCH parcial de documento existente não repete client_id; a dona é
+  // conferida contra o registro gravado no handler.
+  if (!partial && !row.client_id) return 'DOCUMENT_CLIENT_REQUIRED';
   if (payload.kind === 'home_care_guide') {
     if (!Array.isArray(payload.items) || !payload.items.length) return 'GUIDE_ITEMS_REQUIRED';
     if (payload.items.length > 60) return 'GUIDE_ITEMS_TOO_MANY';
@@ -80,8 +82,9 @@ export function clientSafeDocument(row) {
       id: str(s && s.id, 60), title: str(s && s.title, 160), body: str(s && s.body, 4000)
     })).filter((s) => s.title && s.body);
     safe.payload.notes = str(payload.notes, 2000);
+    safe.payload.homeCareChecklist = sanitizeHomeCareChecklist(payload.homeCareChecklist);
   } else if (kind === 'aura_questionnaire') {
-    safe.payload.answers = payload.answers && typeof payload.answers === 'object' ? payload.answers : {};
+    safe.payload.answers = sanitizeAuraAnswers(payload.answers);
     safe.payload.professional = payload.professional && typeof payload.professional === 'object' ? payload.professional : {};
     safe.payload.answered_at = payload.answered_at || null;
   } else {
@@ -112,4 +115,31 @@ export function validateTermSignature(body, clientName) {
   const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
   if (clientName && norm(typed) !== norm(clientName)) return 'TERM_TYPED_NAME_MISMATCH';
   return null;
+}
+
+/* Checklist semanal do guia (payload.homeCareChecklist = { 'AAAA-MM-DD': [ids] }):
+   só semanas e ids em formato seguro saem para a cliente e só isso é aceito
+   na gravação pela própria cliente. */
+export function sanitizeHomeCareChecklist(value) {
+  const out = {};
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return out;
+  for (const [week, done] of Object.entries(value).slice(-26)) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(week) || !Array.isArray(done)) continue;
+    out[week] = [...new Set(done.map(id => str(id, 80)).filter(Boolean))].slice(0, 60);
+  }
+  return out;
+}
+
+/* Respostas do questionário Aura da própria cliente: só escalar curto,
+   sem objeto aninhado nem campo inventado gigante. */
+export function sanitizeAuraAnswers(value) {
+  const out = {};
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return out;
+  for (const [key, v] of Object.entries(value).slice(0, 60)) {
+    if (!/^[A-Za-z][A-Za-z0-9_]{0,60}$/.test(key)) continue;
+    if (typeof v === 'boolean') out[key] = v;
+    else if (typeof v === 'number' && Number.isFinite(v)) out[key] = v;
+    else if (typeof v === 'string') out[key] = v.slice(0, 300);
+  }
+  return out;
 }

@@ -11,7 +11,7 @@ const required=[
   'master/neon-auth-sdk-entry.js',
   'master/neon-live-bridge.js',
   'master/runtime-neon-persistence.js',
-  'master/runtime-command-gateway.js',
+  'master/runtime-auditoria-modulos.js',
   'master/runtime-real-checkout.js',
   'functions/api/health.js',
   'functions/api/payments.js',

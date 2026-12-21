@@ -8,7 +8,10 @@
    - Sem cache da casca e sem rede: página offline honesta. */
 'use strict';
 
-var CACHE = 'eddu-pwa-v1';
+/* Versão do cache carimbada pelo build (scripts/build.mjs troca o
+   marcador pelo hash do artefato): cada publicação aposenta o cache
+   anterior no activate, sem servir casca velha como se fosse nova. */
+var CACHE = 'eddu-pwa-__EDDU_CACHE_VERSION__';
 var STATIC_ASSETS = [
   '/manifest.webmanifest',
   '/icon-192.png',

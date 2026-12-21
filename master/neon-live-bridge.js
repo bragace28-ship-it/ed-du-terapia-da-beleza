@@ -70,6 +70,7 @@
     const url = new URL('/api/data/' + encodeURIComponent(entity), location.origin);
     if (query?.id) url.searchParams.set('id', query.id);
     if (query?.limit) url.searchParams.set('limit', String(query.limit));
+    if (query?.offset) url.searchParams.set('offset', String(query.offset));
     const authToken = typeof window.EDDU_NEON_GET_ACCESS_TOKEN === 'function'
       ? await window.EDDU_NEON_GET_ACCESS_TOKEN()
       : (session?.session?.token || session?.session?.access_token || session?.token || session?.accessToken || session?.access_token || session?.session?.accessToken || session?.data?.session?.token || session?.data?.session?.access_token || session?.data?.access_token);

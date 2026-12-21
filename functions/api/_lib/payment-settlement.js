@@ -64,7 +64,7 @@ export async function settlePayment({env,provider,eventId,eventType,payload,exte
   VALUES ($1,$2,$3,true,false,$4::jsonb)
   ON CONFLICT(provider,event_id) DO UPDATE SET payload=EXCLUDED.payload,event_type=EXCLUDED.event_type WHERE public.webhook_events.processed=false RETURNING event_id
  ), pay AS (
-  UPDATE public.payments p SET status=CASE WHEN upper(p.status) IN ('PAID','RECEIVED','CONFIRMED','PAYED','SETTLED') THEN p.status ELSE $5 END,
+  UPDATE public.payments p SET status=CASE WHEN upper(p.status) IN ('PAID','RECEIVED','CONFIRMED','PAYED','SETTLED') OR $5='PENDING_VERIFICATION' THEN p.status ELSE $5 END,
    paid_at=CASE WHEN $6 THEN COALESCE(p.paid_at,now()) ELSE p.paid_at END,
    metadata=COALESCE(p.metadata,'{}'::jsonb)||jsonb_build_object('lastWebhook',$4::jsonb,'webhookEventId',$2,'webhookReceivedAt',now())||CASE WHEN $9::jsonb IS NOT NULL THEN jsonb_build_object('amountDivergence',$9::jsonb) ELSE '{}'::jsonb END,
    updated_at=now()
@@ -117,6 +117,27 @@ export async function settlePayment({env,provider,eventId,eventType,payload,exte
   ) x
   WHERE x.commission_amount>0 AND NOT EXISTS(SELECT 1 FROM public.commissions c WHERE c.command_id=x.command_id AND c.professional_id=x.professional_id)
   RETURNING id
+), stock AS (
+  -- Baixa de estoque da venda, uma vez só por comanda (marcador
+  -- stock_decrement no financeiro impede baixa dupla em replay).
+  UPDATE public.products pr SET stock=GREATEST(COALESCE(pr.stock,0)-x.qty,0)
+  FROM (SELECT ci.command_id,ci.product_id,sum(ci.quantity) AS qty
+        FROM public.command_items ci JOIN cmd c ON c.id=ci.command_id
+        WHERE ci.item_type='product' AND ci.product_id IS NOT NULL
+        GROUP BY ci.command_id,ci.product_id) x
+  WHERE pr.id=x.product_id
+    AND NOT EXISTS(SELECT 1 FROM public.financial_transactions f
+      WHERE f.metadata->>'kind'='stock_decrement' AND f.metadata->>'command_id'=x.command_id::text)
+  RETURNING pr.id
+ ), stock_marker AS (
+  INSERT INTO public.financial_transactions(type,direction,command_id,description,amount,status,category,metadata)
+  SELECT 'stock','out',c.id,'Baixa de estoque — comanda ' || c.id::text,0,'paid','stock_decrement',
+   jsonb_build_object('kind','stock_decrement','command_id',c.id::text)
+  FROM cmd c
+  WHERE EXISTS(SELECT 1 FROM public.command_items ci WHERE ci.command_id=c.id AND ci.item_type='product' AND ci.product_id IS NOT NULL)
+    AND NOT EXISTS(SELECT 1 FROM public.financial_transactions f
+      WHERE f.metadata->>'kind'='stock_decrement' AND f.metadata->>'command_id'=c.id::text)
+  RETURNING id
  )
  SELECT (SELECT count(*) FROM pay)::int AS matched,
         (SELECT count(*) FROM cmd)::int AS commands_paid,
@@ -133,7 +154,9 @@ export async function settlePayment({env,provider,eventId,eventType,payload,exte
   const detail=await sql.query(`
    WITH ins AS (
     INSERT INTO public.financial_transactions(type,direction,command_id,client_id,description,amount,status,category,metadata)
-    VALUES ('receivable','in',$1,$2,$3,$4,'divergence','payment_divergence',$5::jsonb)
+    SELECT 'receivable','in',$1,$2,$3,$4,'divergence','payment_divergence',$5::jsonb
+    WHERE NOT EXISTS(SELECT 1 FROM public.financial_transactions f
+      WHERE f.status='divergence' AND f.metadata->>'paymentId'=$6 AND f.metadata->>'paidAmount'=$7)
     RETURNING id
    ), note AS (
     INSERT INTO public.notifications(user_id,type,title,message,metadata)
@@ -144,7 +167,7 @@ export async function settlePayment({env,provider,eventId,eventType,payload,exte
       AND auth_user_id IS NOT NULL
     RETURNING id
    ) SELECT (SELECT count(*) FROM ins)::int AS divergence_rows,(SELECT count(*) FROM note)::int AS notified_admins
-  `,[divergence.commandId,divergence.clientId,'Divergência de pagamento — '+provider+' pagou R$ '+paidBRL+', cobrado R$ '+expectedBRL+'. Comanda pendente de conferência.',record.amount,JSON.stringify(record.metadata),'Divergência de pagamento — '+provider,'O gateway '+provider+' pagou R$ '+paidBRL+' e a comanda cobra R$ '+expectedBRL+'. O pagamento NÃO foi baixado; a comanda ficou pendente de conferência.']);
+  `,[divergence.commandId,divergence.clientId,'Divergência de pagamento — '+provider+' pagou R$ '+paidBRL+', cobrado R$ '+expectedBRL+'. Comanda pendente de conferência.',record.amount,JSON.stringify(record.metadata),'Divergência de pagamento — '+provider,'O gateway '+provider+' pagou R$ '+paidBRL+' e a comanda cobra R$ '+expectedBRL+'. O pagamento NÃO foi baixado; a comanda ficou pendente de conferência.',divergence.paymentId,String(divergence.paidAmount)]);
   divergenceRecorded={...(detail[0]||{divergence_rows:0,notified_admins:0}),...divergence};
  }
  return {...summary,event_recorded:Number(summary.matched)>0?1:0,amountDivergence:divergence,divergenceRecorded};

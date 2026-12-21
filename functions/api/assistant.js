@@ -25,6 +25,8 @@ async function staffUser(sql, auth) {
   if (!['active', 'ativo'].includes(String(u.status || '').toLowerCase())) return null;
   if (String(u.role || '').toLowerCase() === 'client' || String(u.role || '').toLowerCase() === 'cliente') return null;
   if (!STAFF_ROLES.includes(String(u.role || '').toLowerCase())) return null;
+  if (u.auth_user_id && String(u.auth_user_id) !== auth.id) return null;
+  if (!u.auth_user_id && !auth.emailVerified) return null; // casou só pelo e-mail
   return u;
 }
 

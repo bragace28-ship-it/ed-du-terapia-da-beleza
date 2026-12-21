@@ -115,13 +115,29 @@
       row.client_id = row.client_id || row.clientId || dataClientId(row.client);
       row.private_formula = row.private_formula || row.privateFormula;
       row.private_notes = row.private_notes || row.privateNotes;
+    } else if (entity === 'referrals') {
+      /* Só colunas reais da tabela referrals; nome/telefone do bloco
+         legado nunca viram indicador inventado. */
+      row.referrer_client_id = row.referrer_client_id || row.referrerClientId || null;
+      row.referred_name = row.referred_name || row.referredName || row.to || row.recipient;
+      row.referred_phone = row.referred_phone || row.referredPhone || row.phone || null;
+      row.gift_card_id = row.gift_card_id || row.giftCardId || null;
+      row.status = row.status || 'Pendente';
+      row.points_awarded = row.points_awarded ?? row.pointsAwarded ?? 0;
+      delete row.from; delete row.to; delete row.phone; delete row.gift;
+      delete row.code; delete row.qty; delete row.createdAt; delete row.usedAt;
+      delete row.serviceClosed; delete row.pointsGranted; delete row.campaignId;
     } else if (entity === 'coupons') {
       row.code = row.code || row.couponCode;
       row.service_id = row.service_id || row.serviceId;
       row.expires_at = row.expires_at || row.expiresAt;
       row.starts_at = row.starts_at || row.startsAt;
       row.active = row.active ?? !['used','expired','inactive'].includes(String(row.status || '').toLowerCase());
-      row.metadata = row.metadata || { client:row.client || null, source:row.source || 'legacy-ui' };
+      row.metadata = row.metadata || { client:row.client || null, source:row.source || 'legacy-ui', consumptions:[] };
+      row.usage_limit = row.usage_limit ?? row.usageLimit ?? null;
+      row.usage_count = row.usage_count ?? row.usageCount ?? row.uses ?? 0;
+      delete row.client; delete row.source; delete row.status; delete row.discountType;
+      delete row.service; delete row.createdAt; delete row.expiresAt; delete row.uses;
     } else if (entity === 'card_invoices') {
       row.card_name = row.card_name || row.name || 'Fatura recebida';
       row.metadata = row.metadata || { filename:row.name || null, mime:row.mime || null, size:row.size || null, status:row.status || null };
@@ -228,8 +244,18 @@
     'eddu_data','eddu_finance','eddu_state','eddu_master_data_v1','eddu_masterFinance',
     'eddu_v46_manual_coupons','eddu_master_coupons_v46',
     'eddu_v46_card_invoices','eddu_master_card_invoices_v46',
-    'eddu_last_anamnesis','eddu_before_after_gallery','eddu_catalogo_servicos_v16'
+    'eddu_last_anamnesis','eddu_before_after_gallery','eddu_catalogo_servicos_v16',
+    'eddu_block12_referrals_v1','eddu_block12_campaigns_v1'
   ]);
+  /* Auditoria 21/12/2026: indicações do bloco legado do master viviam
+     no aparelho (com exemplo semeado). As chaves são
+     apagadas na carga e escritas futuras são descartadas: indicação
+     real mora em referrals/gift_cards no Neon
+     (runtime-auditoria-modulos.js). */
+  try {
+    nativeRemoveItem.call(window.localStorage, 'eddu_block12_referrals_v1');
+    nativeRemoveItem.call(window.localStorage, 'eddu_block12_campaigns_v1');
+  } catch (_) {}
   Storage.prototype.getItem = function (key) {
     if (String(key) === 'eddu_masterFinance') {
       const data = window.data && typeof window.data === 'object' ? window.data : {};
@@ -244,6 +270,7 @@
     return nativeGetItem.call(this, key);
   };
   Storage.prototype.setItem = function (key, value) {
+    if (String(key).startsWith('eddu_block12_')) return; /* legado descartado, ver acima */
     if (guardedKeys.has(String(key))) {
       let parsed;
       try { parsed = JSON.parse(String(value)); } catch (_) { throw new Error('NEON_ONLY_INVALID_JSON:' + key); }

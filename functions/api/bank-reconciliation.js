@@ -28,7 +28,7 @@ async function applicationUser(sql, auth) {
   let user = rows[0];
   if (!['active', 'ativo'].includes(String(user.status || '').toLowerCase())) return null;
   if (user.auth_user_id && String(user.auth_user_id) !== auth.id) return null;
-  if (!user.auth_user_id) {
+  if (!user.auth_user_id) { if(!auth.emailVerified||!auth.email)return null; /* vínculo por e-mail exige e-mail verificado */
     const linked = await sql`UPDATE public.app_users SET auth_user_id=${auth.id},updated_at=now()
       WHERE id=${user.id} AND auth_user_id IS NULL
       RETURNING id,auth_user_id,name,email,role,status,permissions`;

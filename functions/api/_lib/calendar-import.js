@@ -683,23 +683,30 @@ export async function importCalendarEvents(sql, env = {}, { fetchImpl, force = f
         // Dedupe atômico por chave do evento: importar de novo (ou duas
         // aberturas da fila ao mesmo tempo) nunca duplica a pendência.
         const fragment = `chave=${enc(key)}`;
+        // Atômico: pendência + serviço na mesma instrução, sob a trava da
+        // chave do evento — auto-sync repetido/concorrente não duplica
+        // nem deixa pendência sem serviço.
         const inserted = await sql`
-          WITH lock AS (SELECT pg_advisory_xact_lock(hashtext(${`eddu-calendario-${key}`})))
-          INSERT INTO public.appointments (client_id, professional_id, service_id, starts_at, ends_at, status, notes, source)
-          SELECT ${client?.id || null}::uuid, ${professional?.id || null}::uuid, ${service?.id || null}::uuid,
-                 ${startIso}::timestamptz, ${endIso}::timestamptz, 'requested', ${notes}, 'whatsapp-calendario'
-          FROM lock
-          WHERE NOT EXISTS (
-            SELECT 1 FROM public.appointments WHERE position(${fragment} in coalesce(notes,'')) > 0
+          WITH lock AS (SELECT pg_advisory_xact_lock(hashtext(${`eddu-calendario-${key}`}))),
+          apt AS (
+            INSERT INTO public.appointments (client_id, professional_id, service_id, starts_at, ends_at, status, notes, source)
+            SELECT ${client?.id || null}::uuid, ${professional?.id || null}::uuid, ${service?.id || null}::uuid,
+                   ${startIso}::timestamptz, ${endIso}::timestamptz, 'requested', ${notes}, 'whatsapp-calendario'
+            FROM lock
+            WHERE NOT EXISTS (
+              SELECT 1 FROM public.appointments WHERE position(${fragment} in coalesce(notes,'')) > 0
+            )
+            RETURNING id
+          ), link AS (
+            INSERT INTO public.appointment_services (appointment_id, service_id, price, duration_minutes)
+            SELECT apt.id, ${service?.id || null}::uuid,
+                   ${Number(service?.price_base ?? service?.price ?? 0)},
+                   ${Number(service?.duration_minutes) > 0 ? Number(service.duration_minutes) : Math.round(event.durationMs / 60_000)}
+            FROM apt WHERE ${service?.id || null}::uuid IS NOT NULL
+            RETURNING appointment_id
           )
-          RETURNING id`;
+          SELECT id FROM apt`;
         if (!inserted.length) { counts.skipped++; continue; }
-        if (service) {
-          await sql`INSERT INTO public.appointment_services (appointment_id, service_id, price, duration_minutes)
-            VALUES (${inserted[0].id}, ${service.id},
-                    ${Number(service.price_base ?? service.price ?? 0)},
-                    ${Number(service.duration_minutes) > 0 ? Number(service.duration_minutes) : Math.round(event.durationMs / 60_000)})`;
-        }
         counts.created++;
         const local = epochToLocal(event.startMs);
         createdLabels.push(`${extracted.name || event.summary || 'Cliente'} em ${local.date} às ${local.time}`);

@@ -216,7 +216,52 @@ export async function createReservation(sql, env, { client, professionalId, serv
 // Aprova ou recusa uma reserva. Aprovar refaz a checagem de conflito
 // (outro agendamento pode ter entrado), confirma no Neon e espelha no
 // Google Agenda; o estado do espelho fica no marcador [google-agenda:...].
-export async function decideReservation(sql, env, { appointmentId, decision, decidedBy }) {
+// Pré-checagem SEM mutação: estado, expediente (ou exceção) e conflito.
+// A fila chama isto ANTES de completar/vincular cliente e antes do espelho
+// no Google — nada muda no Neon se a aprovação vai ser recusada.
+export async function checkReservationApproval(sql, env, { appointmentId, override = false, overrideReason = '', professionalId = null }) {
+  const config = agendaConfig(env);
+  const rows = await sql`SELECT a.id, a.client_id, a.professional_id, a.starts_at, a.ends_at, a.status, a.notes
+    FROM public.appointments a WHERE a.id = ${appointmentId} LIMIT 1`;
+  if (!rows.length) return { ok: false, error: 'NOT_FOUND', message: 'Reserva não encontrada.' };
+  const appointment = rows[0];
+  const fromCalendar = String(appointment.notes || '').includes('[calendario-ia:');
+  const state = reservationState(appointment);
+  if (state === null) return { ok: false, error: 'NOT_A_RESERVATION', message: 'Este agendamento não é uma reserva da IA do WhatsApp.' };
+  if (state === 'aprovada') return { ok: false, error: 'ALREADY_APPROVED', message: 'Esta reserva já foi aprovada.' };
+  if (state === 'recusada') return { ok: false, error: 'ALREADY_REJECTED', message: 'Esta reserva já foi recusada.' };
+  if (state === 'expirada') {
+    const startMs0 = Date.parse(appointment.starts_at);
+    if (!(fromCalendar && Number.isFinite(startMs0) && startMs0 > Date.now() - 12 * 3600_000)) {
+      return { ok: false, error: 'RESERVATION_EXPIRED', message: 'A reserva expirou e o horário foi liberado. Peça para a cliente chamar de novo no WhatsApp.' };
+    }
+  }
+  const startMs = Date.parse(appointment.starts_at);
+  const endMs = Date.parse(appointment.ends_at);
+  const durationMinutes = Math.max(1, Math.round((endMs - startMs) / 60_000));
+  const window = dayWindow(epochToLocal(startMs).date, config);
+  const outsideHours = !window || startMs < window.start || endMs > window.end;
+  const reason = String(overrideReason || '').trim().slice(0, 200);
+  // Domingo, 7h, depois das 18h, agenda personalizada: só com exceção
+  // explícita + motivo registrado — nunca aprovação silenciosa fora do
+  // expediente, e nunca recusa seca sem caminho para o Carlos decidir.
+  if (outsideHours && !(override === true && reason.length >= 3)) {
+    return { ok: false, error: 'OUTSIDE_WORKING_HOURS', needs_override: true,
+      message: 'Esse horário está fora do expediente (domingo/feriado, antes das 9h ou agenda personalizada). Para aprovar como exceção, confirme com override e escreva o motivo — nada foi confirmado ainda.' };
+  }
+  const effectiveProfessional = professionalId || appointment.professional_id;
+  const { appointments, blocks } = await loadBusyRows(sql, {
+    professionalId: effectiveProfessional,
+    fromMs: startMs - 12 * 3600_000, toMs: endMs + 12 * 3600_000
+  });
+  const busy = busyIntervals({ appointments, blocks, restMinutes: config.restMinutes, excludeAppointmentId: appointmentId });
+  if (!fitsAt({ startMs, durationMinutes, busy, dayWindow: outsideHours ? null : window, restMinutes: config.restMinutes })) {
+    return { ok: false, error: 'SLOT_CONFLICT', message: 'O horário entrou em conflito com outro compromisso (ou com o descanso entre clientes), então não aprovei por cima. Recuse e peça outro horário à cliente, ou ajuste o evento no Google Agenda.' };
+  }
+  return { ok: true, appointment, fromCalendar, outsideHours, overrideReason: outsideHours ? reason : null, config, startMs, endMs };
+}
+
+export async function decideReservation(sql, env, { appointmentId, decision, decidedBy, override = false, overrideReason = '' }) {
   const config = agendaConfig(env);
   const rows = await sql`SELECT a.id, a.client_id, a.professional_id, a.starts_at, a.ends_at, a.status, a.notes,
       c.name AS client_name, p.name AS professional_name
@@ -253,31 +298,51 @@ export async function decideReservation(sql, env, { appointmentId, decision, dec
     return { ok: true, decision: 'rejected', appointment: updated[0], fromCalendar };
   }
 
-  // Aprovar: conflito refeito excluindo a própria reserva.
-  const startMs = Date.parse(appointment.starts_at);
-  const endMs = Date.parse(appointment.ends_at);
-  const durationMinutes = Math.max(1, Math.round((endMs - startMs) / 60_000));
-  const dateStr = epochToLocal(startMs).date;
-  const window = dayWindow(dateStr, config);
-  const { appointments, blocks } = await loadBusyRows(sql, {
-    professionalId: appointment.professional_id,
-    fromMs: startMs - 12 * 3600_000, toMs: endMs + 12 * 3600_000
+  // Aprovar: conflito e expediente refeitos ANTES de qualquer mutação ou
+  // espelho; a confirmação no Neon é atômica (trava por profissional+dia
+  // + NOT EXISTS conflito na mesma instrução) e o Google vem DEPOIS —
+  // espelho nunca nasce de agendamento que o Neon recusou.
+  const check = await checkReservationApproval(sql, env, { appointmentId, override, overrideReason });
+  if (!check.ok) return check;
+  const { outsideHours } = check;
+  const restInterval = `${config.restMinutes} minutes`;
+  const lockKey = `eddu-agenda-${appointment.professional_id || 'geral'}-${epochToLocal(check.startMs).date}`;
+  let notes = setMarker(appointment.notes, WHATSAPP_MARKER, 'aprovada', {
+    em: nowIso, por: decidedBy || 'admin',
+    ...(outsideHours ? { excecao: check.overrideReason, fora_expediente: 1 } : {})
   });
-  const busy = busyIntervals({ appointments, blocks, restMinutes: config.restMinutes, excludeAppointmentId: appointmentId });
-  if (!window || startMs < window.start || endMs > window.end) {
-    return { ok: false, error: 'OUTSIDE_WORKING_HOURS', message: 'Esse horário está fora do expediente do salão, então não aprovei por cima. Ajuste o evento no Google Agenda (a fila atualiza na próxima importação) ou recuse e peça outro horário à cliente.' };
-  }
-  if (!fitsAt({ startMs, durationMinutes, busy, dayWindow: window, restMinutes: config.restMinutes })) {
-    return { ok: false, error: 'SLOT_CONFLICT', message: 'O horário entrou em conflito com outro compromisso (ou com o descanso entre clientes), então não aprovei por cima. Recuse e peça outro horário à cliente, ou ajuste o evento no Google Agenda.' };
+  const updated = await sql`
+    WITH lock AS (SELECT pg_advisory_xact_lock(hashtext(${lockKey}))),
+    conflict AS (
+      SELECT 1 FROM public.appointments a, lock
+      WHERE a.id <> ${appointmentId}::uuid
+        AND a.professional_id IS NOT DISTINCT FROM ${appointment.professional_id}::uuid
+        AND (a.status IN ('confirmed','rescheduled','in_progress','completed')
+          OR (a.status = 'requested' AND a.notes NOT LIKE '%[whatsapp-ia:recusada]%'
+              AND NOT (a.notes LIKE '%[whatsapp-ia:aguardando-aprovacao%'
+                AND coalesce((regexp_match(a.notes, 'expira=([0-9T:.Z+-]+)'))[1]::timestamptz, 'infinity'::timestamptz) <= now())))
+        AND ${appointment.starts_at}::timestamptz < a.ends_at + ${restInterval}::interval
+        AND a.starts_at < ${appointment.ends_at}::timestamptz + ${restInterval}::interval
+      UNION ALL
+      SELECT 1 FROM public.agenda_blocks b, lock
+      WHERE (b.professional_id IS NULL OR b.professional_id IS NOT DISTINCT FROM ${appointment.professional_id}::uuid)
+        AND ${appointment.starts_at}::timestamptz < b.ends_at
+        AND b.starts_at < ${appointment.ends_at}::timestamptz + ${restInterval}::interval
+    )
+    UPDATE public.appointments SET status = 'confirmed', notes = ${notes}
+    WHERE id = ${appointmentId} AND status = 'requested'
+      AND NOT EXISTS (SELECT 1 FROM conflict)
+    RETURNING id, status, notes, starts_at, ends_at`;
+  if (!updated.length) {
+    const [nowRow] = await sql`SELECT status FROM public.appointments WHERE id = ${appointmentId} LIMIT 1`;
+    if (nowRow && nowRow.status !== 'requested') return { ok: false, error: 'STATE_CHANGED', message: 'A reserva mudou de estado; atualize a fila.' };
+    return { ok: false, error: 'SLOT_CONFLICT', message: 'O horário entrou em conflito com outro compromisso (ou com o descanso entre clientes), então não aprovei por cima.' };
   }
 
   const serviceRows = await sql`SELECT s.name FROM public.appointment_services aps
     JOIN public.services s ON s.id = aps.service_id WHERE aps.appointment_id = ${appointmentId}`;
   const serviceNames = serviceRows.map(r => r.name).join(' + ');
   const googleMarker = parseMarker(appointment.notes, GOOGLE_MARKER);
-  // Origem calendário: o evento JÁ está no Google Agenda do Carlos —
-  // espelhar de novo duplicaria o compromisso lá. Marca sincronizado
-  // com o UID de origem e não cria nada.
   const calendarKey = /\[calendario-ia:[a-z-]+\s[^\]]*chave=([^\s\]]+)/.exec(String(appointment.notes || ''))?.[1];
   const mirror = fromCalendar
     ? { status: 'synced', eventId: calendarKey ? decodeURIComponent(calendarKey).split('@')[0] : null, reason: 'evento já está no Google Agenda (origem do pedido)' }
@@ -289,14 +354,12 @@ export async function decideReservation(sql, env, { appointmentId, decision, dec
     summary: `ED & DU — ${appointment.client_name || 'Cliente'}${serviceNames ? ' · ' + serviceNames : ''}`,
     description: `Atendimento confirmado no ED & DU | Terapia da Beleza.\nCliente: ${appointment.client_name || '—'}\nProfissional: ${appointment.professional_name || '—'}\nServiço: ${serviceNames || '—'}\nA agenda oficial é a do aplicativo.`
   });
-
-  let notes = setMarker(appointment.notes, WHATSAPP_MARKER, 'aprovada', { em: nowIso, por: decidedBy || 'admin' });
   notes = mirror.status === 'synced'
     ? setMarker(notes, GOOGLE_MARKER, 'sincronizado', { evento: mirror.eventId, em: nowIso })
     : setMarker(notes, GOOGLE_MARKER, 'pendente', { motivo: mirror.reason, em: nowIso });
-
-  const updated = await sql`UPDATE public.appointments SET status = 'confirmed', notes = ${notes}
-    WHERE id = ${appointmentId} AND status = 'requested' RETURNING id, status, notes, starts_at, ends_at`;
-  if (!updated.length) return { ok: false, error: 'STATE_CHANGED', message: 'A reserva mudou de estado; atualize a fila.' };
+  const marked = await sql`UPDATE public.appointments SET notes = ${notes}
+    WHERE id = ${appointmentId} AND status = 'confirmed' RETURNING id, status, notes, starts_at, ends_at`
+    .catch(error => { console.error('[EDDU] marcador google falhou', error); return []; });
+  if (marked.length) updated[0] = marked[0];
   return { ok: true, decision: 'approved', appointment: updated[0], google: mirror, fromCalendar };
 }
