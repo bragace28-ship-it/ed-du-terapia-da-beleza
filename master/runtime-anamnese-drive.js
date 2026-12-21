@@ -125,6 +125,7 @@
   }
 
   /* ---------- formulário da anamnese ---------- */
+  function statusLabel(s){return ({confirmed:'Confirmado',confirmado:'Confirmado',requested:'Aguardando aprovação',rescheduled:'Reagendado',in_progress:'Em andamento',completed:'Concluído',cancelled:'Cancelado',canceled:'Cancelado',no_show:'Não compareceu',pending:'Pendente'})[String(s||'').toLowerCase()]||s;}
   var originalNewAnamnesis = window.newAnamnesis;
   window.newAnamnesis = function (n) {
     var c = typeof window.edduResolveClient === 'function' ? window.edduResolveClient(n) : null;
@@ -137,7 +138,7 @@
     var apptOptions = '<option value="">Sem atendimento específico</option>' + appts.map(function (a) {
       var d = String(a.starts_at || '').slice(0, 10);
       var label = (d ? new Date(d + 'T12:00:00').toLocaleDateString('pt-BR') : '—') + ' · ' +
-        (a.service || a.service_name || 'Atendimento') + (a.status ? ' · ' + a.status : '');
+        (a.service || a.service_name || 'Atendimento') + (a.status ? ' · ' + statusLabel(a.status) : '');
       return '<option value="' + esc(a.id) + '"' + (d === today ? ' selected' : '') + '>' + esc(label) + '</option>';
     }).join('');
     var area = 'style="width:100%;margin-top:5px;border:1px solid #dcd0e3;border-radius:11px;padding:12px;font:inherit"';

@@ -36,7 +36,7 @@
    '#eddu-orbit-ai small{display:block;font-size:11px;font-weight:800}',
    '#eddu-orbit-ai:active{transform:translate(-50%,-48%)}',
    /* 2) Botão da assistente do cliente (só na área do cliente). */
-   '#eddu-client-assistant-fab{position:fixed;left:14px;bottom:calc(104px + env(safe-area-inset-bottom));z-index:1002;display:flex;align-items:center;gap:6px;padding:12px 16px;border:1px solid #f7e08a;border-radius:999px;background:linear-gradient(165deg,#fbeea9 0%,#f3d97a 35%,#d4af37 65%,#b8912a 100%);color:#2a1245;font:inherit;font-size:14px;font-weight:800;cursor:pointer;box-shadow:0 10px 22px rgba(0,0,0,.35),0 4px 0 #7a5f12}',
+   '#eddu-client-assistant-fab{position:fixed;right:14px;left:auto;bottom:calc(168px + env(safe-area-inset-bottom));z-index:1002;display:flex;align-items:center;gap:6px;padding:10px 14px;border:1px solid #f7e08a;border-radius:999px;background:linear-gradient(165deg,#fbeea9 0%,#f3d97a 35%,#d4af37 65%,#b8912a 100%);color:#2a1245;font:inherit;font-size:14px;font-weight:800;cursor:pointer;box-shadow:0 10px 22px rgba(0,0,0,.35),0 4px 0 #7a5f12}',
    '#eddu-client-assistant-fab[hidden]{display:none}',
    /* 4) Fechar (×) sempre dentro da tela: folha nunca passa da largura
       do aparelho e o × fica fixo no topo da folha ao rolar. */

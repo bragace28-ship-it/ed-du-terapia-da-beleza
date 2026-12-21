@@ -184,7 +184,7 @@
   }
   function saveOpenPdf(blob,name){
     const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();
-    setTimeout(()=>{try{window.open(url,'_blank','noopener')}catch(e){}setTimeout(()=>URL.revokeObjectURL(url),60000)},100);
+    setTimeout(()=>URL.revokeObjectURL(url),60000); /* sem window.open: no celular abria about:blank vazio */
   }
   window.v46DownloadQuotePDF=function(){
     const q=read('eddu_master_quote_v1',read('eddu_master_data_v1',{}).lastQuote||{});

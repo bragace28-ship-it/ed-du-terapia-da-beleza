@@ -143,7 +143,7 @@ for(const file of [...runtimeFiles,...apiFiles]){
 /* Smokes no gate (auditoria 21/12/2026): conceito + módulos rodam no
    master:check, sem depender de esbuild/dist. Smoke ausente é erro,
    não silêncio. */
-for(const smoke of ['scripts/smoke-conceito-completo.mjs','scripts/smoke-auditoria-modulos.mjs','scripts/smoke-auditoria-backend.mjs']){
+for(const smoke of ['scripts/smoke-conceito-completo.mjs','scripts/smoke-auditoria-modulos.mjs','scripts/smoke-auditoria-backend.mjs','scripts/smoke-defeitos-producao-20261221.mjs']){
   if(!existsSync(resolve(root,smoke))) throw new Error('SMOKE GATE: missing '+smoke);
   const run=spawnSync(process.execPath,[resolve(root,smoke)],{cwd:root,encoding:'utf8'});
   if(run.stdout) process.stdout.write(run.stdout);

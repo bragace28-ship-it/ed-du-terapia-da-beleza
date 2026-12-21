@@ -18,7 +18,8 @@
     '.sheet input,.sheet select,.sheet textarea{box-sizing:border-box;max-width:100%}',
     '.sheet img,.sheet video{max-width:100%;height:auto}',
     '.sheet table{max-width:100%}',
-    '@media(max-width:520px){.sheet{padding-left:15px;padding-right:15px}#view h2{font-size:25px}}'
+    '.sheet h2{font-size:24px;line-height:1.18;margin-top:8px;clear:both;overflow-wrap:anywhere}',
+    '@media(max-width:520px){.sheet{padding-left:15px;padding-right:15px}#view h2{font-size:25px}.sheet h2{font-size:23px}}'
   ].join('\n');
   var style = document.createElement('style');
   style.id = 'eddu-enquadramento-global';

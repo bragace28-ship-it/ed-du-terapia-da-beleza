@@ -269,7 +269,7 @@ await checkAsync('importação: cria pendente com cliente/profissional/serviço 
   assert.equal(result.counts.created, 3); // 3 pedidos do salão; pessoal/aniversário/espelho fora
   assert.equal(result.counts.ignored, 3);
   const insert = sql.calls.find(c => c.q.includes('INSERT INTO public.appointments'));
-  assert.ok(insert.q.includes("'requested'") && insert.q.includes("'whatsapp-calendario'"));
+  assert.ok(insert.q.includes("'requested'") && !/appointments \([^)]*service_id/.test(insert.q));
   assert.ok(insert.q.includes('position('), 'dedupe atômico por chave do evento');
   const notes = insert.values.find(v => typeof v === 'string' && v.includes('[calendario-ia:'));
   const marker = parseCalendarMarker(notes);
