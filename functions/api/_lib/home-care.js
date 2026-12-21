@@ -94,6 +94,14 @@ export function clientSafeDocument(row) {
     safe.payload.risks_identified = (Array.isArray(payload.risks_identified) ? payload.risks_identified : [])
       .slice(0, 20).map((r) => str(r, 400)).filter(Boolean);
     safe.payload.professional_recommendation = str(payload.professional_recommendation, 1200);
+    // Termo processo químico v3: campos do consentimento também estruturados
+    // (o texto integral já os carrega; aqui vão p/ a cliente reler sem parse).
+    safe.payload.template = str(payload.template, 80);
+    safe.payload.chemical_history = str(payload.chemical_history, 2000);
+    safe.payload.allergies_health = str(payload.allergies_health, 2000);
+    safe.payload.strand_test = str(payload.strand_test, 400);
+    safe.payload.sensitivity_test = str(payload.sensitivity_test, 400);
+    safe.payload.professional_name = str(payload.professional_name, 160);
     safe.payload.text = str(payload.text, 20000);
     if (payload.signature && typeof payload.signature === 'object') {
       safe.payload.signature = {

@@ -119,10 +119,27 @@
         (status.folderConfigured ? ' (pasta das fotos configurada).' : ' — a pasta das fotos ainda não foi configurada, então vão para a raiz dessa conta.') + '</p></div>';
     }
     if (status && status.configured === false) {
-      return '<div class="card"><b>⚠️ Drive do salão ainda não está ligado.</b><p class="sub">Você pode salvar a anamnese normalmente: a foto escolhida fica <b>pendente na ficha</b>, visível, para enviar depois com um toque quando o Drive for ligado. Ela não some e ninguém finge que enviou.</p></div>';
+      return '<div class="card"><b>⚠️ Drive do salão ainda não está ligado.</b><p class="sub">Você pode salvar a anamnese normalmente: a foto escolhida fica <b>pendente na ficha</b>, visível, para enviar depois com um toque quando o Drive for ligado. Ela não some e ninguém finge que enviou.</p><button type="button" class="btn full" onclick="openSheet(\'driveConnection\')">☁️ Ver o passo a passo para ligar o Drive</button></div>';
     }
     return '<div class="card"><p class="sub">Não foi possível confirmar agora se o Drive do salão está ligado. Se o envio falhar, a foto fica pendente na ficha para tentar de novo.</p></div>';
   }
+
+  /* Coloração do dia: numeração completa 1.0–12.x, reflexos .0–.8 e
+     duplos, corretores/neutralizadores e oxidante (21/12). Salva na
+     fórmula privada como linha estruturada "Numeração: X.Y + …". */
+  var COLOR_HEIGHTS = [[1,'Preto'],[2,'Castanho escuríssimo'],[3,'Castanho escuro'],[4,'Castanho médio'],[5,'Castanho claro'],[6,'Loiro escuro'],[7,'Loiro médio'],[8,'Loiro claro'],[9,'Loiro claríssimo'],[10,'Loiro claríssimo especial'],[11,'Superclareador'],[12,'Superclareador especial']];
+  var COLOR_REFLEXES = [['0','Natural'],['1','Acinzentado'],['2','Irisado'],['3','Dourado'],['4','Acobreado'],['5','Acaju'],['6','Vermelho'],['7','Marrom'],['8','Pérola'],['11','Cinza intenso'],['22','Irisado intenso'],['33','Dourado intenso'],['44','Cobre intenso'],['66','Vermelho intenso'],['71','Marrom acinzentado'],['73','Marrom dourado'],['31','Dourado acinzentado'],['13','Cinza dourado']];
+  var COLOR_CORRECTORS = ['0.1 corretor cinza/azul','0.2 corretor irisado/violeta','0.3 corretor dourado/amarelo','0.4 corretor cobre/laranja','0.5 corretor acaju','0.6 corretor vermelho','0.7 corretor marrom','0.8 corretor pérola','0.11 neutralizador azul intenso','0.22 neutralizador violeta intenso','000 reforçador de clareamento','Tonalizante (sem amônia)','Descolorante/pó descolorante'];
+  function colorNumberSelectHtml() {
+    return '<select id="anamColorNumber"><option value="">Sem coloração hoje / não registrar</option>' +
+      COLOR_HEIGHTS.map(function (h) {
+        return '<optgroup label="' + h[0] + '.x — ' + esc(h[1]) + '">' + COLOR_REFLEXES.map(function (r) {
+          var n = h[0] + '.' + r[0];
+          return '<option value="' + n + '">' + n + ' — ' + esc(h[1]) + ' ' + esc(r[1].toLowerCase()) + '</option>';
+        }).join('') + '</optgroup>';
+      }).join('') + '</select>';
+  }
+  window.edduColorNumberSelectHtml = colorNumberSelectHtml;
 
   /* ---------- formulário da anamnese ---------- */
   function statusLabel(s){return ({confirmed:'Confirmado',confirmado:'Confirmado',requested:'Aguardando aprovação',rescheduled:'Reagendado',in_progress:'Em andamento',completed:'Concluído',cancelled:'Cancelado',canceled:'Cancelado',no_show:'Não compareceu',pending:'Pendente'})[String(s||'').toLowerCase()]||s;}
@@ -147,6 +164,8 @@
       '<p class="sub">Fica registrada no Neon, vinculada à ficha e ao histórico deste atendimento.</p>' +
       '<div id="anamDriveBanner"><div class="card"><p class="sub">Conferindo o Drive do salão…</p></div></div>' +
       '<label>Atendimento do dia</label><select id="anamAppointment">' + apptOptions + '</select>' +
+      '<button type="button" class="btn primary full" style="padding:18px;font-size:16px;font-weight:800;border-radius:16px;margin:12px 0 4px" onclick="window.EDDU_CONCEITO_FICHA_OPEN?window.EDDU_CONCEITO_FICHA_OPEN(\'conceitoAuraPro\',\'' + esc(c.id) + '\'):toast(\'Análise da Aura ainda carregando — tente de novo em instantes.\')">✦ Análise físico-química da Aura</button>' +
+      '<p class="sub" style="text-align:center;margin:0">Tricologia + estrutura + ficha + cards da cliente = resultado final</p>' +
       '<h3>👀 O que o cliente vê</h3>' +
       '<label>Nota para o cliente <span style="font-weight:400;color:#7b7180">(aparece no app dele, com as fotos antes/depois)</span></label>' +
       '<input id="anamObjective" placeholder="Resultado, cuidados em casa, próxima etapa…">' +
@@ -156,8 +175,13 @@
       '<textarea id="anamHairCondition" ' + area + ' placeholder="Textura, oleosidade, quebra, cor, comprimento, o que a cliente relatou…"></textarea>' +
       '<label>Análise profissional</label>' +
       '<textarea id="anamText" ' + area + ' placeholder="Avaliação técnica, observações e conduta"></textarea>' +
-      '<label>Cor / fórmula utilizada</label>' +
-      '<textarea id="anamFormula" ' + area + ' placeholder="Cor, tonalidade, fórmula, proporção, oxidante…"></textarea>' +
+      '<label>Coloração feita hoje — numeração (1.0 a 12.x, reflexos .0–.8 e duplos)</label>' + colorNumberSelectHtml() +
+      '<label>Corretor / neutralizador</label><select id="anamColorCorrector"><option value="">Nenhum</option>' +
+      COLOR_CORRECTORS.map(function (x) { return '<option>' + esc(x) + '</option>'; }).join('') + '</select>' +
+      '<label>Oxidante</label><select id="anamOxidant"><option value="">Não registrar</option>' +
+      ['6 vol (1,8%)','10 vol (3%)','20 vol (6%)','30 vol (9%)','40 vol (12%)'].map(function (x) { return '<option>' + esc(x) + '</option>'; }).join('') + '</select>' +
+      '<label>Cor / fórmula utilizada (detalhes)</label>' +
+      '<textarea id="anamFormula" ' + area + ' placeholder="Proporção, marca da tinta, tempo de pausa, observações…"></textarea>' +
       '<label>Anotações do profissional</label>' +
       '<textarea id="anamPrivate" ' + area + ' placeholder="Anotações internas"></textarea>' +
       '<div class="attach-box"><b>📷 Antes e depois deste atendimento</b>' +
@@ -251,7 +275,16 @@
         client_id: c.id,
         objective: objective,
         analysis: analysis,
-        private_formula: (document.getElementById('anamFormula') || {}).value || '',
+        private_formula: (function () {
+          var numEl = document.getElementById('anamColorNumber');
+          var corrEl = document.getElementById('anamColorCorrector');
+          var oxEl = document.getElementById('anamOxidant');
+          var detail = ((document.getElementById('anamFormula') || {}).value || '').trim();
+          var line = numEl && numEl.value
+            ? 'Numeração: ' + numEl.value + (corrEl && corrEl.value ? ' + ' + corrEl.value : '') + (oxEl && oxEl.value ? ' · oxidante ' + oxEl.value : '')
+            : '';
+          return [line, detail].filter(Boolean).join('\n');
+        })(),
         private_notes: (document.getElementById('anamPrivate') || {}).value || '',
         files: refs
       });
@@ -487,4 +520,97 @@
         : 'Não foi possível enviar agora: ' + msg + '. A pendência continua na galeria.');
     }
   };
+
+  /* ---------- ligações: Google Drive (fotos/vídeos) ----------
+     Caminho pronto no app, estado honesto: quem diz "ligado" é só o
+     backend (GET /api/drive/photo-upload -> configured:true). Sem isso,
+     a tela mostra o passo exato do Carlos (OAuth uma única vez) e nunca
+     finge ligação. Segredo nunca passa pelo chat nem por esta tela:
+     vai direto do painel do Google para o painel da Cloudflare. */
+  var DRIVE_CONNECTION_STEPS = [
+    '1. Na conta Google DO SALÃO (a que vai guardar as fotos), abra drive.google.com e crie a pasta “ED & DU — Fotos das clientes”. Abra a pasta e copie o trecho final do endereço, depois de /folders/ — esse é o GOOGLE_DRIVE_FOLDER_ID.',
+    '2. Abra console.cloud.google.com com a mesma conta e crie um projeto (ex.: “ED & DU Drive”). Ativar a API do Drive e criar a credencial OAuth não pede cartão nem plano pago: é o caminho gratuito do Google para ligar o Drive; o espaço usado é o da conta do salão.',
+    '3. No projeto: APIs e serviços → Biblioteca → procure “Google Drive API” → Ativar.',
+    '4. APIs e serviços → Tela de consentimento OAuth → Externo → nome do app “ED & DU”, e-mail de suporte da conta do salão → Salvar. Depois clique em Publicar app / Em produção: se ficar em “Teste”, o Google faz a autorização expirar em cerca de 7 dias e as fotos param de subir.',
+    '5. APIs e serviços → Credenciais → Criar credenciais → ID do cliente OAuth → tipo “Aplicativo da Web” → em URIs de redirecionamento autorizados adicione exatamente: https://developers.google.com/oauthplayground → Criar. Guarde o Client ID e o Client Secret que o Google mostra (não mande no chat).',
+    '6. Abra developers.google.com/oauthplayground → engrenagem (canto superior direito) → marque “Use your own OAuth credentials” → cole o Client ID e o Client Secret do passo 5.',
+    '7. Ainda no OAuth Playground, no campo de escopo da esquerda cole exatamente https://www.googleapis.com/auth/drive → Authorize APIs → entre com a conta Google do salão e aceite. O escopo é o do Drive porque a pasta foi criada à mão no passo 1 e o app precisa gravar nela e baixar a foto depois. Se aparecer aviso de app não verificado, é o seu próprio projeto: Avançado → Acessar ED & DU.',
+    '8. Clique em “Exchange authorization code for tokens” e copie o Refresh token que aparece. Ele é a chave permanente do app no Drive: não mande no chat, não cole em documento compartilhado.',
+    '9. Na Cloudflare: Workers & Pages → projeto ed-du-terapia-da-beleza → Settings → Variables and Secrets → ambiente Production → adicione GOOGLE_DRIVE_CLIENT_ID, GOOGLE_DRIVE_CLIENT_SECRET (como Secret), GOOGLE_DRIVE_REFRESH_TOKEN (como Secret) e GOOGLE_DRIVE_FOLDER_ID (o do passo 1) → Save e faça um novo deploy (Deployments → Retry deployment ou próximo deploy) para valer.',
+    '10. Volte aqui (Configurações → Ligações → Google Drive) e toque em “Conferir agora”: tem que dizer “Drive ligado”. Depois abra uma anamnese com foto pendente na ficha e toque em enviar — foto/vídeo sobem para a pasta do passo 1 e a pendência some da ficha.'
+  ];
+  window.edduDriveConnectionSteps = DRIVE_CONNECTION_STEPS;
+
+  function driveConnectionHtml(status) {
+    var head;
+    if (status && status.configured === true) {
+      head = '<div class="card"><b>☁️ Drive ligado.</b><p class="sub">O servidor confirmou as credenciais do Drive' +
+        (status.folderConfigured ? ' e a pasta das fotos está configurada.' : ', mas a pasta das fotos (GOOGLE_DRIVE_FOLDER_ID) ainda não foi configurada — as mídias vão para a raiz da conta do salão.') +
+        ' Fotos antes/depois e vídeos da anamnese sobem para essa conta; no Neon fica só a referência.</p></div>';
+    } else if (status && status.configured === false) {
+      head = '<div class="card"><b>⚠️ Drive ainda NÃO está ligado.</b><p class="sub">Ninguém está fingindo ligação: sem o OAuth abaixo, foto/vídeo escolhido fica <b>pendente na ficha</b> da cliente, visível, para enviar com um toque depois que ligar. Faça o passo a passo uma única vez:</p></div>';
+    } else {
+      head = '<div class="card"><p class="sub">Conferindo com o servidor se o Drive está ligado…</p></div>';
+    }
+    var steps = DRIVE_CONNECTION_STEPS.map(function (step) {
+      return '<div class="card" style="margin:8px 0"><p class="sub" style="margin:0">' + esc(step) + '</p></div>';
+    }).join('');
+    return '<h2>Ligações — Google Drive</h2>' +
+      '<p class="sub">Fotos antes/depois e vídeos das clientes no Drive da conta do salão. O app já sabe enviar, baixar e guardar a pendência; falta só a autorização única do Google (OAuth) e as variáveis na Cloudflare.</p>' +
+      '<div id="edduDriveConnStatus">' + head + '</div>' +
+      '<button type="button" class="btn primary full" onclick="window.edduDriveCheckNow&&window.edduDriveCheckNow()">↻ Conferir agora se ligou</button>' +
+      '<h3>Passo a passo do Carlos (uma vez só)</h3>' + steps +
+      '<div class="card"><b>Nomes exatos das variáveis (Cloudflare → Production)</b>' +
+      '<p class="sub">GOOGLE_DRIVE_CLIENT_ID<br>GOOGLE_DRIVE_CLIENT_SECRET (Secret)<br>GOOGLE_DRIVE_REFRESH_TOKEN (Secret)<br>GOOGLE_DRIVE_FOLDER_ID</p>' +
+      '<button type="button" class="btn full" onclick="window.edduDriveCopyVars&&window.edduDriveCopyVars()">Copiar os nomes das variáveis</button>' +
+      '<p class="sub">Segredo nunca vai no chat: do painel do Google direto para o painel da Cloudflare, no projeto <b>ed-du-terapia-da-beleza</b> (não no projeto antigo de teste).</p></div>' +
+      '<button type="button" class="btn full" onclick="openSheet(\'settings\')">← Configurações</button>';
+  }
+  window.edduDriveConnectionHtml = driveConnectionHtml;
+  window.edduDriveCheckNow = function () {
+    var host = document.getElementById('edduDriveConnStatus');
+    if (host) host.innerHTML = '<div class="card"><p class="sub">Conferindo com o servidor se o Drive está ligado…</p></div>';
+    return driveStatus().then(function (status) {
+      var el = document.getElementById('edduDriveConnStatus');
+      if (el) {
+        var tmp = document.createElement('div');
+        tmp.innerHTML = driveConnectionHtml(status);
+        var fresh = tmp.querySelector('#edduDriveConnStatus');
+        if (fresh) el.innerHTML = fresh.innerHTML;
+      }
+      say(status && status.configured === true ? 'Drive ligado ✓'
+        : status && status.configured === false ? 'Drive ainda não está ligado — siga o passo a passo.'
+        : 'Não consegui confirmar o estado do Drive agora.');
+      return status;
+    });
+  };
+  window.edduDriveCopyVars = function () {
+    var text = 'GOOGLE_DRIVE_CLIENT_ID\nGOOGLE_DRIVE_CLIENT_SECRET\nGOOGLE_DRIVE_REFRESH_TOKEN\nGOOGLE_DRIVE_FOLDER_ID';
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () { say('Nomes das variáveis copiados.'); },
+        function () { say('Não consegui copiar — os nomes estão escritos na tela.'); });
+    } else say('Não consegui copiar — os nomes estão escritos na tela.');
+  };
+
+  function installDriveConnection() {
+    if (!window.views || window.views.__edduDriveConnectionInstalled) return;
+    window.views.__edduDriveConnectionInstalled = true;
+    window.views.driveConnection = function () {
+      setTimeout(function () { if (window.edduDriveCheckNow) window.edduDriveCheckNow(); }, 60);
+      return driveConnectionHtml(null);
+    };
+    var priorSettings = window.views.settings;
+    if (typeof priorSettings === 'function') {
+      window.views.settings = function () {
+        var html = String(priorSettings.apply(this, arguments));
+        if (String(window.__EDDU_USER_ROLE || '').toLowerCase() === 'client') return html;
+        if (html.indexOf('driveConnection') >= 0) return html;
+        return html + '<div class="option" onclick="openSheet(\'driveConnection\')" style="cursor:pointer"><span><b>Ligações — Google Drive (fotos/vídeos)</b><small>Estado real + passo a passo OAuth para ligar</small></span>›</div>';
+      };
+    }
+  }
+  installDriveConnection();
+  if (typeof document !== 'undefined' && document.addEventListener) {
+    document.addEventListener('DOMContentLoaded', installDriveConnection);
+  }
 })();

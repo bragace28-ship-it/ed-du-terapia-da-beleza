@@ -73,7 +73,9 @@
     return {
       code: String(input.code || '').trim().toUpperCase(),
       title: benefit.title,
-      value: null,
+      /* Benefício é serviço, sem valor em dinheiro: 0 explícito, nunca
+         null (coluna pode ser NOT NULL no banco real). */
+      value: 0,
       status: 'Disponível',
       metadata: {
         source: 'referral',
@@ -174,6 +176,7 @@
   /* ---------- estado da tela ---------- */
   var referralError = '';
   var referralNotice = '';
+  var lastGift = null; /* {code,title,referralId,referredName} p/ mostrar o código gerado */
   var couponError = '';
   var couponNotice = '';
   var busy = false;
@@ -217,23 +220,35 @@
       '<p class="sub">Registros reais do Neon. Quem indica recebe <b>+' + REFERRAL_POINTS +
       ' pontos</b> somente após o uso do benefício e o fechamento do serviço, validados aqui.</p>' +
       errorCard(referralError) + noticeCard(referralNotice) +
+      (lastGift
+        ? '<div class="card" role="status" style="border:2px solid #c9a75e;background:#fffdf5">' +
+          '<h3>Gift Card gerado no Neon</h3>' +
+          '<p>' + esc(lastGift.title) + ' para <b>' + esc(lastGift.referredName) + '</b></p>' +
+          '<p style="font-size:22px;font-weight:800;letter-spacing:1px;color:#6e21b2">' + esc(lastGift.code) + '</p>' +
+          '<div class="action-row">' +
+          '<button type="button" class="btn" data-eddu-gift-copy="' + esc(lastGift.code) + '">Copiar código</button>' +
+          (lastGift.referralId
+            ? '<button type="button" class="btn primary" data-eddu-ref-share="' + esc(lastGift.referralId) + '">Enviar pelo WhatsApp</button>'
+            : '') +
+          '</div></div>'
+        : '') +
       '<div class="metric-grid">' +
       '<div class="metric"><b>' + list.length + '</b><small>Total de indicações</small></div>' +
       '<div class="metric warn"><b>' + pending.length + '</b><small>Pendentes</small></div>' +
       '<div class="metric good"><b>' + validated.length + '</b><small>Validadas</small></div>' +
       '</div>' +
-      '<div class="card"><h3>Nova indicação</h3>' +
-      '<label>Cliente que indica (para creditar os pontos)</label>' +
-      '<select id="edduRefFrom"><option value="">Selecione a cliente cadastrada</option>' +
+      '<div class="card"><h3>Nova indicação / gerar Gift Card</h3>' +
+      '<label>Cliente que indica (opcional — para creditar os pontos)</label>' +
+      '<select id="edduRefFrom"><option value="">Sem indicador vinculado (vincula depois)</option>' +
       clients.map(function (c) { return '<option value="' + esc(c.id) + '">' + esc(c.name || c.nome || '') + '</option>'; }).join('') +
       '</select>' +
-      (clients.length ? '' : '<p class="sub">Nenhuma cliente cadastrada no Neon ainda — cadastre a cliente antes de registrar a indicação dela.</p>') +
+      '<p class="sub">O Gift Card gera mesmo sem indicador. Os +' + REFERRAL_POINTS + ' pontos só creditam quando houver cliente indicadora vinculada na validação.</p>' +
       '<label>Nome e sobrenome da pessoa indicada</label><input id="edduRefTo" placeholder="Nome e sobrenome">' +
       '<label>WhatsApp da pessoa indicada</label><input id="edduRefPhone" placeholder="(11) 99999-9999" inputmode="tel">' +
       '<label>Benefício</label><select id="edduRefGift">' +
       '<option value="corte">Gift Card Corte de Cabelo</option>' +
       '<option value="bio">Gift Card Bio Nutrição</option></select>' +
-      '<button type="button" class="btn primary full" data-eddu-ref-create="1">Registrar no Neon e preparar WhatsApp</button>' +
+      '<button type="button" class="btn primary full" data-eddu-ref-create="1">Gerar Gift Card no Neon</button>' +
       '</div>' +
       '<h3>Indicações pendentes</h3>';
     if (!pending.length) {
@@ -248,6 +263,12 @@
           ' → ' + esc(r.referred_name || '') + '</h3>' +
           '<p>' + esc(gift ? gift.title : 'Gift Card') + (gift ? ' · Código: <b>' + esc(gift.code) + '</b>' : '') + '</p>' +
           '<p>WhatsApp: ' + esc(r.referred_phone || '—') + '</p>' +
+          (!r.referrer_client_id
+            ? '<label>Vincular cliente indicadora (para os pontos)</label>' +
+              '<select id="edduRefLink-' + esc(r.id) + '"><option value="">Selecione a cliente cadastrada</option>' +
+              clients.map(function (c) { return '<option value="' + esc(c.id) + '">' + esc(c.name || c.nome || '') + '</option>'; }).join('') +
+              '</select>'
+            : '') +
           '<div class="action-row">' +
           '<button type="button" class="btn" data-eddu-ref-share="' + esc(r.id) + '">Reenviar WhatsApp</button>' +
           '<button type="button" class="btn primary" data-eddu-ref-validate="' + esc(r.id) + '">Validar uso + ' + REFERRAL_POINTS + ' pontos</button>' +
@@ -392,23 +413,29 @@
     window.open((wa ? 'https://wa.me/' + wa : 'https://wa.me/') + '?text=' + encodeURIComponent(msg), '_blank', 'noopener');
   }
 
+  function isDuplicateCodeError(e) {
+    return /unique|duplicate|already exists|23505|gift_cards_code/i.test(String((e && e.message) || e || ''));
+  }
   async function createReferral() {
     var get = function (id) { var el = document.getElementById(id); return el ? el.value : ''; };
+    /* Correção 21/12/2026: gerar Gift Card NÃO trava sem cliente
+       indicadora selecionada. Indicador é opcional na geração (vincula
+       na validação, para os pontos); nome + WhatsApp da pessoa
+       indicada continuam obrigatórios e validados antes de gravar. */
     var referrerId = get('edduRefFrom');
-    if (!UUID.test(referrerId)) {
-      throw new Error('Selecione a cliente que indica (cadastro real do Neon) para os pontos caírem na conta certa.');
-    }
     var gift = get('edduRefGift') || 'corte';
     var input = {
-      referrer_client_id: referrerId,
-      referrer_name: clientName(referrerId),
+      referrer_client_id: UUID.test(referrerId) ? referrerId : null,
+      referrer_name: UUID.test(referrerId) ? clientName(referrerId) : '',
       referred_name: get('edduRefTo'),
       referred_phone: get('edduRefPhone'),
       gift: gift
     };
     buildReferralPayload(input); /* valida nome/telefone antes de gravar qualquer coisa */
     var db = api();
-    await reloadReferrals();
+    /* Recarregar é só para evitar código repetido: se a leitura falhar,
+       a geração ainda tenta e o erro real (se houver) é o da gravação. */
+    try { await reloadReferrals(); } catch (_) {}
     var giftRow = null;
     var lastError = null;
     for (var attempt = 0; attempt < 5 && !giftRow; attempt++) {
@@ -416,11 +443,16 @@
       if (rows('giftCards').some(function (g) { return String(g.code || '').toUpperCase() === code; })) continue;
       try {
         giftRow = await db.insert('gift_cards', buildGiftCardPayload(Object.assign({}, input, { code: code })));
-      } catch (e) { lastError = e; }
+      } catch (e) {
+        lastError = e;
+        /* Só código duplicado merece nova tentativa; outro erro
+           (permissão, banco, rede) aparece na tela na hora, real. */
+        if (!isDuplicateCodeError(e)) break;
+      }
     }
     if (!giftRow || !giftRow.id) {
-      throw new Error('O Neon não confirmou a gravação do Gift Card' +
-        (lastError ? ': ' + String(lastError.message || lastError) : '.'));
+      throw new Error('Não foi possível gerar o Gift Card no Neon' +
+        (lastError ? ': ' + String(lastError.message || lastError) : '. Tente de novo.'));
     }
     var referral;
     try {
@@ -431,11 +463,18 @@
         String((e && e.message) || e) + '). O Gift Card foi cancelado; tente de novo.');
     }
     if (!referral || !referral.id) throw new Error('O Neon não confirmou a gravação da indicação.');
-    await reloadReferrals();
-    referralNotice = 'Indicação registrada no Neon: ' + referral.referred_name +
-      ' (código ' + giftRow.code + '). O WhatsApp foi preparado para envio.';
-    say('Indicação registrada no Neon.');
-    shareReferralWhatsApp(referral, giftRow);
+    lastGift = {
+      code: giftRow.code, title: giftRow.title || (BENEFITS[gift] || BENEFITS.corte).title,
+      referralId: referral.id, referredName: referral.referred_name || input.referred_name
+    };
+    /* Já gravou: recarregar a lista não pode transformar sucesso em erro. */
+    try { await reloadReferrals(); } catch (_) {}
+    referralNotice = 'Gift Card gerado no Neon para ' + lastGift.referredName +
+      ' — código ' + giftRow.code + '. Toque em "Enviar pelo WhatsApp" para mandar à pessoa indicada.';
+    say(referralNotice);
+    /* Sem window.open automático após espera de rede: no celular o
+       navegador bloqueia popup fora do toque e parecia que não gerou.
+       O envio é o botão do cartão de sucesso, no toque da pessoa. */
   }
 
   async function validateReferral(id) {
@@ -447,7 +486,16 @@
       throw new Error('Esta indicação já foi validada; os ' + REFERRAL_POINTS + ' pontos não são creditados de novo.');
     }
     if (!UUID.test(String(referral.referrer_client_id || ''))) {
-      throw new Error('Esta indicação não tem cliente indicadora vinculada; vincule a cliente antes de creditar pontos.');
+      var linkEl = document.getElementById('edduRefLink-' + referral.id);
+      var linkId = linkEl ? linkEl.value : '';
+      if (!UUID.test(linkId)) {
+        throw new Error('Selecione a cliente indicadora no campo "Vincular cliente indicadora" desta indicação para creditar os pontos.');
+      }
+      var linked = await db.update('referrals', referral.id, { referrer_client_id: linkId });
+      if (!linked || linked.referrer_client_id !== linkId) {
+        throw new Error('O Neon não confirmou o vínculo da cliente indicadora.');
+      }
+      referral = linked;
     }
     await Promise.all([
       db.get('loyalty_accounts', { limit: 500 }),
@@ -623,7 +671,7 @@
     document.addEventListener('DOMContentLoaded', installViews);
     document.addEventListener('click', async function (event) {
       var t = event.target && event.target.closest
-        ? event.target.closest('[data-eddu-ref-create],[data-eddu-ref-validate],[data-eddu-ref-share],[data-eddu-ref-client-send],[data-eddu-coupon-create],[data-eddu-coupon-toggle],[data-eddu-coupon-share],[data-eddu-coupon-copy]')
+        ? event.target.closest('[data-eddu-ref-create],[data-eddu-ref-validate],[data-eddu-ref-share],[data-eddu-gift-copy],[data-eddu-ref-client-send],[data-eddu-coupon-create],[data-eddu-coupon-toggle],[data-eddu-coupon-share],[data-eddu-coupon-copy]')
         : null;
       if (!t || busy) return;
       event.preventDefault();
@@ -641,6 +689,10 @@
           var referral = rows('referrals').filter(function (r) { return r.id === t.getAttribute('data-eddu-ref-share'); })[0];
           if (!referral) throw new Error('Indicação não encontrada na lista carregada. Recarregue a tela.');
           shareReferralWhatsApp(referral, giftCardOf(referral));
+        } else if (t.hasAttribute('data-eddu-gift-copy')) {
+          var giftCode = t.getAttribute('data-eddu-gift-copy');
+          if (navigator.clipboard && navigator.clipboard.writeText) await navigator.clipboard.writeText(giftCode);
+          say('Código copiado: ' + giftCode);
         } else if (t.hasAttribute('data-eddu-ref-client-send')) {
           referralError = ''; referralNotice = '';
           clientSendReferral();
@@ -666,6 +718,10 @@
             t.hasAttribute('data-eddu-coupon-share')) {
           couponError = message;
           refreshView('[data-eddu-coupons]', couponsHtml());
+        } else if (t.hasAttribute('data-eddu-gift-copy')) {
+          var giftCode = t.getAttribute('data-eddu-gift-copy');
+          if (navigator.clipboard && navigator.clipboard.writeText) await navigator.clipboard.writeText(giftCode);
+          say('Código copiado: ' + giftCode);
         } else if (t.hasAttribute('data-eddu-ref-client-send')) {
           referralError = message;
           refreshView('[data-eddu-client-referral]', clientReferralHtml());
@@ -694,6 +750,7 @@
     couponStatus: couponStatus,
     discountForCoupon: discountForCoupon,
     validateCouponRow: validateCouponRow,
+    isDuplicateCodeError: isDuplicateCodeError,
     referralsHtml: referralsHtml,
     clientReferralHtml: clientReferralHtml,
     couponsHtml: couponsHtml

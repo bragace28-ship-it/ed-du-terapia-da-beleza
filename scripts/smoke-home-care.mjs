@@ -105,4 +105,30 @@ ok(portal.includes('data.terms=Array.isArray(payload.documents)'), 'portal carre
 ok(source.includes("insert('terms'") && source.includes('edduOpenHomeCare') && source.includes('wa.me/55'), 'grava em terms + WhatsApp');
 ok(!/localStorage|sessionStorage/.test(source), 'sem persistência local como banco');
 
+
+// Termo processo químico v3 (21/12): consentimento informado completo
+const term3 = HC.buildTermPayload({
+  clientName: 'Cliente Teste Silva', procedure: 'descoloração + coloração',
+  risks: ['fio fraco nas pontas'], recommendation: 'recuperar 1 mês antes',
+  chemicalHistory: 'progressiva em casa há 6 meses', allergies: 'sem alergia conhecida',
+  strandTest: 'Aprovado com ressalva — resistiu, mas exige cautela/etapas',
+  sensitivityTest: 'Feito — sem reação no período observado', professionalName: 'Edgard'
+});
+ok(term3.version === 3 && term3.template === 'responsibility_chemical_v3', 'termo v3 processo químico');
+for (const frag of ['PROCESSO QUÍMICO CAPILAR','CONSENTIMENTO INFORMADO','Código de Defesa do Consumidor','art. 6º','dever de informação',
+  'TESTE DE MECHA','Aprovado com ressalva','HISTÓRICO QUÍMICO DECLARADO','progressiva em casa há 6 meses',
+  'ALERGIA, SAÚDE','sem alergia conhecida','corte químico','RISCO COMPARTILHADO','quer realizar o procedimento assim mesmo',
+  'assume a responsabilidade','NÃO é renúncia genérica','arts. 14, 20, 25 e 51','LGPD','não autoriza publicar imagem',
+  'imprimir/salvar em PDF','foro do domicílio da consumidora','revisado por advogado','não é parecer jurídico','ASSINATURA'])
+  ok(term3.text.includes(frag), 'termo v3: ' + frag);
+ok(term3.text.length > 4000 && term3.text.length < 20000, 'termo v3 completo e dentro do limite do servidor (' + term3.text.length + ')');
+ok(validateDocumentPayload({ client_id: 'c1', payload: term3 }) === null, 'termo v3 válido no servidor');
+const safe3 = clientSafeDocument({ id: 'd3', client_id: 'c1', payload: term3 });
+ok(safe3.payload.strand_test.includes('ressalva') && safe3.payload.chemical_history.includes('progressiva') &&
+   safe3.payload.allergies_health.includes('alergia') && safe3.payload.professional_name === 'Edgard',
+   'cliente recebe campos do consentimento estruturados');
+ok(HC.termWhatsAppText(term3).includes('teste de mecha') && HC.termWhatsAppText(term3).includes('PDF'), 'WhatsApp termo v3: mecha + PDF');
+for (const frag of ['edduTermChemicalHistory','edduTermAllergies','edduTermStrandTest','edduTermSensitivityTest','edduTermProfessional','data-eddu-print-doc'])
+  ok(source.includes(frag), 'formulário termo: ' + frag);
+
 console.log(`smoke-home-care: PASS (${n} checks)`);

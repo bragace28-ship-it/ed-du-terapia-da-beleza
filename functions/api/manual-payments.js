@@ -1,9 +1,10 @@
 import { neon } from '@neondatabase/serverless';
 import { getNeonAuthUser } from './_lib/neon-jwt.js';
-import { MANUAL_KINDS, isManualLinkKind, manualMoney, parseManualAmountInput, validateManualLink, manualConfirmOutcome } from './_lib/manual-payment.js';
+import { MANUAL_KINDS, isManualLinkKind, isManualBankKind, manualMoney, parseManualAmountInput, validateManualLink, manualConfirmOutcome } from './_lib/manual-payment.js';
 import { manualBankRanking } from './_lib/gateway-rates.js';
 
-// Bancos manuais — PagBank/Nubank/PicPay (link colado) e dinheiro (balcão).
+// Bancos manuais — SÓ PagBank maquininha física, Nubank link/Tap,
+// PicPay link/Tap e dinheiro (balcão). Nada além na cobrança.
 // Decisão do Carlos (15/12/2026): cobrança só nesses três bancos, sem
 // gateway automático. O link é gerado no app do banco escolhido, colado aqui
 // e enviado ao cliente como checkout (app do cliente via notifications +
@@ -54,7 +55,7 @@ export async function onRequestGet({request,env}){
 
 async function createManual({sql,auth,user,body,request}){
  const kind=clean(body.kind).toLowerCase(),spec=MANUAL_KINDS[kind];
- if(!spec)return json({ok:false,error:'Forma de cobrança inválida. Escolha PagBank, Nubank, PicPay ou dinheiro.'},400);
+ if(!spec)return json({ok:false,error:'Forma de cobrança inválida. Escolha PagBank maquininha, Nubank link/Tap, PicPay link/Tap ou dinheiro.'},400);
  const commandId=clean(body.commandId||body.command_id);
  if(!UUID.test(commandId))return json({ok:false,error:'COMMAND_ID_INVALID',message:'Comanda não identificada. Abra a comanda e tente de novo.'},400);
  const amount=manualMoney(parseManualAmountInput(body.amount));
@@ -76,7 +77,7 @@ async function createManual({sql,auth,user,body,request}){
  // Taxa: dinheiro não tem taxa; banco manual usa o cadastro oficial de
  // taxas (mesma linha do ranking). Pendente/incompleta fica sem líquido
  // inventado — nunca presumir percentual.
- const rankRow=isManualLinkKind(kind)?manualBankRanking(amount,chargeMethod,installments).find(r=>r.gateway===spec.bank):null;
+ const rankRow=isManualBankKind(kind)?manualBankRanking(amount,chargeMethod,installments).find(r=>r.kind===kind):null;
  const feeEstimate=kind==='cash'
   ?{fee_known:true,fee_percent:0,fee_amount:0,net_amount:amount,fee_source:'cash_no_fee',rate_status:'confirmada'}
   :rankRow&&rankRow.fee_known
@@ -88,6 +89,10 @@ async function createManual({sql,auth,user,body,request}){
   SELECT * FROM public.payments
   WHERE command_id=${commandId} AND metadata->>'manual'='true' AND upper(status)=ANY(${PENDING_STATUSES})
   ORDER BY created_at DESC LIMIT 1`;
+ // Kind legado (pagbank_link) só reenvia/corrige cobrança já pendente;
+ // cobrança nova é só maquininha PagBank / link ou Tap Nubank e PicPay.
+ if(spec.legacy&&!(pending.length&&pending[0].metadata?.kind===kind))
+  return json({ok:false,error:'PagBank por link saiu da cobrança. Use a maquininha física do PagBank, ou link/Tap do Nubank ou do PicPay.'},400);
  if(pending.length){
   const existing=pending[0];
   if(existing.metadata?.kind!==kind)return json({ok:false,error:'MANUAL_PAYMENT_PENDING_EXISTS',message:'Já existe um '+(existing.metadata?.label||'pagamento manual')+' aguardando confirmação nesta comanda. Confirme ou cancele antes de trocar a forma.',payment:existing},409);
@@ -126,7 +131,7 @@ async function createManual({sql,auth,user,body,request}){
    i.amount,'pending','service_payment',jsonb_build_object('payment_id',i.id,'idempotency_key',$7,'gateway',i.gateway,'manual',true,'kind',$12),$13
   FROM ins i WHERE NOT EXISTS(SELECT 1 FROM public.financial_transactions f WHERE f.metadata->>'payment_id'=i.id::text AND f.status<>'divergence')
   RETURNING id
-) ), notify AS (
+), notify AS (
   INSERT INTO public.notifications(user_id,type,title,message,metadata)
   SELECT cl.user_id,'payment_request','Nova comanda para pagamento',
    'Uma comanda foi enviada para pagamento no aplicativo ED & DU.',

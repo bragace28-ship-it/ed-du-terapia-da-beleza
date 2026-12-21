@@ -88,6 +88,7 @@ const validationFiles=[
   'master/runtime-agenda-aprovacoes.js',
   'master/runtime-enquadramento-global.js',
   'master/runtime-auditoria-modulos.js',
+  'master/runtime-orcamento-pdf.js',
   'master/runtime-conceito-completo.js',
   'functions/api/webhooks/asaas.js',
   'functions/api/webhooks/pagbank.js',
@@ -168,6 +169,7 @@ const runtimeFiles=[
   'master/runtime-varredura-a.js',
   'master/runtime-enquadramento-global.js',
   'master/runtime-auditoria-modulos.js',
+  'master/runtime-orcamento-pdf.js',
   'master/runtime-conceito-completo.js'
 ];
 const runtimeBlocks=[];

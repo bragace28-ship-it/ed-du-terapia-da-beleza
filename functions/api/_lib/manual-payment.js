@@ -15,7 +15,7 @@
 
 export const MANUAL_BANKS = {
   pagbank: {
-    bank: 'PagBank', kind: 'pagbank_link', androidPackage: 'br.com.uol.ps.myaccount',
+    bank: 'PagBank', kind: 'pagbank_maquininha', androidPackage: 'br.com.uol.ps.myaccount',
     knownHosts: ['pagbank.com.br', 'pagseguro.com.br', 'pagseguro.uol.com.br'],
     instruction: 'No app do PagBank, abra a área de vendas/cobranças, gere um link de pagamento com o valor da comanda, copie o link e volte para cá para colar.'
   },
@@ -31,15 +31,26 @@ export const MANUAL_BANKS = {
   }
 };
 
+/* Cobrança da comanda — SÓ estas modalidades (Carlos, 21/12/2026):
+   PagBank = maquininha física; Nubank = link ou Tap; PicPay = link ou
+   Tap; + dinheiro no balcão. Nada além. pagbank_link fica só como
+   legado para confirmar/cancelar/reenviar cobrança já pendente. */
 export const MANUAL_KINDS = {
-  pagbank_link: { gateway: 'PagBank (manual)', method: 'MANUAL_LINK', label: 'PagBank (link manual)', bank: 'PagBank', bankKey: 'pagbank' },
-  nubank_link: { gateway: 'Nubank (manual)', method: 'MANUAL_LINK', label: 'Nubank (link manual)', bank: 'Nubank', bankKey: 'nubank' },
-  picpay_link: { gateway: 'PicPay (manual)', method: 'MANUAL_LINK', label: 'PicPay (link manual)', bank: 'PicPay', bankKey: 'picpay' },
-  cash: { gateway: 'Dinheiro (manual)', method: 'CASH', label: 'PDV dinheiro', bank: null, bankKey: null }
+  pagbank_maquininha: { gateway: 'PagBank (maquininha)', method: 'MANUAL_MAQUININHA', label: 'PagBank — maquininha física', bank: 'PagBank', bankKey: 'pagbank', modality: 'maquininha', presential: true },
+  nubank_link: { gateway: 'Nubank (manual)', method: 'MANUAL_LINK', label: 'Nubank — link de pagamento', bank: 'Nubank', bankKey: 'nubank', modality: 'link', presential: false },
+  nubank_tap: { gateway: 'Nubank (Tap)', method: 'MANUAL_TAP', label: 'Nubank — Tap (aproximação)', bank: 'Nubank', bankKey: 'nubank', modality: 'tap', presential: true },
+  picpay_link: { gateway: 'PicPay (manual)', method: 'MANUAL_LINK', label: 'PicPay — link de pagamento', bank: 'PicPay', bankKey: 'picpay', modality: 'link', presential: false },
+  picpay_tap: { gateway: 'PicPay (Tap)', method: 'MANUAL_TAP', label: 'PicPay — Tap (aproximação)', bank: 'PicPay', bankKey: 'picpay', modality: 'tap', presential: true },
+  cash: { gateway: 'Dinheiro (manual)', method: 'CASH', label: 'PDV dinheiro', bank: null, bankKey: null, modality: 'cash', presential: true },
+  pagbank_link: { gateway: 'PagBank (manual)', method: 'MANUAL_LINK', label: 'PagBank (link manual)', bank: 'PagBank', bankKey: 'pagbank', modality: 'link', presential: false, legacy: true }
 };
+export const CHARGEABLE_MANUAL_KINDS = ['pagbank_maquininha','nubank_link','nubank_tap','picpay_link','picpay_tap','cash'];
 
 export function isManualLinkKind(kind) {
-  return Object.prototype.hasOwnProperty.call(MANUAL_KINDS, kind) && kind !== 'cash';
+  return MANUAL_KINDS[kind]?.modality === 'link';
+}
+export function isManualBankKind(kind) {
+  return !!MANUAL_KINDS[kind]?.bank;
 }
 
 /* Abrir o app do banco: no Android dá para tentar abrir o app instalado

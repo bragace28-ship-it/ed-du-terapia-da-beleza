@@ -58,6 +58,7 @@ const runtimeFiles=[
   'master/runtime-home-care.js',
   'master/runtime-enquadramento-global.js',
   'master/runtime-auditoria-modulos.js',
+  'master/runtime-orcamento-pdf.js',
   'master/runtime-conceito-completo.js',
   'master/runtime-varredura-a.js'
 ];

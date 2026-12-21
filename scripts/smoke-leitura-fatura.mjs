@@ -101,9 +101,9 @@ check('divergente: 1 lançamento só, sem inventar', divergente.purchases.length
 check('divergente: divergência -300 exposta', eq(divergente.divergence, -300), String(divergente.divergence));
 
 /* Conferência na tela + trava de confirmação com divergência. */
-check('revisão: aviso forte de soma que não fecha', ocrSource.includes('A soma NÃO fecha com o total da fatura. Não confirme sem corrigir'));
+check('revisão: aviso forte de soma que não fecha', ocrSource.includes('A soma NÃO fecha com o total da fatura — a confirmação fica travada'));
 check('revisão: linhas ignoradas avisadas', ocrSource.includes('linha(s) de resumo, avisos e textos da fatura foram ignoradas'));
-check('confirmar: trava com divergência', ocrSource.includes('forceDivergence') && ocrSource.includes('Lançar mesmo assim com divergência'));
+check('confirmar: trava com divergência, sem forçar', ocrSource.includes('Nada foi lançado. Corrija os lançamentos') && !ocrSource.includes('Lançar mesmo assim com divergência'));
 check('senha do PDF continua só no aparelho', ocrSource.includes('options.password=pdfPassword') && ocrSource.includes("passwordEl.value=''"));
 
 /* Botão Assistente acima da barra inferior de 142px (390px: nada coberto). */

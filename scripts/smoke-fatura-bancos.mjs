@@ -119,13 +119,13 @@ assertBank('itau', parse([
 ].join('\n'), 'fatura-itau-teste.pdf'),
   { bank: 'Itaú', due: '2027-01-15', total: 1000, last4: '1234', count: 5, parcel: [3, 10], credit: -50, forbidden: [150, 5000, 200, 33.33] });
 
-/* Bradesco (TESTE): "Lançamentos", PARCELA 01/03, pagamento recebido CR,
-   saldo anterior/pagamentos efetuados do resumo fora. */
+/* Bradesco (TESTE): "Lançamentos", PARCELA 01/03, pagamento recebido CR
+   FORA da soma (acerto do saldo anterior, 21/12), resumo fora. */
 assertBank('bradesco', parse([
   'Bradesco Cartões',
   'Cartão final 5678',
   'Data de vencimento 20/01/2027',
-  'Total da fatura R$ 900,00',
+  'Total da fatura R$ 1.000,00',
   'Saldo anterior R$ 700,00',
   'Pagamentos efetuados R$ 700,00',
   'Limite disponível R$ 4.000,00',
@@ -139,7 +139,7 @@ assertBank('bradesco', parse([
   'Resumo da fatura',
   'Parcele sua fatura: entrada de R$ 270,00 + 2 x R$ 340,00'
 ].join('\n'), 'fatura-bradesco-teste.pdf'),
-  { bank: 'Bradesco', due: '2027-01-20', total: 900, last4: '5678', count: 5, parcel: [1, 3], credit: -100, forbidden: [700, 4000, 270, 340] });
+  { bank: 'Bradesco', due: '2027-01-20', total: 1000, last4: '5678', count: 4, parcel: [1, 3], forbidden: [700, 4000, 270, 340, 100] });
 
 /* Santander (TESTE): "Detalhamento da fatura" + "Compras e saques",
    parcela 02/05, crédito no início da linha, encargos fora. */

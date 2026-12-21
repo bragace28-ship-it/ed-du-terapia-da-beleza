@@ -72,6 +72,12 @@ export function validateInvoiceImport(body) {
   const items = purchases.map((p, index) => {
     const merchant = clean(p.merchant).slice(0, 180);
     if (!merchant || merchant === 'A conferir') throw new Error('Preencha o estabelecimento do lançamento ' + (index + 1) + '.');
+    /* Pagamento da fatura anterior / crédito saldo parc. não é compra
+       nem estorno deste mês: o servidor recusa, mesmo se a tela mandar. */
+    if (/\b(pagamento\s+(de|da|do)?\s*fatura|pagamento\s+recebido|pagamento\s+efetuado|pagamento\s+anterior|cr[eé]dito\s+saldo|saldo\s+parc|ajuste\s+de\s+saldo)\b/i.test(merchant) ||
+        clean(p.kind).toLowerCase() === 'pagamento') {
+      throw new Error('"' + merchant + '" é pagamento da fatura anterior ou crédito de saldo, não compra deste mês. Desmarque esse lançamento e confira a soma com o total.');
+    }
     const amount = round2(p.amount);
     if (!amount || !Number.isFinite(amount)) throw new Error('Confira o valor de "' + merchant + '".');
     const date = clean(p.date).slice(0, 10);
@@ -102,7 +108,9 @@ export function validateInvoiceImport(body) {
     },
     purchases: items,
     force: body.force === true,
-    forceDivergence: body.forceDivergence === true
+    /* Trava honesta (21/12/2026): divergência soma×total nunca é
+       forçada — nem pela tela, nem direto na API. */
+    forceDivergence: false
   };
 }
 

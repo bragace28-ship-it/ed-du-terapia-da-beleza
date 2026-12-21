@@ -2,9 +2,11 @@
    Pedidos do Carlos (prints da prévia):
    1) × de fechar: caixinha só do tamanho da bolinha, sem arrastar o
       layout pro lado e sem cobrir conteúdo ao rolar.
-   2) Voz: pressionar e segurar o botão da IA (órbita ou flutuante) abre
-      a bolinha animada captando a voz; toque normal abre a telinha de
-      escolher a área, como hoje. Transcrição visível antes de agir.
+   2) Voz (21/12, pedido do Carlos): SEGURAR o botão da IA/Orbe e falar;
+      SOLTAR envia automático — sem passo extra de "Enviar". A IA analisa
+      e responde FALANDO (speechSynthesis pt-BR) e escrita numa caixinha.
+      Toque normal abre a telinha de escolher a área. Ação que grava
+      (comanda/conta) continua mostrando revisão e só grava na confirmação.
    3) Ações: "abre uma nova comanda para a cliente X, inclui o serviço Y
       no valor Z" / "lança conta de luz de R$ 200 vencendo dia 20" — a IA
       mostra o que entendeu e SÓ grava após confirmação com um toque.
@@ -136,8 +138,31 @@
  function voiceSupport(win){
   var SR=win&&(win.SpeechRecognition||win.webkitSpeechRecognition);
   return SR?{supported:true,Recognition:SR}:{supported:false,
-   message:'Este navegador não tem reconhecimento de voz. Escreva o comando no campo de texto — funciona do mesmo jeito.'};
+   message:'Este navegador não tem reconhecimento de voz (no iPhone/Safari isso é comum). Escreva a pergunta no campo de texto do assistente — a resposta vem escrita do mesmo jeito. No Chrome/Android, segure o botão da IA, fale e solte para enviar.'};
  }
+ function ttsSupport(win){
+  var ok=!!(win&&win.speechSynthesis&&typeof win.SpeechSynthesisUtterance==='function');
+  return ok?{supported:true}:{supported:false,
+   message:'Este navegador não fala a resposta em voz alta. A resposta continua escrita na caixinha e no assistente.'};
+ }
+ /* Texto p/ falar: sem markdown/emoji/URL, frases curtas, teto honesto —
+    o texto completo fica sempre escrito na caixinha. */
+ function cleanForSpeech(text,maxChars){
+  var t=String(text||'')
+   .replace(/https?:\/\/\S+/g,' ')
+   .replace(/[*_#>`|]/g,' ')
+   .replace(/[\u{1F000}-\u{1FAFF}\u2600-\u27BF]/gu,' ')
+   .replace(/\s+/g,' ').trim();
+  var max=maxChars||1400;
+  if(t.length>max){
+   var cut=t.slice(0,max);
+   var dot=Math.max(cut.lastIndexOf('. '),cut.lastIndexOf('! '),cut.lastIndexOf('? '));
+   t=(dot>200?cut.slice(0,dot+1):cut)+' O restante está escrito na caixinha.';
+  }
+  return t;
+ }
+ window.edduIaVozTtsSupport=ttsSupport;
+ window.edduIaVozCleanForSpeech=cleanForSpeech;
  window.edduIaVozParseCommand=parseCommand;
  window.edduIaVozParseAttachment=parseAttachmentText;
  window.edduIaVozSupport=voiceSupport;
@@ -169,13 +194,20 @@
    '#eddu-voice-ball{width:120px;height:120px;border-radius:50%;border:2px solid #f7e08a;background:radial-gradient(circle at 35% 30%,#fbeea9,#d4af37 60%,#b8912a);box-shadow:0 0 0 0 rgba(212,175,55,.55);animation:edduVoicePulse 1.1s ease-in-out infinite;transition:transform .12s ease}',
    '@keyframes edduVoicePulse{0%{box-shadow:0 0 0 0 rgba(212,175,55,.55)}50%{box-shadow:0 0 0 34px rgba(212,175,55,0)}100%{box-shadow:0 0 0 0 rgba(212,175,55,0)}}',
    '#eddu-voice-transcript{max-width:520px;font-size:18px;font-weight:700;line-height:1.45;min-height:52px}',
-   '#eddu-voice-hint{font-size:14px;opacity:.9}'
+   '#eddu-voice-hint{font-size:14px;opacity:.9}',
+   /* Caixinha da resposta falada/escrita (sobrevive à troca de tela). */
+   '#eddu-voice-answer{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));z-index:100060;max-width:560px;margin:0 auto;background:#fffdf5;color:#2a1245;border:2px solid #d4af37;border-radius:18px;padding:14px;box-shadow:0 14px 34px rgba(0,0,0,.45);box-sizing:border-box}',
+   '#eddu-voice-answer[hidden]{display:none}',
+   '#eddu-voice-answer .va-heard{font-size:13px;color:#6d5a2e;margin:0 0 6px}',
+   '#eddu-voice-answer .va-text{font-size:15px;line-height:1.5;white-space:pre-wrap;word-break:break-word;max-height:38vh;overflow-y:auto;margin:0}',
+   '#eddu-voice-answer .va-actions{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}',
+   '#eddu-voice-answer .va-actions .btn{flex:1 1 auto}'
   ].join('\n');
   document.head.appendChild(s);
  }
 
  /* ---------- estado + sessão ---------- */
- var state={draft:null,attachment:null,sending:false,voiceOn:false,heard:''};
+ var state={draft:null,attachment:null,sending:false,voiceOn:false,heard:'',interim:'',holdMode:false,released:false,orbPointerDown:false,orbDownAt:0,lastHeard:'',lastAnswer:'',watchTimer:null};
  function catalog(){
   var d=window.data||{};
   var active=function(rows){return (Array.isArray(rows)?rows:[]).filter(function(x){return x&&x.active!==false;});};
@@ -202,10 +234,10 @@
   var support=voiceSupport(window);
   return '<div class="eddu-ia-panel" id="eddu-ia-panel">'
    +'<h3>🎙️ Voz, ações e anexos</h3>'
-   +'<p class="sub">Segure o botão da IA e fale, ou toque em Falar: “abre uma nova comanda para a cliente … inclui o serviço … no valor …” ou “lança conta de luz de 200 reais vencendo dia 20”. Eu mostro o que entendi e só gravo depois da sua confirmação.</p>'
+   +'<p class="sub"><b>Segure</b> o botão da IA/Orbe, fale e <b>solte para enviar</b> — sem tocar em Enviar. A IA responde falando e escrita numa caixinha. Ex.: “quem vem hoje?”, “abre uma nova comanda para a cliente … inclui o serviço … no valor …” ou “lança conta de luz de 200 reais vencendo dia 20”. O que grava (comanda/conta) eu mostro para conferir e só gravo depois da sua confirmação.</p>'
    +(support.supported?'':'<p class="sub" style="color:#8f1d1d;font-weight:700">'+esc(support.message)+'</p>')
    +'<div class="eddu-ia-actions">'
-   +'<button type="button" class="btn primary" onclick="window.edduIaVoiceToggle()"'+(support.supported?'':' disabled')+'>🎙️ Falar com a IA</button>'
+   +'<button type="button" class="btn primary" id="eddu-ia-hold-btn"'+(support.supported?'':' disabled')+'>🎙️ Segure para falar · solte para enviar</button>'
    +'<label class="btn" style="text-align:center;cursor:pointer">📷 Foto da conta<input type="file" accept="image/*" capture="environment" hidden onchange="window.edduIaAttach(this)"></label>'
    +'<label class="btn" style="text-align:center;cursor:pointer">🖼️ Galeria ou PDF<input type="file" accept="image/*,application/pdf,.pdf" hidden onchange="window.edduIaAttach(this)"></label>'
    +'</div>'
@@ -311,24 +343,112 @@
   }finally{state.sending=false;}
  };
 
- /* Comando por texto/voz: ação reconhecida vai para revisão; pergunta
-    comum continua no chat normal (campo preenchido, sem gravar nada). */
+ /* ---------- caixinha da resposta + voz falada (TTS pt-BR) ---------- */
+ function answerBox(){
+  var el=document.getElementById('eddu-voice-answer');
+  if(!el){
+   el=document.createElement('div');el.id='eddu-voice-answer';el.hidden=true;
+   el.setAttribute('role','status');el.setAttribute('aria-live','polite');
+   el.innerHTML='<p class="va-heard"></p><p class="va-text"></p>'
+    +'<div class="va-actions">'
+    +'<button type="button" class="btn" onclick="window.edduIaSpeakAgain()">🔊 Ouvir de novo</button>'
+    +'<button type="button" class="btn" onclick="window.edduIaStopSpeaking()">Parar voz</button>'
+    +'<button type="button" class="btn primary" onclick="window.edduIaCloseAnswer()">Fechar</button>'
+    +'</div>';
+   document.body.appendChild(el);
+  }
+  return el;
+ }
+ function showAnswer(heard,text){
+  ensureStyles();
+  var el=answerBox();
+  el.querySelector('.va-heard').textContent=heard?('Você disse: “'+heard+'”'):'';
+  el.querySelector('.va-text').textContent=text||'';
+  el.hidden=false;
+ }
+ window.edduIaCloseAnswer=function(){
+  var el=document.getElementById('eddu-voice-answer');if(el)el.hidden=true;
+  window.edduIaStopSpeaking();
+ };
+ window.edduIaStopSpeaking=function(){
+  try{if(window.speechSynthesis)window.speechSynthesis.cancel();}catch(_){}
+ };
+ function speakAnswer(text){
+  var support=ttsSupport(window);
+  var clean=cleanForSpeech(text);
+  if(!support.supported||!clean)return false;
+  try{
+   window.speechSynthesis.cancel();
+   var utter=new window.SpeechSynthesisUtterance(clean);
+   utter.lang='pt-BR';utter.rate=1.02;utter.pitch=1;
+   var voices=window.speechSynthesis.getVoices?window.speechSynthesis.getVoices():[];
+   var pt=(voices||[]).filter(function(v){return /^pt[-_]/i.test(v.lang||'');});
+   var chosen=pt.filter(function(v){return /pt[-_]BR/i.test(v.lang||'');})[0]||pt[0];
+   if(chosen)utter.voice=chosen;
+   window.speechSynthesis.speak(utter);
+   return true;
+  }catch(_){return false;}
+ }
+ window.edduIaSpeakAgain=function(){if(state.lastAnswer)speakAnswer(state.lastAnswer);};
+ window.edduIaSpeakAnswer=speakAnswer;
+
+ /* Espera a resposta nova do assistente (caixinha .ai/.err que ainda não
+    existia antes do envio) e mostra/fala. Sem inventar: erro também é
+    mostrado e falado curto. */
+ function watchAnswer(heard,beforeCount){
+  if(state.watchTimer)clearInterval(state.watchTimer);
+  var started=Date.now();
+  state.watchTimer=setInterval(function(){
+   var msgs=document.querySelectorAll('#eddu-assistant-msgs .eddu-assistant-msg.ai:not(.thinking),#eddu-assistant-msgs .eddu-assistant-msg.err');
+   var fresh=null;
+   if(msgs.length>beforeCount)fresh=msgs[msgs.length-1];
+   else if(msgs.length&&beforeCount===0)fresh=msgs[msgs.length-1];
+   if(fresh&&fresh.textContent.trim()){
+    clearInterval(state.watchTimer);state.watchTimer=null;
+    var answer=fresh.textContent.replace(/Tentar de novo\s*$/,'').trim();
+    state.lastAnswer=answer;
+    var spoke=speakAnswer(answer);
+    showAnswer(heard,answer+(spoke?'':'\n\n('+ttsSupport(window).message+')'));
+    return;
+   }
+   if(Date.now()-started>155000){
+    clearInterval(state.watchTimer);state.watchTimer=null;
+    var msg='A IA ainda não respondeu. A pergunta ficou no assistente — confira lá ou tente de novo.';
+    state.lastAnswer=msg;showAnswer(heard,msg);speakAnswer(msg);
+   }
+  },400);
+ }
+
+ /* Soltou o botão = envia automático. Pergunta comum vai direto para o
+    assistente (sem tocar em Enviar) e a resposta volta falada+escrita.
+    Comando que grava abre a revisão: gravar continua exigindo confirmação. */
  function handleHeard(text){
   var clean=String(text||'').trim();
   if(!clean)return;
+  state.lastHeard=clean;
   if(typeof window.openSheet==='function')window.openSheet('assistant');
   setTimeout(function(){
    ensurePanel();
    var parsed=parseCommand(clean,catalog());
+   var input=document.getElementById('eddu-assistant-input');
+   if(input)input.value=clean;
+   if(typeof window.edduAssistantDraft==='function')window.edduAssistantDraft(clean);
    if(parsed.kind){
-    var input=document.getElementById('eddu-assistant-input');
-    if(input)input.value=clean;
     renderReview(parsed);
+    var msg=(parsed.errors&&parsed.errors.length)
+     ?parsed.errors.join(' ')
+     :'Entendi o comando. Confira na tela e toque em confirmar para gravar — nada foi gravado ainda.';
+    state.lastAnswer=msg;showAnswer(clean,msg);speakAnswer(msg);
+    return;
+   }
+   var before=document.querySelectorAll('#eddu-assistant-msgs .eddu-assistant-msg.ai:not(.thinking),#eddu-assistant-msgs .eddu-assistant-msg.err').length;
+   showAnswer(clean,'Analisando e respondendo…');
+   if(typeof window.edduAssistantSend==='function'){
+    window.edduAssistantSend();
+    watchAnswer(clean,before);
    }else{
-    var box=document.getElementById('eddu-assistant-input');
-    if(box){box.value=clean;box.focus();}
-    if(typeof window.edduAssistantDraft==='function')window.edduAssistantDraft(clean);
-    toast('Ouvi: "'+clean+'". Toque em Enviar para perguntar, ou fale um comando de comanda/conta.');
+    var fallback='Não consegui enviar para o assistente agora. Sua pergunta ficou escrita no campo — toque em Enviar.';
+    state.lastAnswer=fallback;showAnswer(clean,fallback);speakAnswer(fallback);
    }
   },120);
  }
@@ -391,7 +511,7 @@
   }
  };
 
- /* ---------- voz: bolinha animada ---------- */
+ /* ---------- voz: segurar fala, soltar envia ---------- */
  var recognition=null;
  function overlay(show,transcript){
   var el=document.getElementById('eddu-voice-overlay');
@@ -399,28 +519,52 @@
    el=document.createElement('div');el.id='eddu-voice-overlay';el.hidden=true;
    el.innerHTML='<div id="eddu-voice-ball" aria-hidden="true"></div>'
     +'<div id="eddu-voice-transcript" role="status" aria-live="polite"></div>'
-    +'<div id="eddu-voice-hint">Ouvindo… fale o comando. Toque na tela para parar.</div>';
-   el.addEventListener('click',function(){stopVoice();});
+    +'<div id="eddu-voice-hint"></div>';
    document.body.appendChild(el);
   }
   el.hidden=!show;
+  var hint=document.getElementById('eddu-voice-hint');
+  if(hint)hint.textContent=state.holdMode
+   ?'Ouvindo… fale e SOLTE o botão para enviar. A resposta vem falada e escrita.'
+   :'Ouvindo… fale. Ao parar de falar, envio automático e respondo falado e escrito.';
   if(transcript!=null){
    var t=document.getElementById('eddu-voice-transcript');if(t)t.textContent=transcript;
    var ball=document.getElementById('eddu-voice-ball');
    if(ball)ball.style.transform='scale('+(1+Math.min(0.35,String(transcript).length/220))+')';
   }
  }
+ function voiceFallback(msg){
+  toast(msg);
+  if(typeof window.openSheet==='function')window.openSheet('assistant');
+  setTimeout(function(){
+   ensurePanel();
+   showAnswer('',msg);
+   var input=document.getElementById('eddu-assistant-input');
+   if(input)input.focus();
+  },140);
+ }
  function stopVoice(){
   if(recognition){try{recognition.stop();}catch(_){}}
  }
- function startVoice(){
+ /* Soltar = enviar: para de ouvir e o onend dispara handleHeard com o
+    texto final (ou o parcial, se o navegador ainda não fechou a frase). */
+ function releaseVoice(){
+  if(!state.voiceOn)return;
+  state.released=true;
+  overlay(true,(state.heard+' '+state.interim).trim()||'Enviando…');
+  stopVoice();
+ }
+ window.edduIaVoiceRelease=releaseVoice;
+ function startVoice(mode){
   if(!isStaffSession()||isClientRole()){toast('A IA com voz é só para a equipe do salão.');return;}
   var support=voiceSupport(window);
-  if(!support.supported){toast(support.message);if(typeof window.openSheet==='function')window.openSheet('assistant');return;}
-  if(state.voiceOn){stopVoice();return;}
+  if(!support.supported){voiceFallback(support.message);return;}
+  if(state.voiceOn)return;
+  window.edduIaStopSpeaking();
   var rec=new support.Recognition();
-  recognition=rec;state.voiceOn=true;state.heard='';
-  rec.lang='pt-BR';rec.interimResults=true;rec.continuous=false;rec.maxAlternatives=1;
+  recognition=rec;state.voiceOn=true;state.heard='';state.interim='';
+  state.holdMode=mode==='hold';state.released=false;
+  rec.lang='pt-BR';rec.interimResults=true;rec.continuous=true;rec.maxAlternatives=1;
   overlay(true,'');
   rec.onresult=function(ev){
    var finalText='',interim='';
@@ -429,41 +573,91 @@
     else interim+=ev.results[i][0].transcript;
    }
    if(finalText)state.heard=(state.heard+' '+finalText).trim();
-   overlay(true,(state.heard+' '+interim).trim()||'…');
+   state.interim=interim.trim();
+   overlay(true,(state.heard+' '+state.interim).trim()||'…');
+   /* Modo toque (sem segurar): frase fechada já envia, sem passo extra. */
+   if(!state.holdMode&&finalText.trim())releaseVoice();
   };
   rec.onerror=function(ev){
    var code=ev&&ev.error?ev.error:'';
-   state.voiceOn=false;overlay(false);
-   if(code==='not-allowed'||code==='service-not-allowed')toast('Microfone bloqueado. Libere o microfone do navegador ou escreva o comando no campo de texto.');
-   else if(code==='no-speech')toast('Não ouvi nada. Segure o botão da IA e fale de novo, ou escreva o comando.');
-   else if(code!=='aborted')toast('A voz falhou agora ('+code+'). Escreva o comando no campo de texto.');
+   var heard=(state.heard+' '+state.interim).trim();
+   state.voiceOn=false;state.holdMode=false;overlay(false);
+   if(heard&&(code==='no-speech'||code==='aborted')){state.heard='';state.interim='';handleHeard(heard);return;}
+   if(code==='not-allowed'||code==='service-not-allowed')voiceFallback('Microfone bloqueado neste navegador. Libere o microfone nas permissões do site ou escreva a pergunta no campo de texto — a resposta vem escrita.');
+   else if(code==='no-speech')voiceFallback('Não ouvi nada. Segure o botão da IA, fale e solte para enviar — ou escreva a pergunta.');
+   else if(code==='audio-capture')voiceFallback('Não achei microfone neste aparelho. Escreva a pergunta no campo de texto.');
+   else if(code==='network')voiceFallback('O reconhecimento de voz precisa de internet e falhou agora. Escreva a pergunta ou tente de novo.');
+   else if(code!=='aborted')voiceFallback('A voz falhou agora ('+code+'). Escreva a pergunta no campo de texto.');
   };
   rec.onend=function(){
-   state.voiceOn=false;overlay(false);
-   var heard=state.heard.trim();state.heard='';
-   if(heard)handleHeard(heard);
+   var wasOn=state.voiceOn;
+   state.voiceOn=false;state.holdMode=false;overlay(false);
+   var heard=(state.heard+' '+state.interim).trim();
+   state.heard='';state.interim='';
+   if(wasOn&&heard)handleHeard(heard);
+   else if(wasOn&&state.released)voiceFallback('Não ouvi nada dessa vez. Segure o botão, fale perto do microfone e solte para enviar — ou escreva a pergunta.');
+   state.released=false;
   };
-  try{rec.start();}catch(e){state.voiceOn=false;overlay(false);toast('Não consegui ligar o microfone agora. Escreva o comando no campo de texto.');}
+  try{rec.start();}catch(e){
+   state.voiceOn=false;state.holdMode=false;overlay(false);
+   voiceFallback('Não consegui ligar o microfone agora. Escreva a pergunta no campo de texto.');
+  }
  }
- window.edduIaVoiceToggle=function(){if(state.voiceOn)stopVoice();else startVoice();};
+ window.edduIaVoiceHoldStart=function(){startVoice('hold');};
+ /* Compatível com a Orbe do conceito: ela chama o toggle após segurar
+    450 ms, ainda com o dedo no botão — nesse caso é modo segurar, e o
+    soltar (pointerup na Orbe, abaixo) envia. Toque no painel = modo
+    toque, que envia ao fechar a frase. */
+ window.edduIaVoiceToggle=function(){
+  if(state.voiceOn){releaseVoice();return;}
+  var orbHeld=state.orbPointerDown&&(Date.now()-state.orbDownAt<3000);
+  startVoice(orbHeld?'hold':'tap');
+ };
 
- /* Pressionar e segurar (órbita + flutuante) = voz; toque = telinha. */
- function bindHold(el){
+ /* Segurar (órbita + flutuante + botão do painel) = falar; soltar =
+    enviar; toque curto = telinha (órbita/flutuante). */
+ function bindHold(el,holdOnly){
   if(!el||el.__edduHoldBound)return;
   el.__edduHoldBound=true;
   var timer=null,held=false;
-  el.addEventListener('pointerdown',function(){
+  el.addEventListener('pointerdown',function(ev){
    held=false;
-   timer=setTimeout(function(){held=true;startVoice();},450);
+   if(holdOnly){held=true;startVoice('hold');return;}
+   timer=setTimeout(function(){held=true;startVoice('hold');},350);
   });
-  ['pointerup','pointerleave','pointercancel'].forEach(function(ev){
-   el.addEventListener(ev,function(){if(timer){clearTimeout(timer);timer=null;}});
+  ['pointerup','pointerleave','pointercancel'].forEach(function(evName){
+   el.addEventListener(evName,function(){
+    if(timer){clearTimeout(timer);timer=null;}
+    if(held){releaseVoice();}
+   });
   });
+  el.addEventListener('contextmenu',function(ev){if(held)ev.preventDefault();});
   el.addEventListener('click',function(ev){
-   if(held){ev.preventDefault();ev.stopImmediatePropagation();held=false;}
+   if(held||holdOnly){ev.preventDefault();ev.stopImmediatePropagation();held=false;}
   },true);
-  el.setAttribute('title','Toque para abrir · segure para falar com a IA');
+  el.setAttribute('title','Toque para abrir · segure para falar · solte para enviar');
  }
+ /* Orbe/lótus do conceito (outro runtime): sem mexer nele, aqui só
+    observamos o dedo — desceu na Orbe e soltou com a voz ligada em modo
+    segurar = enviar automático. */
+ function bindOrbRelease(){
+  if(document.__edduOrbReleaseBound||!document.addEventListener)return;
+  document.__edduOrbReleaseBound=true;
+  var orbOf=function(ev){
+   var t=ev&&ev.target;
+   return t&&t.closest?t.closest('.cc-orb,.cc-lotus-center'):null;
+  };
+  document.addEventListener('pointerdown',function(ev){
+   if(orbOf(ev)){state.orbPointerDown=true;state.orbDownAt=Date.now();}
+  },true);
+  ['pointerup','pointercancel'].forEach(function(evName){
+   document.addEventListener(evName,function(ev){
+    if(orbOf(ev)&&state.voiceOn&&state.holdMode)releaseVoice();
+    state.orbPointerDown=false;
+   },true);
+  });
+ }
+
  function ensurePanel(){
   if(!isStaffSession()||isClientRole())return;
   var input=document.getElementById('eddu-assistant-input');
@@ -472,13 +666,17 @@
   var holder=document.createElement('div');
   holder.innerHTML=panelHtml();
   var panel=holder.firstChild;
+  if(!panel)return;
   if(row&&row.parentNode)row.parentNode.insertBefore(panel,row.nextSibling);
-  else input.parentNode.appendChild(panel);
+  else if(input.parentNode)input.parentNode.appendChild(panel);
+  else return;
+  bindHold(document.getElementById('eddu-ia-hold-btn'),true);
  }
  function refresh(){
   ensureStyles();
   bindHold(document.getElementById('eddu-orbit-ai'));
   bindHold(document.getElementById('eddu-assistant-fab'));
+  bindOrbRelease();
   ensurePanel();
  }
  function boot(){

@@ -89,7 +89,9 @@
     const result = await response.json().catch(() => ({}));
     if (!response.ok || result.ok === false) {
       if (response.status === 401) window.__EDDU_NEON_AUTH_REQUIRED?.();
-      throw new Error(result.error || ('Falha na API Neon (' + response.status + ').'));
+      /* Erro REAL na tela (21/12/2026): a mensagem do servidor/banco
+         vai junto, nunca só o código genérico. */
+      throw new Error(result.message || result.error || ('Falha na API Neon (' + response.status + ').'));
     }
     return result;
   }

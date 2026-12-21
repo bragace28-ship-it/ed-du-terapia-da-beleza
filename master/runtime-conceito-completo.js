@@ -193,11 +193,50 @@
     { id:'home_care_guia', label:'Segue o guia home care do salão', weight:4, note:'cuidado certo em casa' }
   ];
   function weightOf(id){ var w=AURA_WEIGHTS.filter(function(x){return x.id===id;})[0]; return w?w.weight:0; }
+  /* Base de conhecimento por PRODUTO/LINHA (21/12, pedido do Carlos): a
+     cliente NÃO responde pergunta técnica (ela não sabe se tem sulfato).
+     Ela escolhe marca/linha/produto que usa; o sistema pontua sozinho pelos
+     ATIVOS TÍPICOS estimados da categoria/linha (sulfato, petrolato,
+     silicone, ácido) — estimativa transparente da categoria, nunca fórmula
+     inventada de um produto específico. Linha manda mais que marca: palavra
+     da linha (low-poo, antirresíduos, reconstrução…) ajusta o perfil. */
+  var AURA_PRO_BRANDS=/wella|professionnel|kérastase|kerastase|truss|braé|brae|senscience|joico|redken|schwarzkopf|keune|profissional/i;
+  function auraProductProfile(brand, line, kind){
+    var b=String(brand||''), l=String(line||''), text=(b+' '+l).toLowerCase();
+    var pro=AURA_PRO_BRANDS.test(b);
+    var profile={tier:pro?'profissional':(/low-poo|co-wash|sólido|solido|natural/i.test(b)?'especial':'mercado'),
+      sulfate:pro?'suave':'comum', petrolatum:!pro, silicone:!pro, acid:false, note:'ativos típicos estimados da categoria'};
+    if(/low[- ]?poo|sem sulfato|liberado|co[- ]?wash|sólido|solido|natural/.test(text)){profile.sulfate='sem';profile.petrolatum=false;profile.silicone=false;profile.note='linha liberada/sem sulfato: limpeza suave, sem acúmulo típico';}
+    if(/antirres|detox|clarif|limpeza profunda|purific/.test(text)){profile.sulfate='forte';profile.note='linha de limpeza profunda: detergente forte típico (SLS/SLES)';}
+    if(/reconstru|queratina|prote[ií]na|acidific|vinagre|p\.?h\b/.test(text)){profile.acid=true;profile.note='linha de reconstrução/ácido: acumula no fio com uso repetido';}
+    if(/nutri|óleo|oleo|argan|coco|manteiga|boom|cachos|cachead/.test(text)&&!pro){profile.petrolatum=true;profile.silicone=true;}
+    if(kind==='mask'||kind==='leavein'){ if(!pro){profile.petrolatum=true;profile.silicone=true;} }
+    if(/não sei|nao sei/.test(text)){profile.sulfate='comum';profile.petrolatum=false;profile.silicone=false;profile.note='marca não informada: peso médio de categoria';}
+    return profile;
+  }
+  /* Coloração: numeração completa do dia — alturas 1.0 a 12.x, reflexos
+     .0–.8 e duplos, corretores/neutralizadores e oxidante. */
+  var COLOR_HEIGHTS=[[1,'Preto'],[2,'Castanho escuríssimo'],[3,'Castanho escuro'],[4,'Castanho médio'],[5,'Castanho claro'],[6,'Loiro escuro'],[7,'Loiro médio'],[8,'Loiro claro'],[9,'Loiro claríssimo'],[10,'Loiro claríssimo especial'],[11,'Superclareador'],[12,'Superclareador especial']];
+  var COLOR_REFLEXES=[['0','Natural'],['1','Acinzentado'],['2','Irisado'],['3','Dourado'],['4','Acobreado'],['5','Acaju'],['6','Vermelho'],['7','Marrom'],['8','Pérola'],['11','Cinza intenso'],['22','Irisado intenso'],['33','Dourado intenso'],['44','Cobre intenso'],['66','Vermelho intenso'],['71','Marrom acinzentado'],['73','Marrom dourado'],['31','Dourado acinzentado'],['13','Cinza dourado']];
+  var COLOR_NUMBERS=[]; COLOR_HEIGHTS.forEach(function(h){COLOR_REFLEXES.forEach(function(r){COLOR_NUMBERS.push(h[0]+'.'+r[0]);});});
+  var COLOR_CORRECTORS=['0.1 corretor cinza/azul','0.2 corretor irisado/violeta','0.3 corretor dourado/amarelo','0.4 corretor cobre/laranja','0.5 corretor acaju','0.6 corretor vermelho','0.7 corretor marrom','0.8 corretor pérola','0.11 neutralizador azul intenso','0.22 neutralizador violeta intenso','000 reforçador de clareamento','Tonalizante (sem amônia)','Descolorante/pó descolorante'];
+  var COLOR_OXIDANTS=['6 vol (1,8%)','10 vol (3%)','20 vol (6%)','30 vol (9%)','40 vol (12%)'];
+  function parseColorNumber(v){var m=/^(1[0-2]|[1-9])\.(\d{1,2})$/.exec(String(v||'').trim());return m?{height:Number(m[1]),reflex:m[2]}:null;}
+  function colorNumberOptionsHtml(selected){
+    return '<option value="">Sem coloração hoje / não registrar</option>'+COLOR_HEIGHTS.map(function(h){
+      return '<optgroup label="'+h[0]+'.x — '+esc(h[1])+'">'+COLOR_REFLEXES.map(function(r){
+        var n=h[0]+'.'+r[0];return '<option value="'+n+'"'+(String(selected||'')===n?' selected':'')+'>'+n+' — '+esc(h[1])+' '+esc(r[1].toLowerCase())+'</option>';
+      }).join('')+'</optgroup>';
+    }).join('');
+  }
+  function colorSelectHtml(id,selected,extra){
+    return '<select id="'+id+'" '+(extra||'')+' style="width:100%;padding:11px;border:1px solid #e6cf8f;border-radius:11px;background:#fff;font-size:14px">'+colorNumberOptionsHtml(selected)+'</select>';
+  }
   function freqFactor(perWeek){ var n=num(perWeek); if(n<=0)return 0; if(n<1)return .3; if(n<=1)return .6; if(n<=3)return 1; if(n<=6)return 1.25; return 1.5; }
   function computeAuraDiagnostic(input){
     input=input||{}; var q=input.questionnaire||null, pro=input.professional||{};
     var appointments=arr(input.appointments);
-    var proAnswered=!!(pro.resistance||pro.porosity||pro.elasticity||pro.strandTest||pro.incompatible||pro.texture||pro.scalp);
+    var proAnswered=!!(pro.resistance||pro.porosity||pro.elasticity||pro.strandTest||pro.incompatible||pro.texture||pro.scalp||pro.breakage||pro.massLoss||pro.ends||pro.hairLoss||pro.dandruff||pro.colorNumber||pro.diagnosis);
     /* Aura vazia/incompleta NÃO ganha %: mínimo é shampoo + frequência de
        lavagem respondidos (ou análise do profissional preenchida). */
     if(!proAnswered && (!q || !String(q.shampooBrand||'').trim() || q.washFrequency==null || String(q.washFrequency).trim()===''))
@@ -209,20 +248,43 @@
     if(q){
       var wash=q.washFrequency==null||q.washFrequency===''?0:num(q.washFrequency), ff=freqFactor(wash);
       var brand=String(q.shampooBrand||'');
-      var sid=/low-poo|co-wash|sólido|natural/i.test(brand)||q.shampooType==='lowpoo'?'shampoo_lowpoo'
-        :/wella|professionnel|kérastase|truss|braé|senscience|joico|redken|schwarzkopf|keune|profissional/i.test(brand)?'shampoo_profissional'
-        :(brand&&!/não sei/i.test(brand))?'shampoo_comum':null;
-      if(sid) add(sid, weightOf(sid)*ff, 'Shampoo: '+brand+(q.shampooLine?' — '+q.shampooLine:'')+' · '+wash+'x/semana (composição estimada × frequência)');
-      if(q.sulfate) add('shampoo_sulfato', weightOf('shampoo_sulfato')*ff*.6, 'Sulfato forte SLS/SLES · '+wash+'x/semana');
+      /* Pontuação automática pelo produto/linha escolhido — nenhuma
+         pergunta técnica para a cliente. Resposta antiga (sulfate etc.)
+         de parcial já salvo continua valendo, sem ser perguntada de novo. */
+      var prof=auraProductProfile(brand,q.shampooLine,'shampoo');
+      if(q.shampooType==='lowpoo') prof.sulfate='sem';
+      var sid=prof.sulfate==='sem'?'shampoo_lowpoo':prof.sulfate==='forte'?'shampoo_sulfato'
+        :prof.sulfate==='suave'?'shampoo_profissional':(brand?'shampoo_comum':null);
+      if(sid) add(sid, weightOf(sid)*ff, 'Shampoo: '+brand+(q.shampooLine?' — '+q.shampooLine:'')+' · '+wash+'x/semana ('+prof.note+')');
+      if(prof.silicone&&sid!=='shampoo_lowpoo') add('silicone_shampoo', weightOf('silicone')*.4*ff, 'Silicone típico da categoria do shampoo/linha · acúmulo estimado');
+      if(q.sulfate&&prof.sulfate!=='forte') add('shampoo_sulfato', weightOf('shampoo_sulfato')*ff*.6, 'Sulfato forte SLS/SLES · '+wash+'x/semana');
       if(wash>=7||q.washDaily) add('lavagem_diaria', weightOf('lavagem_diaria'));
       // rotina: condicionador/máscara/leave-in/óleo
       var mask=num(q.maskFrequency); if(mask>=1) add('mascara', Math.min(4,2+mask), 'Máscara de tratamento '+mask+'x/semana');
+      /* Máscara/condicionador e finalizador: a cliente escolhe o produto;
+         petrolato/silicone típicos da categoria pontuam sozinhos. */
+      if(q.maskBrand&&!/não uso|nao uso/i.test(q.maskBrand)){
+        var mp=auraProductProfile(q.maskBrand,q.maskLine,'mask');
+        if(mp.petrolatum) add('petrolato', weightOf('petrolato')*.7*freqFactor(mask||2), 'Petrolato/parafina típico de '+q.maskBrand+' (categoria) · acúmulo estimado');
+        if(mp.silicone) add('silicone', weightOf('silicone')*.7*freqFactor(mask||2), 'Silicone típico de '+q.maskBrand+' (categoria) · acúmulo estimado');
+        if(mp.acid) add('acidificante_mascara', weightOf('acidificante')*.5*freqFactor(mask||2), 'Máscara de reconstrução/ácido ('+q.maskBrand+') · acumula com repetição');
+      }
       if(q.leaveIn) add('leavein', 2, 'Leave-in/proteção no dia a dia');
-      if(q.oilDaily) add('oleo_diario', q.oilType==='petrolato'?-3:-1, 'Óleo finalizador diário'+(q.oilType==='petrolato'?' (base petrolato)':''));
-      if(q.petrolatum) add('petrolato', weightOf('petrolato')*freqFactor(num(q.petrolatumFrequency)||3));
-      if(q.silicone) add('silicone', weightOf('silicone')*freqFactor(num(q.siliconeFrequency)||3));
-      var acidF=q.acidifierFrequency!=null?num(q.acidifierFrequency):(q.acidifier?3:0);
-      if(acidF>0) add('acidificante', weightOf('acidificante')*freqFactor(acidF), 'Acidificante/ácido em casa · '+acidF+'x/semana (acumula no fio)');
+      var finish=String(q.finishProduct||'');
+      if(/óleo reparador|oleo reparador|reparador de pontas/i.test(finish)) add('oleo_diario',-3,'Óleo reparador de pontas diário (silicone/petrolato típico da categoria)');
+      else if(/creme para pentear|ativador/i.test(finish)) add('finalizador',-2,'Creme para pentear/ativador diário (acúmulo típico da categoria)');
+      else if(q.oilDaily) add('oleo_diario', q.oilType==='petrolato'?-3:-1, 'Óleo finalizador diário'+(q.oilType==='petrolato'?' (base petrolato)':''));
+      if(q.petrolatum&&!q.maskBrand) add('petrolato', weightOf('petrolato')*freqFactor(num(q.petrolatumFrequency)||3));
+      if(q.silicone&&!q.maskBrand) add('silicone', weightOf('silicone')*freqFactor(num(q.siliconeFrequency)||3));
+      /* Reconstrução em casa pelo NOME do produto que ela comprou. */
+      var recF=q.reconstructionFrequency!=null?num(q.reconstructionFrequency)
+        :(q.acidifierFrequency!=null?num(q.acidifierFrequency):(q.acidifier?3:0));
+      var recP=String(q.reconstructionProduct||'');
+      if(recF>0&&!/nenhum|não uso|nao uso/i.test(recP)){
+        var acidLike=/acidific|vinagre|queratina/i.test(recP)||!recP;
+        add('acidificante', weightOf('acidificante')*(acidLike?1:.5)*freqFactor(recF),
+          (recP?recP:'Acidificante/ácido em casa')+' · '+recF+'x/semana (acumula no fio)');
+      }
       var heatF=q.heatFrequency!=null?num(q.heatFrequency):(q.heat?3:0);
       if(heatF>0) add('calor', weightOf('calor')*freqFactor(heatF)*(q.heatProtect?.5:1),
         'Calor (chapinha/secador) '+heatF+'x/semana'+(q.heatProtect?' com proteção térmica':' sem proteção'));
@@ -235,10 +297,14 @@
       var colorF=q.colorFrequency!=null?num(q.colorFrequency):(q.permanentColor?1:0);
       if(colorF>0) add('coloracao', weightOf('coloracao')*(colorF>=2?1.3:1), 'Coloração permanente '+(colorF>=2?'frequente':'regular'));
       var hsF=q.homeStraighteningFrequency!=null?num(q.homeStraighteningFrequency):(q.homeStraightening?1:0);
-      if(hsF>0) add('progressiva_casa', weightOf('progressiva_casa')*(hsF>=3?1.3:1),
-        'Progressiva em casa'+(q.homeStraighteningName?': '+q.homeStraighteningName+' (estimativa por categoria)':'')+' · '+hsF+'x no período');
-      if(q.formaldehyde) add('formol', weightOf('formol'));
-      if(q.hene) add('hene_guanidina', weightOf('hene_guanidina'));
+      var hsType=String(q.straighteningType||'');
+      if(hsF>0&&!/henê|hene|guanidina|hidróxido|hidroxido/i.test(hsType)) add('progressiva_casa', weightOf('progressiva_casa')*(hsF>=3?1.3:1),
+        (hsType||'Progressiva')+' em casa'+(q.homeStraighteningName?': '+q.homeStraighteningName+' (estimativa por categoria)':'')+' · '+hsF+'x no período');
+      /* Formol nunca é perguntado: só entra se o nome do produto que ela
+         escreveu trouxer a palavra (ou resposta antiga já salva). */
+      if(q.formaldehyde||/formol|formalde/i.test(String(q.homeStraighteningName||''))) add('formol', weightOf('formol'), 'Produto com formol/derivados (pelo nome informado)');
+      if(q.hene||/henê|hene|guanidina|hidróxido|hidroxido/i.test(hsType)) add('hene_guanidina', weightOf('hene_guanidina'),
+        (hsType||'Henê / guanidina / hidróxido')+' no histórico (incompatível com várias químicas)');
       if(q.followsGuide) add('home_care_guia', weightOf('home_care_guia'));
     }
     // análise físico-química do profissional -> resultado final
@@ -256,6 +322,32 @@
     if(pro.strandTest==='reprovado') add('pro_mecha',-15,'Teste de mecha reprovado: química suspensa até recuperar');
     if(pro.strandTest==='aprovado') add('pro_mecha',3,'Teste de mecha aprovado');
     if(pro.incompatible) add('pro_incompativel',-12,'Química incompatível no histórico: '+pro.incompatible);
+    /* Tricologia/estrutura profunda (análise do profissional) */
+    if(pro.breakage==='alta') add('pro_quebra',-12,'Tricologia: quebra alta ao pentear/manipular');
+    if(pro.breakage==='media') add('pro_quebra',-5,'Tricologia: quebra média');
+    if(pro.massLoss==='alta') add('pro_massa',-10,'Estrutura: perda de massa alta (fio oco/fino nas pontas)');
+    if(pro.massLoss==='media') add('pro_massa',-4,'Estrutura: perda de massa média');
+    if(pro.ends==='danificadas') add('pro_pontas',-5,'Pontas danificadas/duplas: corte de limpeza indicado');
+    if(pro.ends==='ressecadas') add('pro_pontas',-2,'Pontas ressecadas');
+    if(pro.hairLoss==='alta') add('pro_queda',-6,'Tricologia: queda alta relatada/observada — investigar causa');
+    if(pro.hairLoss==='media') add('pro_queda',-3,'Tricologia: queda média');
+    if(pro.dandruff==='alta') add('pro_descamacao',-4,'Couro cabeludo: descamação/caspa alta');
+    if(pro.dandruff==='media') add('pro_descamacao',-2,'Couro cabeludo: descamação média');
+    var cn=parseColorNumber(pro.colorNumber);
+    if(cn) add('pro_coloracao_dia', cn.height>=9?-7:cn.height>=7?-4:-2,
+      'Coloração do dia: numeração '+pro.colorNumber+(pro.colorCorrector?' + '+pro.colorCorrector:'')+(pro.oxidant?' · oxidante '+pro.oxidant:'')+(cn.height>=9?' (altura alta = clareamento forte)':''));
+    /* Ficha do salão alimenta o FINAL: última anamnese (fragilidade e
+       numeração registrada) entra só com análise do profissional — o
+       parcial continua sendo só os cards da cliente. */
+    if(proDone){
+      var lastAnam=arr(input.anamneses).slice().sort(function(a,b){return new Date(b.created_at||0)-new Date(a.created_at||0);})[0];
+      if(lastAnam){
+        if(FRAGILE.test(String(lastAnam.analysis||'')+' '+String(lastAnam.private_notes||'')))
+          add('ficha_fragilidade',-6,'Ficha do salão: fragilidade registrada na última anamnese');
+        var fm=/[Nn]umera[cç][aã]o:\s*(1[0-2]|[1-9])\.(\d{1,2})/.exec(String(lastAnam.private_formula||''));
+        if(fm&&!cn){var fh=Number(fm[1]);add('ficha_coloracao',fh>=9?-5:fh>=7?-3:-1,'Ficha do salão: última numeração registrada '+fm[1]+'.'+fm[2]);}
+      }
+    }
     var done=appointments.filter(function(a){return /conclu|done|completed|finaliz/i.test(String(a.status||''))||new Date(a.starts_at||a.date)<new Date();});
     var therapies=done.filter(function(a){return THERAPY.test(JSON.stringify(a.services||a.service||''));}).length;
     if(therapies) add('terapia_sessao', Math.min(25,therapies*5), therapies+' sessão(ões) de terapia/reconstrução');
@@ -459,13 +551,13 @@
   }
 
   var AURA_STEPS=[
-    {id:'shampoo',title:'Seu shampoo',hint:'Marca e linha importam: a composição muda de linha pra linha.'},
-    {id:'lavagem',title:'Lavagem',hint:'Frequência multiplica o efeito da composição.'},
-    {id:'rotina',title:'Sua rotina em casa',hint:'Condicionador, máscara, leave-in e óleo.'},
-    {id:'acumulo',title:'O que acumula no fio',hint:'Petrolato, silicone e ácido de uso contínuo.'},
+    {id:'shampoo',title:'Seu shampoo',hint:'Só escolha o produto que você usa — nada de pergunta técnica. A gente estima os ativos típicos da marca/linha.'},
+    {id:'lavagem',title:'Lavagem',hint:'Quantas vezes você lava multiplica o efeito do produto.'},
+    {id:'rotina',title:'Sua rotina em casa',hint:'Escolha os produtos que você usa: máscara/condicionador e finalizador.'},
+    {id:'acumulo',title:'Reconstrução em casa',hint:'Produto de reconstrução que você comprou, pelo nome dele — e quantas vezes usa.'},
     {id:'calor',title:'Calor',hint:'Chapinha e secador: frequência e proteção.'},
     {id:'quimicas',title:'Químicas de cor',hint:'Coloração e descoloração no seu histórico.'},
-    {id:'alisamento',title:'Alisamento em casa',hint:'Progressiva, formol, henê/guanidina.'},
+    {id:'alisamento',title:'Alisamento em casa',hint:'O tipo de produto que você usou em casa, pelo nome dele.'},
     {id:'ambiente',title:'Mar, piscina e sol',hint:'E se você segue o guia do salão.'}
   ];
   /* Respostas mínimas por card: Continuar só avança com o card respondido
@@ -474,7 +566,7 @@
     [{ field: 'shampooBrand', label: 'qual shampoo você usa' }],
     [{ field: 'washFrequency', label: 'quantas vezes lava por semana' }],
     [{ field: 'maskFrequency', label: 'frequência da máscara em casa' }],
-    [{ field: 'acidifierFrequency', label: 'frequência do acidificante/ácido' }],
+    [{ field: 'reconstructionFrequency', label: 'frequência do produto de reconstrução em casa' }],
     [{ field: 'heatFrequency', label: 'frequência de chapinha/secador' }],
     [{ field: 'bleachSessions', label: 'descoloração/mechas no histórico' }, { field: 'colorFrequency', label: 'frequência da coloração' }],
     [{ field: 'homeStraighteningFrequency', label: 'progressiva/selagem em casa' }],
@@ -482,7 +574,9 @@
   ];
   function auraStepMissing(d, step) {
     return arr(AURA_REQUIRED[step]).filter(function (r) {
-      return !d || d[r.field] == null || String(d[r.field]).trim() === '';
+      if (!d) return true;
+      if (r.field === 'reconstructionFrequency' && d.acidifierFrequency != null && String(d.acidifierFrequency).trim() !== '') return false;
+      return d[r.field] == null || String(d[r.field]).trim() === '';
     });
   }
   function auraMissingSteps(d) {
@@ -492,8 +586,8 @@
   }
   window.EDDU_CONCEITO = { computeAura: computeAura, predictiveAlerts: predictiveAlerts, hairMemory: hairMemory,
     checklistFromGuide: checklistFromGuide, suggestedSlots: suggestedSlots, dayMoney: dayMoney, shareCaption: shareCaption, performanceStats: performanceStats, approvalsPending: approvalsPending, lowStockCount: lowStockCount, isPreview: isPreview, isVipClient: isVipClient, bottomBarHtml: bottomBar,
-    computeAuraDiagnostic: computeAuraDiagnostic, AURA_SHAMPOOS: AURA_SHAMPOOS, AURA_WEIGHTS: AURA_WEIGHTS, shouldAutoSync: shouldAutoSync, freqFactor: freqFactor, AURA_STEPS: AURA_STEPS,
-    auraStepMissing: auraStepMissing, auraMissingSteps: auraMissingSteps, isRealClient: isRealClient, isStaff: isStaff, isAdmin: isAdmin, isLoggedIn: isLoggedIn, selectedClientId: selectedClientId, rolebarHtml: rolebar };
+    computeAuraDiagnostic: computeAuraDiagnostic, AURA_SHAMPOOS: AURA_SHAMPOOS, AURA_WEIGHTS: AURA_WEIGHTS, auraProductProfile: auraProductProfile, COLOR_NUMBERS: COLOR_NUMBERS, COLOR_CORRECTORS: COLOR_CORRECTORS, COLOR_OXIDANTS: COLOR_OXIDANTS, parseColorNumber: parseColorNumber, colorNumberOptionsHtml: colorNumberOptionsHtml, shouldAutoSync: shouldAutoSync, freqFactor: freqFactor, AURA_STEPS: AURA_STEPS,
+    auraStepMissing: auraStepMissing, auraMissingSteps: auraMissingSteps, fichaHtml: fichaHtml, isRealClient: isRealClient, isStaff: isStaff, isAdmin: isAdmin, isLoggedIn: isLoggedIn, selectedClientId: selectedClientId, rolebarHtml: rolebar };
 
   var AUTO_SYNC_MS = 10 * 60 * 1000;
   function shouldAutoSync(lastAt, now) { now = now || Date.now(); return !lastAt || (now - lastAt) >= AUTO_SYNC_MS; }
@@ -1342,31 +1436,35 @@
       opts.map(function (o) { return '<option value="' + esc(o[0]) + '"' + (String(d[id] == null ? '' : d[id]) === o[0] ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('') + '</select>'; };
     var txt = function (id, ph) { return '<input data-aura-field="' + id + '" placeholder="' + ph + '" value="' + esc(d[id] || '') + '" style="width:100%;box-sizing:border-box;padding:11px;border:1px solid #e6cf8f;border-radius:11px;margin-top:8px;font-size:14px">'; };
     var freq = [['0','Não uso / nunca'],['0.5','1-2x por mês'],['1','1x por semana'],['2','2-3x por semana'],['4','4-6x por semana'],['7','Todo dia']];
-    var brands = '<option value="">Escolha seu shampoo…</option>' + AURA_SHAMPOOS.map(function (g) {
-      return '<optgroup label="' + esc(g.group) + '">' + g.brands.map(function (b) { return '<option' + (d.shampooBrand === b ? ' selected' : '') + '>' + esc(b) + '</option>'; }).join('') + '</optgroup>';
-    }).join('');
+    var brandOptions = function (field, placeholder) {
+      return '<option value="">' + placeholder + '</option>' + AURA_SHAMPOOS.map(function (g) {
+        return '<optgroup label="' + esc(g.group) + '">' + g.brands.map(function (b) { return '<option' + (d[field] === b ? ' selected' : '') + '>' + esc(b) + '</option>'; }).join('') + '</optgroup>';
+      }).join('');
+    };
+    var brands = brandOptions('shampooBrand', 'Escolha seu shampoo…');
     var cards = [
       '<label style="font-weight:700;color:#5c4a33;font-size:13px">Qual shampoo você usa?</label>' +
         '<select data-aura-field="shampooBrand" style="width:100%;padding:11px;border:1px solid #e6cf8f;border-radius:11px;background:#fff;margin-top:4px;font-size:14px">' + brands + '</select>' +
-        txt('shampooLine', 'Linha do shampoo (ex.: Hidra Hialurônico) — se souber') +
-        '<p style="color:#7a6a55;font-size:11.5px;margin:8px 0 0">Marca não é fórmula: quase toda marca tem linha com e sem sulfato. O peso nasce da categoria/composição estimada, nunca de composição inventada.</p>',
-      sel('washFrequency', 'Quantas vezes você lava por semana?', [['1','1x'],['2','2-3x'],['4','4-6x'],['7','Todo dia']]) +
-        chk('sulfate', 'Meu shampoo tem sulfato forte / faz muita espuma'),
-      sel('maskFrequency', 'Máscara de tratamento em casa', freq) +
+        txt('shampooLine', 'Nome da linha no rótulo (ex.: Hidra Hialurônico, Boom, Detox) — se souber') +
+        '<p style="color:#7a6a55;font-size:11.5px;margin:8px 0 0">Você não precisa saber composição nenhuma: pelo produto e pela linha que você escolheu, o sistema estima os ativos típicos (limpeza forte ou suave, acúmulo) e pontua sozinho.</p>',
+      sel('washFrequency', 'Quantas vezes você lava por semana?', [['1','1x'],['2','2-3x'],['4','4-6x'],['7','Todo dia']]),
+      sel('maskFrequency', 'Máscara / condicionador de tratamento em casa', freq) +
+        '<label style="display:block;margin:12px 0 4px;font-weight:700;color:#5c4a33;font-size:13px">Qual marca é sua máscara/condicionador?</label>' +
+        '<select data-aura-field="maskBrand" style="width:100%;padding:11px;border:1px solid #e6cf8f;border-radius:11px;background:#fff;font-size:14px">' +
+        '<option value="Não uso"' + (d.maskBrand === 'Não uso' ? ' selected' : '') + '>Não uso máscara/condicionador</option>' +
+        brandOptions('maskBrand', 'Escolha a marca…') + '</select>' +
+        txt('maskLine', 'Nome da linha no rótulo — se souber') +
         chk('leaveIn', 'Uso leave-in / protetor no dia a dia') +
-        chk('oilDaily', 'Uso óleo finalizador todo dia') +
-        sel('oilType', 'Esse óleo é mais…', [['','Não sei'],['vegetal','Óleo vegetal/argan'],['silicone','Silicone (brilho imediato)'],['petrolato','Petrolato/parafina']]),
-      sel('acidifierFrequency', 'Acidificante / ácido em casa', freq) +
-        chk('petrolatum', 'Uso produtos com petrolato/parafina/óleo mineral') +
-        chk('silicone', 'Uso silicone insolúvel com frequência'),
+        sel('finishProduct', 'Finalizador que você usa todo dia', [['','Nenhum / não uso'],['Creme para pentear','Creme para pentear / ativador de cachos'],['Óleo reparador de pontas','Óleo reparador de pontas'],['Spray finalizador','Spray finalizador / protetor']]),
+      sel('reconstructionProduct', 'Produto de reconstrução que você usa em casa', [['','Nenhum / não uso'],['Acidificante','Acidificante (nome no rótulo)'],['Queratina líquida','Queratina líquida'],['Máscara de reconstrução','Máscara de reconstrução'],['Vinagre de maçã','Vinagre de maçã / enxágue ácido'],['Outro produto de reconstrução','Outro produto de reconstrução']]) +
+        sel('reconstructionFrequency', 'Quantas vezes você usa esse produto?', freq),
       sel('heatFrequency', 'Chapinha / secador quente', freq) +
         chk('heatProtect', 'Uso proteção térmica antes do calor'),
       sel('bleachSessions', 'Descoloração / mechas no histórico', [['0','Nunca'],['1','1 vez'],['2','2 vezes'],['3','3 ou mais']]) +
         sel('colorFrequency', 'Coloração permanente', [['0','Não uso'],['1','De vez em quando'],['2','Frequente (raiz todo mês)']]),
-      sel('homeStraighteningFrequency', 'Progressiva/selagem feita em casa (último ano)', [['0','Nunca'],['1','1 vez'],['2','2 vezes'],['3','3 ou mais']]) +
-        txt('homeStraighteningName', 'Nome da progressiva de casa (se souber)') +
-        chk('formaldehyde', 'Produto com formol/derivados') +
-        chk('hene', 'Henê / guanidina / hidróxido'),
+      sel('homeStraighteningFrequency', 'Alisamento feito em casa (último ano)', [['0','Nunca'],['1','1 vez'],['2','2 vezes'],['3','3 ou mais']]) +
+        sel('straighteningType', 'Que tipo de produto era?', [['','Não sei / não fiz'],['Progressiva','Progressiva'],['Selagem / botox capilar','Selagem / botox capilar'],['Henê','Henê'],['Relaxamento (guanidina/hidróxido)','Relaxamento (guanidina/hidróxido)']]) +
+        txt('homeStraighteningName', 'Nome do produto no rótulo (se souber)'),
       sel('seaPoolFrequency', 'Mar / piscina / sol forte', freq) +
         chk('seaPoolProtect', 'Protejo o cabelo (óleo/touca/enxágue antes)') +
         chk('followsGuide', 'Sigo o guia home care do salão')
@@ -1416,36 +1514,66 @@
       bottomBar(false) + '</div></div>';
   }
   function auraProView() {
-    if (!isRealClient() && !selectedClientId()) return chooseClientHtml('conceitoAuraPro', 'Análise físico-química');
+    if (!isRealClient() && !selectedClientId()) return chooseClientHtml('conceitoAuraPro', 'Análise físico-química da Aura');
     var bundle = currentBundle();
     var aq = auraQuestionnaire(bundle), pro = aq ? aq.professional : {};
     var partial = aq ? computeAuraDiagnostic({ questionnaire: aq.answers, professional: {}, appointments: bundle.appointments }) : null;
     var sel = function (id, label, opts) { return '<label style="display:block;margin:12px 0 4px;font-weight:700;color:#5c4a33;font-size:13px">' + label + '</label><select id="cc-pro-' + id + '" style="width:100%;padding:11px;border:1px solid #e6cf8f;border-radius:11px;background:#fff;font-size:14px">' +
       opts.map(function (o) { return '<option value="' + esc(o[0]) + '"' + (String(pro[id] || '') === o[0] ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('') + '</select>'; };
+    var area = function (id, label, ph) { return '<label style="display:block;margin:12px 0 4px;font-weight:700;color:#5c4a33;font-size:13px">' + label + '</label>' +
+      '<textarea id="cc-pro-' + id + '" placeholder="' + ph + '" style="width:100%;box-sizing:border-box;min-height:64px;padding:11px;border:1px solid #e6cf8f;border-radius:11px;font-size:14px;font-family:inherit">' + esc(pro[id] || '') + '</textarea>'; };
     var lv = [['', 'Não avaliado'], ['baixa', 'Baixa'], ['media', 'Média'], ['alta', 'Alta']];
     var overrides = (pro && pro.weightOverrides) || {};
+    /* Ficha do salão alimenta a análise: última anamnese + químicas recentes
+       aparecem aqui e entram no cálculo do resultado final. */
+    var lastAnam = arr(bundle.anamneses).slice().sort(function (a, b) { return new Date(b.created_at || 0) - new Date(a.created_at || 0); })[0];
+    var chemRecent = arr(bundle.appointments).filter(function (a) { return CHEM.test(JSON.stringify(a.services || a.service || '')); }).length;
+    var fichaHtml = '<div class="cc-card" style="border:1.5px solid #c9a227"><div class="cc-eyebrow">Da ficha do salão (alimenta o resultado final)</div>' +
+      (lastAnam ? '<p style="color:#5c4a33;font-size:13px;margin:6px 0"><b>Última anamnese</b> ' + esc(lastAnam.created_at ? new Date(lastAnam.created_at).toLocaleDateString('pt-BR') : '') +
+        (lastAnam.objective ? '<br>Nota para a cliente: ' + esc(lastAnam.objective) : '') +
+        (lastAnam.analysis ? '<br>Análise: ' + esc(String(lastAnam.analysis).slice(0, 220)) : '') +
+        (lastAnam.private_formula ? '<br><b>Cor/fórmula registrada:</b> ' + esc(String(lastAnam.private_formula).slice(0, 220)) : '') + '</p>'
+        : '<p style="color:#5c4a33;font-size:13px;margin:6px 0">Nenhuma anamnese registrada ainda — registre na ficha para a Aura final nascer completa.</p>') +
+      '<p style="color:#5c4a33;font-size:13px;margin:6px 0">Atendimentos com química no histórico: <b>' + chemRecent + '</b>' +
+      (aq && aq.answers && aq.answers.shampooBrand ? ' · Produto em casa: <b>' + esc(aq.answers.shampooBrand) + (aq.answers.shampooLine ? ' — ' + esc(aq.answers.shampooLine) : '') + '</b> (ativos típicos estimados pelo sistema)' : '') + '</p></div>';
     return '<div class="cc-wrap"><div class="cc-client"><div class="cc-eyebrow">Aura Capilar · profissional</div>' +
-      '<div class="cc-title-serif">Análise físico-química — ' + esc(firstName(bundle.client && bundle.client.name) || 'cliente') + '</div>' +
+      '<div class="cc-title-serif">Análise físico-química da Aura — ' + esc(firstName(bundle.client && bundle.client.name) || 'cliente') + '</div>' +
       (isRealClient() ? '' : clientPickerHtml('conceitoAuraPro')) +
-      (partial && !partial.forming ? '<div class="cc-alert">Resultado parcial da cliente: <b>' + partial.percent + '%</b> (' + esc(partial.label) + '). Sua análise fecha o resultado final.</div>'
-        : '<div class="cc-alert">Cliente ainda não concluiu a investigação por cards — o resultado final nasce do parcial + esta análise.</div>') +
-      '<div class="cc-card">' +
-      sel('resistance', 'Resistência do fio', lv) +
-      sel('elasticity', 'Elasticidade (teste do fio molhado)', [['', 'Não testado'], ['alta', 'Estica e volta'], ['media', 'Retorno lento'], ['baixa', 'Não volta / quebra']]) +
-      sel('porosity', 'Porosidade (cutícula)', lv) +
-      sel('texture', 'Textura do fio', [['', 'Não avaliada'], ['fina', 'Fina'], ['media', 'Média'], ['grossa', 'Grossa']]) +
+      (partial && !partial.forming ? '<div class="cc-alert">Resultado parcial da cliente (cards): <b>' + partial.percent + '%</b> (' + esc(partial.label) + '). Cards + ficha do salão + esta análise = <b>resultado final</b>.</div>'
+        : '<div class="cc-alert">Cliente ainda não concluiu a investigação por cards — o resultado final nasce do parcial + ficha + esta análise.</div>') +
+      fichaHtml +
+      '<div class="cc-card"><div class="cc-eyebrow">Tricologia — couro cabeludo</div>' +
       sel('scalp', 'Couro cabeludo', [['', 'Não avaliado'], ['normal', 'Normal'], ['oleoso', 'Oleoso'], ['sensivel', 'Sensível/irritado'], ['seco', 'Seco']]) +
+      sel('dandruff', 'Descamação / caspa', lv) +
+      sel('hairLoss', 'Queda observada/relatada', lv) +
+      '</div><div class="cc-card"><div class="cc-eyebrow">Estrutura do fio</div>' +
+      sel('texture', 'Textura / diâmetro do fio', [['', 'Não avaliada'], ['fina', 'Fina'], ['media', 'Média'], ['grossa', 'Grossa']]) +
+      sel('elasticity', 'Elasticidade (teste do fio molhado)', [['', 'Não testado'], ['alta', 'Estica e volta'], ['media', 'Retorno lento'], ['baixa', 'Não volta / quebra']]) +
+      sel('resistance', 'Resistência à tração', lv) +
+      sel('porosity', 'Porosidade (cutícula)', lv) +
+      sel('massLoss', 'Perda de massa (fio oco/afina nas pontas)', lv) +
+      sel('breakage', 'Quebra ao pentear/manipular', lv) +
+      sel('ends', 'Pontas', [['', 'Não avaliadas'], ['saudaveis', 'Saudáveis'], ['ressecadas', 'Ressecadas'], ['danificadas', 'Danificadas/duplas']]) +
+      '</div><div class="cc-card"><div class="cc-eyebrow">Química do dia — coloração</div>' +
+      '<label style="display:block;margin:12px 0 4px;font-weight:700;color:#5c4a33;font-size:13px">Numeração feita hoje (1.0 a 12.x, reflexos .0–.8 e duplos)</label>' +
+      colorSelectHtml('cc-pro-colorNumber', pro.colorNumber) +
+      sel('colorCorrector', 'Corretor / neutralizador usado', [['', 'Nenhum']].concat(COLOR_CORRECTORS.map(function (c) { return [c, c]; }))) +
+      sel('oxidant', 'Oxidante', [['', 'Não registrar']].concat(COLOR_OXIDANTS.map(function (c) { return [c, c]; }))) +
       sel('strandTest', 'Teste de mecha', [['', 'Não feito'], ['aprovado', 'Aprovado'], ['reprovado', 'Reprovado — química suspensa']]) +
-      '<input id="cc-pro-incompatible" placeholder="Química incompatível (se houver)" value="' + esc(pro.incompatible || '') + '" style="width:100%;box-sizing:border-box;padding:11px;border:1px solid #e6cf8f;border-radius:11px;margin-top:12px;font-size:14px">' +
-      '<details style="margin-top:12px"><summary style="color:#8a6d1f;font-weight:700;cursor:pointer;font-size:13px">Tabela de pesos (composição × frequência)</summary>' +
+      '<input id="cc-pro-incompatible" placeholder="Química incompatível no histórico (se houver)" value="' + esc(pro.incompatible || '') + '" style="width:100%;box-sizing:border-box;padding:11px;border:1px solid #e6cf8f;border-radius:11px;margin-top:12px;font-size:14px">' +
+      '</div><div class="cc-card"><div class="cc-eyebrow">Diagnóstico e conduta</div>' +
+      area('diagnosis', 'Diagnóstico técnico', 'Leitura completa: tricologia, estrutura, histórico químico e cards da cliente…') +
+      area('protocol', 'Protocolo / conduta de hoje', 'O que foi feito e o que fica proibido até recuperar…') +
+      area('nextStep', 'Próxima etapa', 'Retorno, terapia seguinte, intervalo de química…') +
+      '<details style="margin-top:12px"><summary style="color:#8a6d1f;font-weight:700;cursor:pointer;font-size:13px">Tabela de pesos (produto/categoria × frequência)</summary>' +
       AURA_WEIGHTS.map(function (w) {
         var val = overrides[w.id] != null ? overrides[w.id] : w.weight;
         return '<div class="cc-factor" style="align-items:center"><span>' + esc(w.label) + '<br><small>' + esc(w.note) + '</small></span>' +
           '<input type="number" min="-50" max="50" step="1" data-cc-weight="' + esc(w.id) + '" data-cc-weight-default="' + w.weight + '" value="' + esc(val) + '" aria-label="Peso de ' + esc(w.label) + '" style="width:64px;flex:none;padding:7px;border:1px solid #e6cf8f;border-radius:9px;text-align:center;font-weight:700"></div>';
       }).join('') +
-      '<small style="color:#7a6a55">Pesos editáveis: o número ao lado é o delta final do fator quando ele entra no cálculo (base por categoria/ativo × frequência). Alterou, salvou — fica registrado como peso ajustado pelo profissional. Estimativa transparente; a avaliação presencial manda.</small></details></div>' +
+      '<small style="color:#7a6a55">Pesos editáveis por categoria/ativo típico do produto. Alterou, salvou — fica registrado como peso ajustado pelo profissional. Estimativa transparente; a avaliação presencial manda.</small></details></div>' +
       '<p id="cc-pro-error" role="alert" style="color:#b42318;font-weight:700"></p>' +
-      '<button class="cc-btn-gold" onclick="window.EDDU_CONCEITO_SAVE_AURA_PRO&&window.EDDU_CONCEITO_SAVE_AURA_PRO()">Salvar análise e gerar resultado final</button>' +
+      '<button class="cc-btn-gold" style="padding:16px;font-size:15px;font-weight:800" onclick="window.EDDU_CONCEITO_SAVE_AURA_PRO&&window.EDDU_CONCEITO_SAVE_AURA_PRO()">Salvar análise e gerar resultado final da Aura</button>' +
       (isRealClient() ? bottomBar(false) : '') + '</div></div>';
   }
   /* Cliente real salva SÓ pela action escopada do dashboard dela (o servidor
@@ -1501,7 +1629,10 @@
     var v = function (id) { var e = document.getElementById('cc-pro-' + id); return e ? e.value : ''; };
     if (isRealClient()) { if (err) err.textContent = 'A análise físico-química é do profissional — nada foi salvo.'; return; }
     var pro = { resistance: v('resistance'), elasticity: v('elasticity'), porosity: v('porosity'),
-      texture: v('texture'), scalp: v('scalp'), strandTest: v('strandTest'), incompatible: v('incompatible') };
+      texture: v('texture'), scalp: v('scalp'), strandTest: v('strandTest'), incompatible: v('incompatible'),
+      dandruff: v('dandruff'), hairLoss: v('hairLoss'), massLoss: v('massLoss'), breakage: v('breakage'),
+      ends: v('ends'), colorNumber: v('colorNumber'), colorCorrector: v('colorCorrector'), oxidant: v('oxidant'),
+      diagnosis: v('diagnosis'), protocol: v('protocol'), nextStep: v('nextStep') };
     var filled = Object.keys(pro).some(function (k) { return String(pro[k] || '').trim() !== ''; });
     if (!filled) { if (err) err.textContent = 'Análise vazia não gera resultado final — preencha ao menos um campo da análise físico-química. Nada foi salvo.'; return; }
     var bundle = currentBundle(), aq = auraQuestionnaire(bundle);
@@ -1526,7 +1657,7 @@
     var bundle = currentBundle();
     fillPhotos();
     return '<div class="cc-wrap"><div class="cc-client">' + previewBannerHtml() + '<div class="cc-eyebrow">Memória do Fio — ' + esc(firstName(bundle.client && bundle.client.name)) + '</div>' + picker +
-      auraCard(bundle) + '<button class="cc-btn-gold" onclick="openSheet(\'conceitoAuraPro\')">Análise físico-química (resultado final)</button>' + alertsHtml(bundle) + transformationHtml(bundle) + checklistHtml(bundle) +
+      auraCard(bundle) + (isRealClient() ? '' : '<button class="cc-btn-gold" style="padding:16px;font-size:15px;font-weight:800" onclick="openSheet(\'conceitoAuraPro\')">Análise físico-química da Aura</button><p style="text-align:center;color:#8a6d1f;font-size:11.5px;font-weight:700;margin:4px 0 0">Tricologia + estrutura + ficha + cards = resultado final</p>') + alertsHtml(bundle) + transformationHtml(bundle) + checklistHtml(bundle) +
       '<button class="cc-btn-gold" onclick="openSheet(\'conceitoMarketing\')">Gerar card da transformação</button>' +
       (isRealClient() ? bottomBar(false) : '') + '</div></div>';
   }
@@ -1650,13 +1781,133 @@
     if (window.openSheet) window.openSheet(view);
   };
 
+  /* ---------- Ficha da cliente reorganizada (21/12) ----------
+     Uma tela só, sem botão duplicado: cadastro, botão GRANDE da análise
+     físico-química, o que é COMPARTILHADO com a cliente (atendimento,
+     saúde do fio/Aura, guia) separado do INTERNO da equipe (anamnese,
+     fórmula/numeração, documentos). Ações existentes, uma vez cada. */
+  function fichaHtml(client) {
+    var bundle = clientBundle(client.id);
+    var aq = auraQuestionnaire(bundle);
+    var aura = computeAura({ questionnaire: aq && aq.answers, professional: aq && aq.professional,
+      anamneses: bundle.anamneses, appointments: bundle.appointments, commands: bundle.commands,
+      checklistDone: latestGuide(bundle) ? checklistState(latestGuide(bundle)).done : [] });
+    var anams = arr(bundle.anamneses).slice().sort(function (a, b) { return new Date(b.created_at || 0) - new Date(a.created_at || 0); });
+    var appts = arr(bundle.appointments).slice().sort(function (a, b) { return new Date(b.starts_at || b.date || 0) - new Date(a.starts_at || a.date || 0); });
+    var next = nextAppointment(bundle), lastAnam = anams[0] || null, guide = latestGuide(bundle);
+    var pendingMedia = anams.reduce(function (sum, r) {
+      return sum + arr(r.files).filter(function (f) { return String(f).indexOf('pending:') === 0; }).length;
+    }, 0);
+    window.__EDDU_CLIENT_VISITS = anams.map(function (a) { return { kind: 'anamnesis', id: a.id }; });
+    var id = esc(client.id);
+    var row = function (k, v) { return '<div class="row"><span>' + k + '</span><b>' + esc(v || 'Não informado') + '</b></div>'; };
+    var birth = client.birth_date ? new Date(String(client.birth_date).slice(0, 10) + 'T12:00:00').toLocaleDateString('pt-BR') : '';
+    return '<h2>Ficha — ' + esc(client.name) + '</h2>' +
+      '<p class="sub">' + (client.active === false ? 'Cliente inativa · ' : '') + appts.length + ' atendimento(s) · ' + anams.length + ' anamnese(s)</p>' +
+      '<div class="card">' + row('WhatsApp', client.phone) + row('E-mail', client.email) + row('CPF', client.cpf) +
+      row('Nascimento', birth) + row('Status', client.active === false ? 'Inativo' : 'Ativo') +
+      (client.notes ? '<p class="sub">' + esc(client.notes) + '</p>' : '') +
+      '<div class="grid2"><button type="button" class="btn" onclick="editRegisteredClient(\'' + id + '\')">Editar cadastro</button>' +
+      (client.active === false ? '' : '<button type="button" class="btn" onclick="deactivateRegisteredClient(\'' + id + '\')">Inativar cliente</button>') + '</div></div>' +
+      (pendingMedia ? '<div class="card"><b>⏳ ' + pendingMedia + ' mídia(s) pendente(s) de envio ao Drive</b><p class="sub">Abra a anamnese no histórico abaixo e escolha o arquivo para enviar agora.</p></div>' : '') +
+      '<button type="button" class="btn primary full" data-cc-ficha-aura="1" style="padding:18px;font-size:16px;font-weight:800;border-radius:16px" onclick="window.EDDU_CONCEITO_FICHA_OPEN(\'conceitoAuraPro\',\'' + id + '\')">✦ Análise físico-química da Aura</button>' +
+      '<p class="sub" style="text-align:center;margin:4px 0 0">Tricologia + estrutura do fio + ficha + cards da cliente = resultado final</p>' +
+      '<h3>👀 Compartilhado com a cliente</h3>' +
+      '<div class="card"><div class="row"><span><b>Saúde do fio — Aura Capilar</b><small>' +
+      (aura.forming ? 'Aura em formação: faltam os cards da cliente' : aura.percent + '% · ' + esc(aura.label) + (aura.stage === 'final' ? ' · resultado final' : ' · resultado parcial')) +
+      '</small></span><b>' + (aura.forming ? '—' : aura.percent + '%') + '</b></div>' +
+      '<div class="grid2"><button type="button" class="btn" onclick="window.EDDU_CONCEITO_FICHA_OPEN(\'conceitoAuraForm\',\'' + id + '\')">Cards da Aura</button>' +
+      '<button type="button" class="btn" onclick="window.EDDU_CONCEITO_FICHA_OPEN(\'conceitoMemoria\',\'' + id + '\')">Memória do fio</button></div>' +
+      '<div class="row"><span><b>Próximo atendimento</b><small>' + (next ? esc(fmtDay(next.starts_at || next.date)) + ' · ' + esc(fmtTime(next.starts_at || next.date)) + ' · ' + esc(serviceNamesOf(next).join(', ') || 'Atendimento') + ' · ' + esc(statusLabel(next)) : 'Nenhum agendamento futuro') + '</small></span></div>' +
+      (lastAnam && lastAnam.objective ? '<p class="sub"><b>Última nota para a cliente:</b> ' + esc(lastAnam.objective) + '</p>' : '') +
+      '<div class="row"><span><b>Guia home care</b><small>' + (guide ? 'Guia gerado e no documento dela' : 'Ainda sem guia gerado') + '</small></span></div>' +
+      '<button type="button" class="btn primary full" onclick="edduOpenHomeCare(\'' + id + '\')">🪷 Guia home care</button></div>' +
+      '<h3>🔒 Interno da equipe</h3>' +
+      '<div class="card">' +
+      (lastAnam ? '<p class="sub"><b>Última anamnese</b> ' + esc(lastAnam.created_at ? new Date(lastAnam.created_at).toLocaleDateString('pt-BR') : '') + '</p>' +
+        (lastAnam.analysis ? '<p class="sub"><b>Análise:</b> ' + esc(String(lastAnam.analysis).slice(0, 260)) + '</p>' : '') +
+        (lastAnam.private_formula ? '<p class="sub"><b>Cor / fórmula / numeração:</b> ' + esc(String(lastAnam.private_formula).slice(0, 260)) + '</p>' : '<p class="sub">Sem fórmula/numeração registrada na última anamnese.</p>')
+        : '<p class="sub">Nenhuma anamnese registrada ainda.</p>') +
+      '<div class="grid2" data-eddu-ficha-actions="1">' +
+      '<button type="button" class="btn" onclick="newAnamnesis(\'' + id + '\')">＋ Nova anamnese</button>' +
+      '<button type="button" class="btn" onclick="edduOpenClientGallery(\'' + id + '\')">📷 Galeria antes/depois</button>' +
+      '<button type="button" class="btn" onclick="edduOpenResponsibilityTerm(\'' + id + '\')">✍️ Termo de responsabilidade</button>' +
+      '<button type="button" class="btn" onclick="openSheet(\'documents\')">📄 Documentos</button>' +
+      '<button type="button" class="btn" onclick="window.EDDU_CONCEITO_FICHA_OPEN(\'conceitoMarketing\',\'' + id + '\')">Marketing da transformação</button>' +
+      '</div></div>' +
+      '<h3>Histórico de atendimentos</h3>' +
+      (appts.length ? appts.slice(0, 12).map(function (a) {
+        return '<div class="card"><div class="row"><span><b>' + esc(serviceNamesOf(a).join(', ') || a.service || a.service_name || 'Atendimento') + '</b><small>' +
+          esc(a.starts_at || a.date ? new Date(a.starts_at || a.date).toLocaleString('pt-BR') : '') + '</small></span><b>' + esc(statusLabel(a)) + '</b></div></div>';
+      }).join('') : '<div class="card"><p class="sub">Nenhum atendimento registrado ainda.</p></div>') +
+      '<h3>Anamneses (interno)</h3>' +
+      (anams.length ? anams.map(function (a, i) {
+        return '<div class="card" onclick="openHistory(\'' + id + '\',' + i + ')" style="cursor:pointer"><div class="row"><span><b>' +
+          esc(a.created_at ? new Date(a.created_at).toLocaleDateString('pt-BR') : 'Anamnese') + '</b><small>' + esc(a.objective || '') + '</small></span><b>›</b></div></div>';
+      }).join('') : '<div class="card"><p class="sub">A anamnese aparece aqui depois do primeiro registro.</p></div>') +
+      '<button type="button" class="btn full" onclick="openSheet(\'clients\')">← Voltar aos clientes</button>';
+  }
+  /* Atendimento: entrada ÓBVIA da Aura + numeração do dia, injetada na
+     ficha do atendimento existente (sem mexer na agenda/comanda). */
+  function injectAttendanceAura() {
+    try {
+      if (isRealClient()) return;
+      var host = document.getElementById('view');
+      if (!host || host.querySelector('[data-cc-attendance-aura]')) return;
+      var name = window.__EDDU_ATTENDANCE_CLIENT || '';
+      var client = arr(data().clients).filter(function (c) { return c.name === name; })[0] ||
+        (window.__EDDU_CURRENT_CLIENT && arr(data().clients).filter(function (c) { return String(c.id) === String(window.__EDDU_CURRENT_CLIENT.id); })[0]);
+      if (!client) return;
+      var notesEl = document.getElementById('edduAttendanceNotes');
+      var marker = /\[colora[cç][aã]o-dia:\s*([^\]]+)\]/.exec(notesEl ? notesEl.value : '');
+      var current = marker ? marker[1].trim().split(/\s+/)[0] : '';
+      var div = document.createElement('div');
+      div.setAttribute('data-cc-attendance-aura', '1');
+      div.innerHTML =
+        '<button type="button" class="btn primary full" style="padding:18px;font-size:16px;font-weight:800;border-radius:16px;margin:10px 0 4px" onclick="window.EDDU_CONCEITO_FICHA_OPEN(\'conceitoAuraPro\',\'' + esc(client.id) + '\')">✦ Análise físico-química da Aura</button>' +
+        '<p class="sub" style="text-align:center;margin:0 0 8px">Tricologia + estrutura + ficha + cards = resultado final</p>' +
+        '<div class="card"><label style="font-weight:700">Coloração feita hoje — numeração (1.0 a 12.x)</label>' +
+        colorSelectHtml('cc-attendance-color', current) +
+        '<label style="display:block;margin:10px 0 4px;font-weight:700">Corretor / neutralizador</label>' +
+        '<select id="cc-attendance-corrector" style="width:100%;padding:11px;border:1px solid #e6cf8f;border-radius:11px;background:#fff;font-size:14px"><option value="">Nenhum</option>' +
+        COLOR_CORRECTORS.map(function (c) { return '<option>' + esc(c) + '</option>'; }).join('') + '</select>' +
+        '<p id="cc-attendance-color-error" role="alert" style="color:#b42318;font-weight:700"></p>' +
+        '<button type="button" class="btn full" onclick="window.EDDU_CONCEITO_SAVE_COLOR_NUMBER&&window.EDDU_CONCEITO_SAVE_COLOR_NUMBER()">Salvar numeração no atendimento</button></div>';
+      var h2 = host.querySelector('h2');
+      if (h2 && h2.parentNode === host) host.insertBefore(div, h2.nextSibling);
+      else host.insertBefore(div, host.firstChild);
+    } catch (e) { /* atendimento original já está na tela */ }
+  }
+  window.EDDU_CONCEITO_SAVE_COLOR_NUMBER = async function () {
+    var err = document.getElementById('cc-attendance-color-error');
+    var sel = document.getElementById('cc-attendance-color');
+    var corr = document.getElementById('cc-attendance-corrector');
+    var saveBtn = document.querySelector('[data-eddu-agenda-save-notes]');
+    var apptId = saveBtn && saveBtn.getAttribute('data-eddu-agenda-save-notes');
+    var notesEl = document.getElementById('edduAttendanceNotes');
+    if (!sel || !sel.value) { if (err) err.textContent = 'Escolha a numeração feita hoje antes de salvar — nada foi gravado.'; return; }
+    if (!apptId || !window.EDDU_NEON_API) { if (err) err.textContent = 'Atendimento não identificado ou sem login — numeração não gravada.'; return; }
+    var base = String(notesEl ? notesEl.value : '').replace(/\s*\[colora[cç][aã]o-dia:[^\]]*\]/g, '').trim();
+    var notes = (base ? base + '\n' : '') + '[coloração-dia: ' + sel.value + (corr && corr.value ? ' + ' + corr.value : '') + ']';
+    try {
+      var saved = await window.EDDU_NEON_API.update('appointments', apptId, { notes: notes });
+      if (!saved || !saved.id) throw new Error('o Neon não confirmou a gravação');
+      var apt = arr(data().appointments).filter(function (a) { return String(a.id) === String(apptId); })[0];
+      if (apt) apt.notes = notes;
+      if (notesEl) notesEl.value = notes;
+      if (err) err.textContent = '';
+      if (window.toast) window.toast('Numeração ' + sel.value + ' salva no atendimento ✓');
+    } catch (e) { if (err) err.textContent = 'Erro real ao salvar a numeração: ' + (e && e.message || e); }
+  };
+
   function install() {
     mountHomes(false);
     if (typeof window.openSheet === 'function' && !window.openSheet.__ccDedupe) {
       var priorOpenSheet = window.openSheet;
       var wrappedOpenSheet = function () {
         var result = priorOpenSheet.apply(this, arguments);
-        setTimeout(function () { dedupeBottomBars(); fillPhotos(); }, 0);
+        var viewName = arguments[0];
+        setTimeout(function () { dedupeBottomBars(); fillPhotos(); if (viewName === 'attendanceFile') injectAttendanceAura(); }, 0);
         return result;
       };
       wrappedOpenSheet.__ccDedupe = true;
@@ -1709,35 +1960,15 @@
     if (typeof window.clientFile === 'function' && !window.clientFile.__ccFicha) {
       var priorClientFile = window.clientFile;
       var wrappedClientFile = function (n) {
-        var result = priorClientFile.apply(this, arguments);
-        try {
-          if (!isRealClient()) {
-            var cur = window.__EDDU_CURRENT_CLIENT || null;
-            var client = cur && arr(data().clients).filter(function (c) { return String(c.id) === String(cur.id); })[0];
-            if (!client) client = arr(data().clients).filter(function (c) { return String(c.id) === String(n) || c.name === n; })[0];
-            var host = document.getElementById('view');
-            if (client && host) {
-              window.__EDDU_CONCEITO_CLIENT = client.id;
-              window.__EDDU_CURRENT_CLIENT = { id: client.id, name: client.name };
-              if (!host.querySelector('[data-cc-ficha-actions]')) {
-                var grid = host.querySelector('[data-eddu-ficha-actions]');
-                var buttons =
-                  '<button type="button" class="btn" data-cc-ficha-actions="1" onclick="window.EDDU_CONCEITO_FICHA_OPEN(\'conceitoMemoria\',\'' + esc(client.id) + '\')">Memória do fio</button>' +
-                  '<button type="button" class="btn" onclick="window.EDDU_CONCEITO_FICHA_OPEN(\'conceitoAuraPro\',\'' + esc(client.id) + '\')">Aura · análise físico-química</button>' +
-                  '<button type="button" class="btn" onclick="window.EDDU_CONCEITO_FICHA_OPEN(\'conceitoMarketing\',\'' + esc(client.id) + '\')">Marketing da transformação</button>';
-                if (grid) grid.insertAdjacentHTML('beforeend', buttons);
-                else {
-                  var div = document.createElement('div');
-                  div.innerHTML = '<h3>Ações da cliente</h3><div class="grid2" data-eddu-ficha-actions="1">' + buttons + '</div>';
-                  var firstCard = host.querySelector('.card');
-                  if (firstCard && firstCard.parentNode === host) host.insertBefore(div, firstCard.nextSibling);
-                  else host.appendChild(div);
-                }
-              }
-              fillPhotos();
-            }
-          }
-        } catch (e) { /* ficha original já está na tela */ }
+        if (isRealClient()) return priorClientFile.apply(this, arguments);
+        var client = arr(data().clients).filter(function (c) { return String(c.id) === String(n) || c.name === n; })[0];
+        if (!client || !window.views || typeof window.openSheet !== 'function') return priorClientFile.apply(this, arguments);
+        window.__EDDU_CONCEITO_CLIENT = client.id;
+        window.__EDDU_CURRENT_CLIENT = { id: client.id, name: client.name };
+        window.__EDDU_ACTIVE_CLIENT_ID = client.id;
+        window.views.clientRecord = function () { return fichaHtml(client); };
+        var result = window.openSheet('clientRecord');
+        setTimeout(fillPhotos, 30);
         return result;
       };
       wrappedClientFile.__ccFicha = true;
