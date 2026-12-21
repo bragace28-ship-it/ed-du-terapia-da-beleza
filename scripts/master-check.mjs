@@ -56,6 +56,7 @@ const runtimeFiles=[
   'master/pwa/sw.js',
   'master/runtime-home-care.js',
   'master/runtime-enquadramento-global.js',
+  'master/runtime-conceito-completo.js',
   'master/runtime-varredura-a.js'
 ];
 

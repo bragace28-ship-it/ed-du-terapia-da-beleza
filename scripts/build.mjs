@@ -87,6 +87,7 @@ const validationFiles=[
   'functions/api/agenda-approvals.js',
   'master/runtime-agenda-aprovacoes.js',
   'master/runtime-enquadramento-global.js',
+  'master/runtime-conceito-completo.js',
   'functions/api/webhooks/asaas.js',
   'functions/api/webhooks/pagbank.js',
   'functions/api/webhooks/picpay.js',
@@ -164,7 +165,8 @@ const runtimeFiles=[
   'master/runtime-estoque-pwa-backup.js',
   'master/runtime-varredura-financeiro.js',
   'master/runtime-varredura-a.js',
-  'master/runtime-enquadramento-global.js'
+  'master/runtime-enquadramento-global.js',
+  'master/runtime-conceito-completo.js'
 ];
 const runtimeBlocks=[];
 for(const file of runtimeFiles){
