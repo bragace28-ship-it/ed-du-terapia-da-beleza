@@ -1,4 +1,5 @@
 import { neon } from '@neondatabase/serverless';
+import { onCommandPaid, runChainSafely } from './automation-chains.js';
 
 // Conserto P0 — relatório de pagamentos 2026-12-08, §5.A (regra do Carlos:
 // o valor pago tem que ser igual ao valor cobrado; divergência nunca some
@@ -156,7 +157,7 @@ export async function settlePayment({env,provider,eventId,eventType,payload,exte
     INSERT INTO public.financial_transactions(type,direction,command_id,client_id,description,amount,status,category,metadata)
     SELECT 'receivable','in',$1,$2,$3,$4,'divergence','payment_divergence',$5::jsonb
     WHERE NOT EXISTS(SELECT 1 FROM public.financial_transactions f
-      WHERE f.status='divergence' AND f.metadata->>'paymentId'=$6 AND f.metadata->>'paidAmount'=$7)
+      WHERE f.status='divergence' AND f.metadata->>'paymentId'=$8 AND f.metadata->>'paidAmount'=$9)
     RETURNING id
    ), note AS (
     INSERT INTO public.notifications(user_id,type,title,message,metadata)
@@ -170,5 +171,21 @@ export async function settlePayment({env,provider,eventId,eventType,payload,exte
   `,[divergence.commandId,divergence.clientId,'Divergência de pagamento — '+provider+' pagou R$ '+paidBRL+', cobrado R$ '+expectedBRL+'. Comanda pendente de conferência.',record.amount,JSON.stringify(record.metadata),'Divergência de pagamento — '+provider,'O gateway '+provider+' pagou R$ '+paidBRL+' e a comanda cobra R$ '+expectedBRL+'. O pagamento NÃO foi baixado; a comanda ficou pendente de conferência.',divergence.paymentId,String(divergence.paidAmount)]);
   divergenceRecorded={...(detail[0]||{divergence_rows:0,notified_admins:0}),...divergence};
  }
- return {...summary,event_recorded:Number(summary.matched)>0?1:0,amountDivergence:divergence,divergenceRecorded};
+ // Cadeia: comanda paga pelo gateway credita Lotus Points, conclui o
+ // atendimento vinculado, alerta estoque baixo e avisa a cliente —
+ // idempotente em replay de webhook, sem derrubar a liquidação.
+ let automation=null;
+ if(effectivePaid&&Number(summary.commands_paid)>0){
+  const paidCommands=await sql.query(`
+   SELECT DISTINCT c.id FROM public.commands c
+   JOIN public.payments p ON p.command_id=c.id
+   WHERE c.status='paid' AND p.gateway=$1 AND (
+    (cardinality($2::text[])>0 AND (p.external_id=ANY($2::text[]) OR p.metadata->>'reference'=$3))
+    OR ($3<>'' AND p.metadata->>'reference'=$3))`,[provider,ids,String(reference||'')])
+   .catch(error=>{console.error('[EDDU] cadeia gateway: comandas pagas não lidas',error);return[];});
+  automation=[];
+  for(const row of paidCommands)
+   automation.push(await runChainSafely('command-paid-gateway',()=>onCommandPaid(sql,row.id,env)));
+ }
+ return {...summary,event_recorded:Number(summary.matched)>0?1:0,amountDivergence:divergence,divergenceRecorded,automation};
 }

@@ -208,4 +208,26 @@
   window.addEventListener('online', () => { if (window.__EDDU_NEON_SESSION) sync(); });
   window.addEventListener('eddu-neon-ready', () => { if (window.__EDDU_NEON_SESSION) sync(); });
   setTimeout(() => { if (window.__EDDU_NEON_SESSION) sync(); }, 1200);
+  /* Sincronização entre telas sem reload manual: com o app aberto e
+     visível, relê o Neon a cada 3 min e ao voltar para a aba. Não roda
+     escondido, sem sessão, nem enquanto a pessoa digita num campo (não
+     atropela edição em andamento). sync() já é idempotente e avisa as
+     telas via 'eddu-neon-sync-complete'. */
+  const AUTO_SYNC_MS = 3 * 60 * 1000;
+  let lastAutoSyncAt = Date.now();
+  function shouldAutoSync(now) {
+    if (!window.__EDDU_NEON_SESSION || document.hidden || window.__EDDU_NEON_SYNCING) return false;
+    const el = document.activeElement;
+    if (el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName || '')) return false;
+    return (now || Date.now()) - lastAutoSyncAt >= AUTO_SYNC_MS;
+  }
+  function autoSync() {
+    if (!shouldAutoSync()) return;
+    lastAutoSyncAt = Date.now();
+    sync();
+  }
+  window.EDDU_NEON_SHOULD_AUTO_SYNC = shouldAutoSync;
+  setInterval(autoSync, 30 * 1000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) autoSync(); });
+  window.addEventListener('focus', autoSync);
 })();

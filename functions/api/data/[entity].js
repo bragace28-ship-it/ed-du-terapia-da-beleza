@@ -2,6 +2,7 @@ import { neon } from '@neondatabase/serverless';
 import { getNeonAuthUser } from '../_lib/neon-jwt.js';
 import { cleanEntityPayload, parsePagination, deletePolicy } from '../_lib/entity-validation.js';
 import { validateDocumentPayload } from '../_lib/home-care.js';
+import { onAppointmentCompleted, onDocumentSaved, lowStockAlerts, runChainSafely } from '../_lib/automation-chains.js';
 
 const TABLES = {
   clients: ['name','email','phone','cpf','birth_date','notes','loyalty_points','active'],
@@ -176,7 +177,16 @@ async function handler({ request, env, params }) {
       const columns = keys.join(', ');
       const marks = keys.map((_, index) => '$' + (index + 1)).join(', ');
       const rows = await sql.query(`INSERT INTO public.${table} (${columns}) VALUES (${marks}) RETURNING *`, keys.map(key => row[key]));
-      return json({ ok:true, entity:table, data:rows[0] }, 201);
+      // Cadeia: guia/termo/análise salvos avisam a cliente uma vez (home e
+      // documentos já leem do Neon na abertura; sem conteúdo privado).
+      let automation = null;
+      if ((table === 'terms' || table === 'anamneses') && rows[0]?.client_id) {
+        const kind = table === 'anamneses' ? 'anamnesis'
+          : (rows[0].payload?.kind || row.payload?.kind || 'term');
+        automation = await runChainSafely('document-saved',
+          () => onDocumentSaved(sql, { clientId: rows[0].client_id, kind, documentId: rows[0].id }));
+      }
+      return json({ ok:true, entity:table, data:rows[0], automation }, 201);
     }
     if (method === 'PATCH') {
       if (!body.id) return json({ ok:false, error:'ID_REQUIRED' }, 400);
@@ -193,6 +203,11 @@ async function handler({ request, env, params }) {
       const keys = Object.keys(row);
       if (!keys.length) return json({ ok:false, error:'EMPTY_PAYLOAD' }, 400);
       if (table === 'clients' && row.cpf) await assertCpfUnique(sql, row.cpf, body.id);
+      let previousAppointmentStatus = null;
+      if (table === 'appointments' && row.status) {
+        const [prev] = await sql`SELECT status FROM public.appointments WHERE id = ${body.id} LIMIT 1`;
+        previousAppointmentStatus = prev?.status || null;
+      }
       if (table === 'appointments' && (row.starts_at || row.ends_at || row.professional_id || row.status)) {
         const [current] = await sql`SELECT professional_id, starts_at, ends_at, status FROM public.appointments WHERE id = ${body.id} LIMIT 1`;
         if (!current) return json({ ok:false, error:'NOT_FOUND' }, 404);
@@ -214,7 +229,20 @@ async function handler({ request, env, params }) {
       const assignments = keys.map((key, index) => key + ' = $' + (index + 1));
       if (hasUpdatedAt.length) assignments.push('updated_at = now()');
       const rows = await sql.query(`UPDATE public.${table} SET ${assignments.join(', ')} WHERE id = $${keys.length + 1} RETURNING *`, [...keys.map(key => row[key]), body.id]);
-      return rows.length ? json({ ok:true, entity:table, data:rows[0] }) : json({ ok:false, error:'NOT_FOUND' }, 404);
+      if (!rows.length) return json({ ok:false, error:'NOT_FOUND' }, 404);
+      // Cadeias do PATCH: conclusão do atendimento garante comanda
+      // rascunho + aviso à equipe (Aura/memória lê o 'completed');
+      // ajuste de estoque no mínimo alerta a equipe sem repetir.
+      let automation = null;
+      if (table === 'appointments' && String(row.status || '').toLowerCase() === 'completed'
+          && String(previousAppointmentStatus || '').toLowerCase() !== 'completed') {
+        automation = await runChainSafely('appointment-completed',
+          () => onAppointmentCompleted(sql, body.id));
+      } else if (table === 'products' && (row.stock != null || row.minimum_stock != null)) {
+        automation = await runChainSafely('low-stock-product',
+          () => lowStockAlerts(sql, { productId: body.id }));
+      }
+      return json({ ok:true, entity:table, data:rows[0], automation });
     }
     const id = body?.id || new URL(request.url).searchParams.get('id');
     if (!id) return json({ ok:false, error:'ID_REQUIRED' }, 400);

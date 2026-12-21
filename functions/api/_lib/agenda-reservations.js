@@ -9,6 +9,7 @@ import {
 } from './agenda-availability.js';
 import { mirrorAppointmentToGoogle } from './google-calendar.js';
 import { findReusableReservation, reservationExpiry } from './whatsapp-contract.js';
+import { onAppointmentApproved, onAppointmentRejected, runChainSafely } from './automation-chains.js';
 
 export { constantTimeEqual } from './whatsapp-contract.js';
 
@@ -295,7 +296,9 @@ export async function decideReservation(sql, env, { appointmentId, decision, dec
     if (!updated.length) return { ok: false, error: 'STATE_CHANGED', message: 'A reserva mudou de estado; atualize a fila.' };
     // Recusar NÃO apaga o evento do Google Agenda: só sai da fila, e o
     // dedupe por UID impede que a próxima importação o traga de volta.
-    return { ok: true, decision: 'rejected', appointment: updated[0], fromCalendar };
+    // Cadeia: cliente avisada no app (uma vez só).
+    const chain = await runChainSafely('appointment-rejected', () => onAppointmentRejected(sql, appointmentId));
+    return { ok: true, decision: 'rejected', appointment: updated[0], fromCalendar, automation: chain };
   }
 
   // Aprovar: conflito e expediente refeitos ANTES de qualquer mutação ou
@@ -361,5 +364,8 @@ export async function decideReservation(sql, env, { appointmentId, decision, dec
     WHERE id = ${appointmentId} AND status = 'confirmed' RETURNING id, status, notes, starts_at, ends_at`
     .catch(error => { console.error('[EDDU] marcador google falhou', error); return []; });
   if (marked.length) updated[0] = marked[0];
-  return { ok: true, decision: 'approved', appointment: updated[0], google: mirror, fromCalendar };
+  // Cadeia A→B→C: aprovação (confirmação do Carlos, acima) gera comanda
+  // rascunho com os serviços aprovados + aviso à cliente, idempotente.
+  const chain = await runChainSafely('appointment-approved', () => onAppointmentApproved(sql, appointmentId));
+  return { ok: true, decision: 'approved', appointment: updated[0], google: mirror, fromCalendar, automation: chain };
 }
