@@ -49,10 +49,14 @@
   }
 
   function integrationLine(label, on, hint, onHint) {
-    return '<div class="row" style="align-items:flex-start;gap:8px"><span>' + esc(label) + '</span>' +
-      (on ? '<b style="color:#1c7c3c;text-align:right">pronto no painel' +
+    // Enquadramento no celular: rótulo e status dividem a largura do cartão,
+    // quebrando linha dentro da área — nada estoura para a direita.
+    var statusStyle = 'flex:1 1 55%;min-width:0;text-align:right;overflow-wrap:anywhere;word-break:break-word';
+    return '<div class="row" style="align-items:flex-start;gap:10px;flex-wrap:wrap;box-sizing:border-box;max-width:100%">' +
+      '<span style="flex:1 1 35%;min-width:0;overflow-wrap:anywhere">' + esc(label) + '</span>' +
+      (on ? '<b style="color:#1c7c3c;' + statusStyle + '">pronto no painel' +
             (onHint ? '<br><small style="font-weight:400;color:inherit">' + esc(onHint) + '</small>' : '') + '</b>'
-          : '<b style="color:#b42318;text-align:right">pendente<br><small style="font-weight:400;color:inherit">' + esc(hint) + '</small></b>') +
+          : '<b style="color:#b42318;' + statusStyle + '">pendente<br><small style="font-weight:400;color:inherit">' + esc(hint) + '</small></b>') +
       '</div>';
   }
 
@@ -115,11 +119,15 @@
   }
 
   function renderQueue() {
-    var h = '<h2>Aprovações da agenda</h2>' +
+    // Respiro superior próprio: o título nunca fica cortado/sobreposto no topo
+    // da folha, e tudo fica dentro da largura da tela (box-sizing + quebra).
+    var h = '<div style="box-sizing:border-box;max-width:100%;padding-top:14px;overflow-wrap:anywhere">' +
+      '<h2 style="margin:6px 0 10px;line-height:1.15">Aprovações da agenda</h2>' +
       '<p class="sub">Horários pedidos pela IA do WhatsApp (inclusive os que ela agendou no seu Google Agenda e o app importou), já com duração do procedimento e descanso entre clientes. Só vira agendamento confirmado depois da sua aprovação.</p>';
     if (state.error) h += '<div role="alert" style="color:#b42318;font-weight:600;margin:10px 0">' + esc(state.error) + '</div>';
     if (state.notice) h += '<div role="status" style="color:#1c7c3c;font-weight:600;margin:10px 0">' + esc(state.notice) + '</div>';
-    if (state.calendarImport && state.calendarImport.message) {
+    // Sem duplicar: se o aviso já é a mensagem do calendário, mostra uma vez só.
+    if (state.calendarImport && state.calendarImport.message && state.calendarImport.message !== state.notice) {
       h += '<p class="sub" style="' + (state.calendarImport.ok ? '' : 'color:#b42318;font-weight:600') + '">' +
         esc(state.calendarImport.message) + '</p>';
     }
@@ -135,7 +143,7 @@
       h += '<h3 style="margin-top:18px">Expiradas recentes</h3>' + state.expired.map(function (i) { return card(i, true); }).join('');
     }
     if (state.integrations) {
-      h += '<div class="card" style="margin-top:18px"><h3 style="margin-top:0">Ligações da agenda inteligente</h3>' +
+      h += '<div class="card" style="margin-top:18px;box-sizing:border-box;max-width:100%;overflow:hidden"><h3 style="margin-top:0">Ligações da agenda inteligente</h3>' +
         integrationLine('IA do WhatsApp', state.integrations.whatsapp_ia, 'falta o token WHATSAPP_IA_TOKEN no painel', state.integrations.whatsapp_ia_detail) +
         integrationLine('Calendário do Google (importação)', state.integrations.calendar_import,
           'calendário não ligado: falta o segredo GOOGLE_CALENDAR_ICS_URL no painel da Cloudflare',
@@ -153,7 +161,7 @@
         '</div>';
     }
     h += '<button type="button" class="btn full" data-eddu-aprovacoes-atualizar="1">↻ Atualizar</button>' +
-      '<button type="button" class="btn full" onclick="openSheet(\'agenda\')">← Voltar à agenda</button>';
+      '<button type="button" class="btn full" onclick="openSheet(\'agenda\')">← Voltar à agenda</button></div>';
     return h;
   }
 

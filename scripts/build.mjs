@@ -86,6 +86,9 @@ const validationFiles=[
   'functions/api/_lib/whatsapp-contract.js',
   'functions/api/agenda-approvals.js',
   'master/runtime-agenda-aprovacoes.js',
+  'master/runtime-enquadramento-global.js',
+  'master/runtime-auditoria-modulos.js',
+  'master/runtime-conceito-completo.js',
   'functions/api/webhooks/asaas.js',
   'functions/api/webhooks/pagbank.js',
   'functions/api/webhooks/picpay.js',
@@ -162,7 +165,10 @@ const runtimeFiles=[
   'master/runtime-ia-voz-acoes.js',
   'master/runtime-estoque-pwa-backup.js',
   'master/runtime-varredura-financeiro.js',
-  'master/runtime-varredura-a.js'
+  'master/runtime-varredura-a.js',
+  'master/runtime-enquadramento-global.js',
+  'master/runtime-auditoria-modulos.js',
+  'master/runtime-conceito-completo.js'
 ];
 const runtimeBlocks=[];
 for(const file of runtimeFiles){
@@ -209,7 +215,17 @@ for(const file of ['icon-192.png','icon-512.png','icon-maskable-512.png','apple-
 const manifest=JSON.parse(await readFile(resolve(dist,'manifest.webmanifest'),'utf8'));
 if(manifest.name!=='ED & DU | Terapia da Beleza'||manifest.display!=='standalone'||!Array.isArray(manifest.icons)||manifest.icons.length<3)
   throw new Error('PWA manifest is incomplete.');
-const swSource=await readFile(resolve(dist,'sw.js'),'utf8');
+/* Cache do PWA versionado pelo hash do artefato: publicação nova =
+   cache novo, e o activate do SW apaga o anterior. Sem carimbo, o
+   build falha em vez de publicar cache genérico reutilizável. */
+const pwaCacheVersion=createHash('sha256').update(Buffer.from(output,'utf8')).digest('hex').slice(0,12);
+let swSource=await readFile(resolve(dist,'sw.js'),'utf8');
+if(!swSource.includes('__EDDU_CACHE_VERSION__'))
+  throw new Error('PWA service worker is missing the cache version marker.');
+swSource=swSource.replaceAll('__EDDU_CACHE_VERSION__',pwaCacheVersion);
+await writeFile(resolve(dist,'sw.js'),swSource,'utf8');
+if(swSource.includes('__EDDU_CACHE_VERSION__')||!swSource.includes("eddu-pwa-"+pwaCacheVersion))
+  throw new Error('PWA cache version stamp failed.');
 if(!swSource.includes("indexOf('/api/')")||!swSource.includes('offlinePage'))
   throw new Error('PWA service worker must bypass /api/ and keep the honest offline page.');
 
@@ -266,7 +282,8 @@ await writeFile(resolve(dist,'version.json'),JSON.stringify({
   artifact:'MASTER',
   sourceGitBlobSha:sourceBlob,
   builtSha256:builtSha,
-  legacyRuntime:'DISABLED'
+  legacyRuntime:'DISABLED',
+  pwaCache:'eddu-pwa-'+pwaCacheVersion
 },null,2));
 const distFiles=await readdir(dist);
 const allowed=new Set(['index.html','_redirects','_headers','_routes.json','version.json','neon-auth-sdk.bundle.js','manifest.webmanifest','sw.js','icon-192.png','icon-512.png','icon-maskable-512.png','apple-touch-icon.png']);

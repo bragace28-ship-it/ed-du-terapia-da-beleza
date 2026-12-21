@@ -86,7 +86,7 @@ export async function onRequestPost({ request, env }) {
     if (ageYears > 120) return json({ ok: false, error: 'INVALID_BIRTH_DATE' }, 400);
     const state = await profileState(sql, auth);
     if (!state.client) return json({ ok: false, error: 'CLIENT_NOT_LINKED' }, 409);
-    const clash = await sql`SELECT id FROM public.clients WHERE cpf = ${cpf} AND user_id IS DISTINCT FROM ${auth.id} LIMIT 1`;
+    const clash = await sql`SELECT id FROM public.clients WHERE regexp_replace(coalesce(cpf,''), '\\D', '', 'g') = ${cpf} AND user_id IS DISTINCT FROM ${auth.id} LIMIT 1`;
     if (clash.length > 0) return json({ ok: false, error: 'CPF_ALREADY_IN_USE' }, 409);
     await sql`UPDATE public.clients SET cpf = ${cpf}, birth_date = ${birthDate}, updated_at = now() WHERE id = ${state.client.id}`;
     return json({ ok: true, profileComplete: true, cpfMasked: maskCpf(cpf) });

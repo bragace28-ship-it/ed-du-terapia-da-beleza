@@ -1,4 +1,5 @@
-import {readFile,writeFile,rm,mkdtemp} from 'node:fs/promises';
+import {readFile,writeFile,rm,mkdtemp,readdir} from 'node:fs/promises';
+import {existsSync} from 'node:fs';
 import {spawnSync} from 'node:child_process';
 import {resolve} from 'node:path';
 import {tmpdir} from 'node:os';
@@ -55,6 +56,9 @@ const runtimeFiles=[
   'master/runtime-estoque-pwa-backup.js',
   'master/pwa/sw.js',
   'master/runtime-home-care.js',
+  'master/runtime-enquadramento-global.js',
+  'master/runtime-auditoria-modulos.js',
+  'master/runtime-conceito-completo.js',
   'master/runtime-varredura-a.js'
 ];
 
@@ -110,6 +114,43 @@ for(const file of [...runtimeFiles,...apiFiles]){
   if(/@supabase|VITE_SUPABASE|supabase\.co/i.test(code))
     throw new Error('Legacy Supabase reference found in '+file);
   await check(file.replace(/[^a-z0-9]+/gi,'-'),code);
+}
+
+/* Órfãos registrados (auditoria 21/12/2026): todo master/*.js ou é
+   injetado pelo build, ou é o cliente/entry de auth, ou está em
+   master/ORPHAN_RUNTIMES.json com motivo. Runtime novo sem registro
+   e órfão de volta ao build sem sair do registro falham o gate. */
+{
+  const buildSource=await readFile(resolve(root,'scripts','build.mjs'),'utf8');
+  const runtimeBlock=buildSource.match(/const runtimeFiles=\[([\s\S]*?)\];/);
+  if(!runtimeBlock) throw new Error('ORPHAN CHECK: runtimeFiles not found in scripts/build.mjs.');
+  const injected=new Set([...runtimeBlock[1].matchAll(/'(master\/[^']+)'/g)].map(m=>m[1]));
+  const registry=JSON.parse(await readFile(resolve(root,'master','ORPHAN_RUNTIMES.json'),'utf8'));
+  const orphans=new Set((registry.orphans||[]).map(o=>o.file));
+  const authFiles=new Set(['master/neon-auth-client.js','master/neon-auth-sdk-entry.js']);
+  const masterJs=(await readdir(resolve(root,'master'))).filter(f=>f.endsWith('.js')).map(f=>'master/'+f);
+  for(const file of masterJs){
+    if(injected.has(file)&&orphans.has(file))
+      throw new Error('ORPHAN CHECK: '+file+' is both injected and registered as orphan.');
+    if(!injected.has(file)&&!authFiles.has(file)&&!orphans.has(file))
+      throw new Error('ORPHAN CHECK: '+file+' is not injected by the build nor registered in master/ORPHAN_RUNTIMES.json.');
+  }
+  for(const file of orphans)
+    if(!masterJs.includes(file)) throw new Error('ORPHAN CHECK: registered orphan missing on disk: '+file);
+  console.log('ORPHAN RUNTIMES: PASS | injected='+injected.size+' | registeredOrphans='+orphans.size);
+}
+
+/* Smokes no gate (auditoria 21/12/2026): conceito + módulos rodam no
+   master:check, sem depender de esbuild/dist. Smoke ausente é erro,
+   não silêncio. */
+for(const smoke of ['scripts/smoke-conceito-completo.mjs','scripts/smoke-auditoria-modulos.mjs','scripts/smoke-auditoria-backend.mjs']){
+  if(!existsSync(resolve(root,smoke))) throw new Error('SMOKE GATE: missing '+smoke);
+  const run=spawnSync(process.execPath,[resolve(root,smoke)],{cwd:root,encoding:'utf8'});
+  if(run.stdout) process.stdout.write(run.stdout);
+  if(run.status!==0){
+    if(run.stderr) process.stderr.write(run.stderr);
+    throw new Error('SMOKE GATE FAILED: '+smoke);
+  }
 }
 
 await rm(dir,{recursive:true,force:true});

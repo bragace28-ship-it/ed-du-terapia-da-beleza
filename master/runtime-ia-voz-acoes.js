@@ -338,8 +338,8 @@
  function isPdf(file){return /pdf$/i.test(file.type||'')||/\.pdf$/i.test(file.name||'');}
  async function extractText(file,pdfPassword){
   if(isPdf(file)){
-   var pdfjs=await import('https://cdn.jsdelivr.net/npm/pdfjs-dist@4/build/pdf.mjs');
-   pdfjs.GlobalWorkerOptions.workerSrc='https://cdn.jsdelivr.net/npm/pdfjs-dist@4/build/pdf.worker.min.mjs';
+   var pdfjs=await import('https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.mjs');
+   pdfjs.GlobalWorkerOptions.workerSrc='https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs';
    var buf=await file.arrayBuffer();
    var options={data:buf};if(pdfPassword)options.password=pdfPassword;
    var pdf=await pdfjs.getDocument(options).promise;
@@ -362,7 +362,7 @@
     return out;
    }finally{try{await pdf.destroy();}catch(_){}}
   }
-  var Tesseract=await import('https://cdn.jsdelivr.net/npm/tesseract.js@6/dist/tesseract.esm.min.mjs');
+  var Tesseract=await import('https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/tesseract.esm.min.mjs');
   var worker=await Tesseract.createWorker(['por','eng']);
   try{
    var result=await worker.recognize(file);

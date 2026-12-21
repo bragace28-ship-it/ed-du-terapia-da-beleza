@@ -422,10 +422,15 @@ function pdfPageLines(items){
     .map(function(entry){return entry[1].sort(function(a,b){return a.x-b.x;}).map(function(i){return i.str;}).join(' ');})
     .join('\n');
 }
+/* CDN com versão exata fixada (auditoria 21/12/2026): pdfjs-dist
+   4.10.38 e tesseract.js 6.0.1, nunca faixa flutuante (@4/@6).
+   SRI não se aplica a import() dinâmico de módulo (sem atributo
+   integrity); verificar hash via fetch+blob quebraria os workers
+   relativos das bibliotecas. O pin exato é a trava viável aqui. */
 async function extractText(file,pdfPassword){
   if(isPdfFile(file)){
-    var pdfjs=await import('https://cdn.jsdelivr.net/npm/pdfjs-dist@4/build/pdf.mjs');
-    pdfjs.GlobalWorkerOptions.workerSrc='https://cdn.jsdelivr.net/npm/pdfjs-dist@4/build/pdf.worker.min.mjs';
+    var pdfjs=await import('https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.mjs');
+    pdfjs.GlobalWorkerOptions.workerSrc='https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs';
     var buf=await file.arrayBuffer();
     /* A senha vai somente para o pdf.js rodando neste aparelho. Ela não
        entra no estado da revisão, não é salva e não é enviada à API. */
@@ -444,7 +449,7 @@ async function extractText(file,pdfPassword){
       try{await pdf.destroy();}catch(_){}
     }
   }
-  var Tesseract=await import('https://cdn.jsdelivr.net/npm/tesseract.js@6/dist/tesseract.esm.min.mjs');
+  var Tesseract=await import('https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/tesseract.esm.min.mjs');
   var worker=await Tesseract.createWorker(['por','eng']);
   try{
     var result=await worker.recognize(file);

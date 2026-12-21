@@ -17,7 +17,7 @@ async function applicationUser(sql, auth) {
   let user = rows[0];
   if (!['active','ativo'].includes(String(user.status || '').toLowerCase())) return null;
   if (user.auth_user_id && String(user.auth_user_id) !== auth.id) return null;
-  if (!user.auth_user_id) {
+  if (!user.auth_user_id) { if(!auth.emailVerified||!auth.email)return null; /* vínculo por e-mail exige e-mail verificado */
     const linked = await sql`UPDATE public.app_users SET auth_user_id=${auth.id},updated_at=now()
       WHERE id=${user.id} AND auth_user_id IS NULL
       RETURNING id,auth_user_id,name,email,role,status,permissions`;
@@ -58,17 +58,35 @@ function validateAccount(body) {
   if (!['Salão','Casa','Híbrida'].includes(classification)) throw new Error('Classificação inválida.');
   return { description, supplier:supplier || null, amount, due_at:dueAt, category, classification, card_invoice:!!body.card_invoice, metadata:body.metadata && typeof body.metadata === 'object' ? body.metadata : {} };
 }
-async function attachDocument(sql, payableId, attachment, userId) {
+// Anexo de conta a pagar: o arquivo NÃO vai para o Postgres em base64
+// (regra do app: Neon guarda referência, nunca o binário). Sem
+// armazenamento ligado, a resposta é a pendência honesta — a conta não é
+// criada/atualizada fingindo que o anexo foi guardado.
+export function validateAttachment(attachment) {
   if (!attachment) return null;
-  const filename = clean(attachment.filename || attachment.name || 'documento');
-  const mimeType = clean(attachment.mime_type || attachment.type || 'application/octet-stream');
   const data = String(attachment.data || attachment.dataUrl || '');
-  if (!/^data:(image\/(png|jpeg|webp)|application\/pdf);base64,[A-Za-z0-9+/=]+$/.test(data)) throw new Error('Anexo inválido. Use imagem PNG/JPEG/WEBP ou PDF.');
-  if (data.length > 1900000) throw new Error('Arquivo muito grande. O limite atual é 1,4 MB.');
+  if (data || String(attachment.storage_ref || attachment.ref || '').startsWith('data:')) {
+    throw Object.assign(new Error('ATTACHMENT_STORAGE_NOT_CONFIGURED'), { status: 409,
+      message: 'Anexo não guardado: o armazenamento de arquivos ainda não está ligado e o app não grava arquivo em base64 no banco. Guarde o documento e anexe quando o armazenamento estiver ativo — nada foi lançado com anexo fingido.' });
+  }
+  const ref = clean(attachment.storage_ref || attachment.ref || attachment.url);
+  if (!/^(drive:[A-Za-z0-9_-]{8,}|https:\/\/[^\s]{4,})$/.test(ref)) {
+    throw Object.assign(new Error('ATTACHMENT_REF_INVALID'), { status: 400,
+      message: 'Anexo inválido: envie a referência do arquivo guardado (drive:... ou https://...), nunca o arquivo em base64.' });
+  }
+  return {
+    filename: clean(attachment.filename || attachment.name || 'documento').slice(0, 200),
+    mimeType: clean(attachment.mime_type || attachment.type || 'application/octet-stream').slice(0, 100),
+    ref
+  };
+}
+async function attachDocument(sql, payableId, attachment, userId) {
+  const v = validateAttachment(attachment);
+  if (!v) return null;
   const rows = await sql`INSERT INTO public.ocr_documents(payable_id,filename,mime_type,storage_ref,extracted_data,status)
-    VALUES(${payableId},${filename},${mimeType},${data},'{}'::jsonb,'anexo_recebido')
+    VALUES(${payableId},${v.filename},${v.mimeType},${v.ref},'{}'::jsonb,'anexo_recebido')
     RETURNING id,filename,mime_type,status,created_at`;
-  if (!rows.length) throw new Error('Não foi possível guardar o anexo.');
+  if (!rows.length) throw new Error('Não foi possível guardar a referência do anexo.');
   await sql`UPDATE public.payables SET attachment_ref=${rows[0].id} WHERE id=${payableId}`;
   return rows[0];
 }
@@ -78,7 +96,7 @@ async function listPayables(sql, url) {
     if (!UUID.test(documentId)) return { error:'INVALID_DOCUMENT_ID' };
     const docs = await sql`SELECT id,filename,mime_type,storage_ref FROM public.ocr_documents WHERE id=${documentId} AND payable_id IS NOT NULL LIMIT 1`;
     if (!docs.length) return { error:'DOCUMENT_NOT_FOUND' };
-    return { attachment:docs[0] };
+    return { attachment:{ ...docs[0], storage_ref:String(docs[0].storage_ref||'').startsWith('data:') ? null : docs[0].storage_ref, legacy_base64_hidden:String(docs[0].storage_ref||'').startsWith('data:') } };
   }
   const rows = await sql`
     SELECT p.*,
@@ -99,6 +117,7 @@ async function listPayables(sql, url) {
   }) };
 }
 async function createPayable(sql, auth, body) {
+  validateAttachment(body.attachment);
   const v = validateAccount(body);
   const rows = await sql`
     WITH created AS (
@@ -121,6 +140,7 @@ async function createPayable(sql, auth, body) {
 }
 async function updatePayable(sql, auth, body) {
   if (!UUID.test(String(body.id || ''))) throw new Error('ID_REQUIRED');
+  validateAttachment(body.attachment);
   const v = validateAccount(body);
   const rows = await sql`
     WITH changed AS (
@@ -160,9 +180,18 @@ async function recordPayment(sql, auth, body) {
   const id=String(body.id||body.payable_id||'');
   const amount=money(body.payment_amount ?? body.amount);
   const method=clean(body.method || 'Outro');
-  const notes=clean(body.notes).slice(0,1000);
+  const notes=(clean(body.notes).slice(0,900) + (clean(body.idempotency_key || body.idempotencyKey) ? ' [idem:' + clean(body.idempotency_key || body.idempotencyKey).slice(0,120) + ']' : '')).trim();
   if (!UUID.test(id)) throw new Error('INVALID_PAYABLE_ID');
   if (!(amount>0) || !Number.isFinite(amount)) throw new Error('INVALID_PAYMENT_AMOUNT');
+  const idemKey = clean(body.idempotency_key || body.idempotencyKey).slice(0, 120);
+  if (idemKey) {
+    const prior = await sql`SELECT pp.id, pp.amount FROM public.payable_payments pp
+      WHERE pp.payable_id=${id} AND pp.notes LIKE ${'%[idem:' + idemKey + ']%'} LIMIT 1`;
+    if (prior.length) {
+      const [current] = await sql`SELECT * FROM public.payables WHERE id=${id} LIMIT 1`;
+      return { ...current, replayed: true, payment_id: prior[0].id };
+    }
+  }
   const rows=await sql`
     WITH target AS (
       SELECT * FROM public.payables WHERE id=${id} AND status<>'Cancelada' FOR UPDATE
@@ -170,6 +199,8 @@ async function recordPayment(sql, auth, body) {
       INSERT INTO public.payable_payments(payable_id,amount,paid_at,method,notes,created_by)
       SELECT t.id,${amount},COALESCE(NULLIF(${clean(body.paid_at)},'')::timestamptz,now()),${method},${notes},${auth.id}
       FROM target t WHERE (${amount} <= t.amount-t.paid_amount) AND (t.amount-t.paid_amount)>0
+      AND (${idemKey || null}::text IS NULL OR NOT EXISTS (
+        SELECT 1 FROM public.payable_payments pp WHERE pp.payable_id=t.id AND pp.notes LIKE ${'%[idem:' + (idemKey||'') + ']%'}))
       RETURNING *
     ), changed AS (
       UPDATE public.payables p SET
@@ -271,9 +302,9 @@ async function importInvoice(sql, auth, body) {
     raw_text_excerpt: clean(body.raw_text).slice(0, 4000) || null
   };
   const rows = await sql`
-    WITH existing AS (
-      SELECT id,card_name,amount,due_at,created_at FROM public.card_invoices
-      WHERE metadata->>'invoice_key'=${invoiceKey} AND status<>'Cancelada' AND ${force}=false
+    WITH lock AS (SELECT pg_advisory_xact_lock(hashtext(${'eddu-fatura-' + invoiceKey}))),
+    existing AS (
+      SELECT id,card_name,amount,due_at,created_at FROM public.card_invoices CROSS JOIN lock WHERE metadata->>'invoice_key'=${invoiceKey} AND status<>'Cancelada' AND ${force}=false
       ORDER BY created_at DESC LIMIT 1
     ), inv AS (
       INSERT INTO public.card_invoices(card_name,amount,due_at,category,status,metadata)
@@ -405,6 +436,6 @@ export async function onRequest({ request, env }) {
     const message=String(error?.message||error);
     const status=error?.status||(['UNAUTHORIZED','FORBIDDEN'].includes(message)?(message==='UNAUTHORIZED'?401:403):400);
     console.error('EDDU_PAYABLES_API_ERROR',message);
-    return json({ok:false,error:message},status);
+    return json({ok:false,error:message,message:error?.message && error.message!==message ? error.message : message},status);
   }
 }

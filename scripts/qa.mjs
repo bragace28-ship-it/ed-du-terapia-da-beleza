@@ -1,4 +1,6 @@
 import {readFile} from 'node:fs/promises';
+import {spawnSync} from 'node:child_process';
+import {existsSync} from 'node:fs';
 import {gatewayReference} from '../functions/api/_lib/gateway-reference.js';
 
 const html = await readFile('dist/index.html','utf8');
@@ -811,3 +813,16 @@ if (!agendaReservationsSource.includes('[calendario-ia:') ||
   throw new Error('Calendar approval must respect working hours/rest/conflict and never duplicate the Google event.');
 }
 console.log('Importador calendário Google -> aprovações QA: PASS');
+
+/* Smokes no gate de QA (auditoria 21/12/2026): conceito + módulos.
+   São puros (sem Neon, sem esbuild); ausência ou falha reprova o QA. */
+for (const smoke of ['scripts/smoke-conceito-completo.mjs', 'scripts/smoke-auditoria-modulos.mjs', 'scripts/smoke-auditoria-backend.mjs']) {
+  if (!existsSync(smoke)) throw new Error('SMOKE GATE: missing ' + smoke);
+  const run = spawnSync(process.execPath, [smoke], { encoding: 'utf8' });
+  if (run.stdout) process.stdout.write(run.stdout);
+  if (run.status !== 0) {
+    if (run.stderr) process.stderr.write(run.stderr);
+    throw new Error('SMOKE GATE FAILED: ' + smoke);
+  }
+}
+console.log('Smokes conceito + auditoria de módulos QA: PASS');

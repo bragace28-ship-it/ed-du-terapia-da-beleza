@@ -1,6 +1,6 @@
 import { neon } from '@neondatabase/serverless';
 import { getNeonAuthUser } from '../_lib/neon-jwt.js';
-import { validateAnamnesisFiles, isValidGalleryRef } from '../_lib/anamnesis-media.js';
+import { cleanEntityPayload, parsePagination, deletePolicy } from '../_lib/entity-validation.js';
 import { validateDocumentPayload } from '../_lib/home-care.js';
 
 const TABLES = {
@@ -49,13 +49,14 @@ const PERMISSIONS = {
   credit_alerts:'finance', recurring_payments:'finance', ocr_documents:'finance',
   account_actions:'admin'
 };
-const READ_ONLY = new Set(['audit_logs','webhook_events']);
+const READ_ONLY = new Set(['audit_logs','webhook_events','payable_payments','app_users']);
+const READ_ONLY_PERMISSIONS = { audit_logs:'admin', webhook_events:'admin', payable_payments:'finance', app_users:'admin' };
 const MAX_LIMIT = 500;
 const json = (data, status = 200) => Response.json(data, { status, headers: { 'Cache-Control':'no-store, private', 'X-Content-Type-Options':'nosniff', 'Vary':'Cookie, Authorization' } });
 
 function allowed(user, table, method) {
   if (['admin','owner','super_admin','administrator'].includes(String(user.role || '').toLowerCase())) return true;
-  const key = PERMISSIONS[table];
+  const key = PERMISSIONS[table] || READ_ONLY_PERMISSIONS[table];
   if (!key) return false;
   const action = ({GET:'read',POST:'create',PATCH:'update',DELETE:'delete'})[method];
   const p = user.permissions;
@@ -70,43 +71,37 @@ async function applicationUser(sql, authUser) {
   if (!['active','ativo'].includes(String(user.status || '').toLowerCase())) return null;
   if (user.auth_user_id && String(user.auth_user_id) !== authUser.id) return null;
   if (!user.auth_user_id) {
+    // Casou só pelo e-mail: vincular login exige e-mail verificado, senão
+    // qualquer conta nova com o e-mail da equipe herdaria o acesso.
+    if (!authUser.emailVerified || !authUser.email) return null;
     const linked = await sql`UPDATE public.app_users SET auth_user_id = ${authUser.id}, updated_at = now() WHERE id = ${user.id} AND auth_user_id IS NULL RETURNING id, auth_user_id, name, email, role, status, permissions`;
     if (linked.length !== 1) return null;
     return linked[0];
   }
   return user;
 }
-function cleanPayload(table, body) {
-  const allowedFields = new Set(TABLES[table] || []);
-  const row = {};
-  for (const [key, value] of Object.entries(body || {})) if (allowedFields.has(key)) row[key] = value;
-  if (table === 'notifications') {
-    if (row.message == null && body?.body != null) row.message = body.body;
-    if (row.metadata == null && body?.payload != null) row.metadata = body.payload;
-  }
-  const required = { clients:['name'], professionals:['name'], services:['name'], products:['name'], appointments:['starts_at','ends_at'], appointment_services:['appointment_id','service_id'], financial_transactions:['type','direction','amount','description'] };
-  for (const field of required[table] || []) if (row[field] == null || row[field] === '') throw new Error(field + '_required');
-  if (table === 'financial_transactions' && !['in','out'].includes(row.direction)) throw new Error('INVALID_TRANSACTION_DIRECTION');
-  if (table === 'appointment_services') {
-    if (row.price != null && Number(row.price) < 0) throw new Error('INVALID_AMOUNT');
-    if (row.duration_minutes != null && Number(row.duration_minutes) <= 0) throw new Error('INVALID_DURATION');
-  }
-  if (table === 'appointments') {
-    if (row.status != null && !['requested','confirmed','rescheduled','in_progress','completed','cancelled','no_show'].includes(String(row.status))) throw new Error('INVALID_APPOINTMENT_STATUS');
-    const start = new Date(row.starts_at).getTime(), end = new Date(row.ends_at).getTime();
-    if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) throw new Error('INVALID_APPOINTMENT_PERIOD');
-  }
-  if (['payments','payables'].includes(table) && row.amount != null && (!Number.isFinite(Number(row.amount)) || Number(row.amount) < 0)) throw new Error('INVALID_AMOUNT');
-  // Etapa 3 (anamnese/Drive): no Neon só referência de mídia — base64 ou
-  // data URL de foto é recusado aqui, mesmo se a tela tentar.
-  if (table === 'anamneses' && row.files != null && !validateAnamnesisFiles(row.files)) throw new Error('INVALID_MEDIA_REFERENCE');
-  if (table === 'before_after_gallery') {
-    for (const field of ['before_ref','after_ref','collage_ref'])
-      if (row[field] != null && !isValidGalleryRef(row[field])) throw new Error('INVALID_MEDIA_REFERENCE');
-  }
-  if (table === 'terms') { const invalid = validateDocumentPayload(row); if (invalid) throw new Error(invalid); }
-  if (table === 'commands' && row.total == null) row.total = 0;
-  return row;
+function cleanPayload(table, body, partial = false) {
+  return cleanEntityPayload(table, body, TABLES[table] || [], { partial });
+}
+async function assertCpfUnique(sql, cpf, excludeId = null) {
+  if (!cpf) return;
+  const dup = await sql`SELECT id FROM public.clients
+    WHERE regexp_replace(coalesce(cpf,''), '\\D', '', 'g') = ${cpf}
+      AND (${excludeId}::uuid IS NULL OR id <> ${excludeId}::uuid) LIMIT 1`;
+  if (dup.length) throw Object.assign(new Error('CPF_ALREADY_EXISTS'), { status: 409,
+    message: 'Já existe cliente com esse CPF no cadastro. Abra a ficha existente em vez de duplicar.' });
+}
+const OCCUPYING = ['requested','confirmed','rescheduled','in_progress','completed'];
+async function assertNoDoubleBooking(sql, { professionalId, startsAt, endsAt, status, excludeId = null }) {
+  if (!professionalId || !OCCUPYING.includes(String(status || 'confirmed'))) return;
+  const clash = await sql`SELECT id FROM public.appointments
+    WHERE professional_id = ${professionalId}::uuid
+      AND status = ANY(${OCCUPYING}::text[])
+      AND (${excludeId}::uuid IS NULL OR id <> ${excludeId}::uuid)
+      AND starts_at < ${endsAt}::timestamptz AND ${startsAt}::timestamptz < ends_at
+    LIMIT 1`;
+  if (clash.length) throw Object.assign(new Error('SLOT_CONFLICT'), { status: 409,
+    message: 'Esse profissional já tem atendimento nesse horário. Escolha outro horário ou profissional.' });
 }
 function checkOrigin(request) {
   const origin = request.headers.get('Origin');
@@ -116,7 +111,7 @@ function checkOrigin(request) {
 async function handler({ request, env, params }) {
   const table = params.entity;
   const method = request.method.toUpperCase();
-  if (!TABLES[table]) return json({ ok:false, error:'ENTITY_NOT_ALLOWED' }, 404);
+  if (!TABLES[table] && !READ_ONLY.has(table)) return json({ ok:false, error:'ENTITY_NOT_ALLOWED' }, 404);
   if (!['GET','POST','PATCH','DELETE'].includes(method)) return json({ ok:false, error:'METHOD_NOT_ALLOWED' }, 405);
   if (!env.NEON_DATABASE_URL) return json({ ok:false, error:'DATABASE_NOT_CONFIGURED' }, 503);
   if (method !== 'GET' && !checkOrigin(request)) return json({ ok:false, error:'INVALID_ORIGIN' }, 403);
@@ -132,15 +127,20 @@ async function handler({ request, env, params }) {
     if (method === 'GET') {
       const url = new URL(request.url);
       const id = url.searchParams.get('id');
-      const limit = Math.min(Math.max(Number(url.searchParams.get('limit') || 100), 1), MAX_LIMIT);
+      let limit, offset;
+      try { ({ limit, offset } = parsePagination(url.searchParams)); }
+      catch (e) { return json({ ok:false, error:e.message, message:'Parâmetro limit/offset inválido (limit de 1 a 500, offset >= 0).' }, 400); }
+      const exists = await sql`SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name=${table} LIMIT 1`;
+      if (!exists.length) return json({ ok:false, error:'ENTITY_NOT_AVAILABLE', message:'Módulo ' + table + ' não existe neste banco.' }, 404);
       const hasCreatedAt = await sql`SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name=${table} AND column_name='created_at' LIMIT 1`;
-      const order = hasCreatedAt.length ? 'created_at DESC NULLS LAST' : 'id';
+      const order = hasCreatedAt.length ? 'created_at DESC NULLS LAST, id' : 'id';
       const rows = id
         ? await sql.query(`SELECT * FROM public.${table} WHERE id = $1 LIMIT 1`, [id])
-        : await sql.query(`SELECT * FROM public.${table} ORDER BY ${order} LIMIT ${limit + 1}`, []);
+        : await sql.query(`SELECT * FROM public.${table} ORDER BY ${order} LIMIT ${limit + 1} OFFSET ${offset}`, []);
       const truncated = !id && rows.length > limit;
       return json({ ok:true, entity:table, data:truncated ? rows.slice(0, limit) : rows,
-        count:Math.min(rows.length, limit), limit, truncated });
+        count:Math.min(rows.length, limit), limit, offset, truncated, has_more:truncated,
+        next_offset:truncated ? offset + limit : null });
     }
     let body = {};
     if (method !== 'DELETE') {
@@ -160,6 +160,7 @@ async function handler({ request, env, params }) {
           message:'Registro local/seed (id ' + String(body.id).slice(0, 40) + ') não é gravado no Neon. Cadastre pela tela do módulo para gerar o registro real.' }, 400);
       }
       const row = cleanPayload(table, body);
+      if (table === 'terms') { const docError = validateDocumentPayload(row); if (docError) throw new Error(docError); }
       if (table === 'services' && row.name) {
         const dup = await sql`SELECT id,name FROM public.services
           WHERE lower(trim(name)) = lower(trim(${String(row.name)})) AND COALESCE(active,true) = true LIMIT 1`;
@@ -167,6 +168,9 @@ async function handler({ request, env, params }) {
           message:'Já existe serviço ativo com esse nome no catálogo do Neon. Edite o existente em vez de duplicar.',
           existing_id:dup[0].id }, 409);
       }
+      if (table === 'clients') await assertCpfUnique(sql, row.cpf);
+      if (table === 'appointments') await assertNoDoubleBooking(sql, {
+        professionalId: row.professional_id, startsAt: row.starts_at, endsAt: row.ends_at, status: row.status || 'confirmed' });
       const keys = Object.keys(row);
       if (!keys.length) return json({ ok:false, error:'EMPTY_PAYLOAD' }, 400);
       const columns = keys.join(', ');
@@ -176,9 +180,36 @@ async function handler({ request, env, params }) {
     }
     if (method === 'PATCH') {
       if (!body.id) return json({ ok:false, error:'ID_REQUIRED' }, 400);
-      const row = cleanPayload(table, body);
+      const row = cleanPayload(table, body, true);
+      // Baixa de comanda/pagamento não é PATCH genérico: passa pelo fluxo
+      // de pagamento (manual/gateway), que lança financeiro, comissão e
+      // estoque atomicamente. PATCH aqui só mudaria o status e furaria tudo.
+      if (table === 'commands' && ['paid','closed'].includes(String(row.status || '').toLowerCase())) {
+        return json({ ok:false, error:'USE_PAYMENT_FLOW', message:'Comanda paga se baixa pela confirmação de pagamento, não por edição de status.' }, 409);
+      }
+      if (table === 'payments' && ['PAID','RECEIVED','CONFIRMED','SETTLED'].includes(String(row.status || '').toUpperCase())) {
+        return json({ ok:false, error:'USE_PAYMENT_FLOW', message:'Pagamento se baixa pela confirmação/reconsulta oficial, não por edição de status.' }, 409);
+      }
       const keys = Object.keys(row);
       if (!keys.length) return json({ ok:false, error:'EMPTY_PAYLOAD' }, 400);
+      if (table === 'clients' && row.cpf) await assertCpfUnique(sql, row.cpf, body.id);
+      if (table === 'appointments' && (row.starts_at || row.ends_at || row.professional_id || row.status)) {
+        const [current] = await sql`SELECT professional_id, starts_at, ends_at, status FROM public.appointments WHERE id = ${body.id} LIMIT 1`;
+        if (!current) return json({ ok:false, error:'NOT_FOUND' }, 404);
+        const merged = {
+          professionalId: row.professional_id ?? current.professional_id,
+          startsAt: row.starts_at ?? current.starts_at,
+          endsAt: row.ends_at ?? current.ends_at,
+          status: row.status ?? current.status
+        };
+        if (Date.parse(merged.endsAt) <= Date.parse(merged.startsAt)) return json({ ok:false, error:'INVALID_APPOINTMENT_PERIOD' }, 400);
+        await assertNoDoubleBooking(sql, { ...merged, excludeId: body.id });
+      }
+      if (table === 'terms' && row.payload) { const docError = validateDocumentPayload(row, { partial:true }); if (docError) throw new Error(docError); }
+      if (table === 'terms' && row.payload && row.client_id == null) {
+        const [current] = await sql`SELECT client_id FROM public.terms WHERE id = ${body.id} LIMIT 1`;
+        if (!current) return json({ ok:false, error:'NOT_FOUND' }, 404);
+      }
       const hasUpdatedAt = await sql`SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name=${table} AND column_name='updated_at' LIMIT 1`;
       const assignments = keys.map((key, index) => key + ' = $' + (index + 1));
       if (hasUpdatedAt.length) assignments.push('updated_at = now()');
@@ -187,14 +218,33 @@ async function handler({ request, env, params }) {
     }
     const id = body?.id || new URL(request.url).searchParams.get('id');
     if (!id) return json({ ok:false, error:'ID_REQUIRED' }, 400);
+    const policy = deletePolicy(table);
+    if (policy === 'refuse') {
+      return json({ ok:false, error:'DELETE_PROTECTED',
+        message:'Registro de ' + table + ' não é apagado fisicamente (histórico/financeiro). Cancele ou desative pelo módulo.' }, 409);
+    }
+    if (policy === 'soft') {
+      const hasUpdatedAt = await sql`SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name=${table} AND column_name='updated_at' LIMIT 1`;
+      const rows = await sql.query(
+        `UPDATE public.${table} SET active = false${hasUpdatedAt.length ? ', updated_at = now()' : ''} WHERE id = $1 RETURNING id`, [id]);
+      return rows.length ? json({ ok:true, entity:table, id:rows[0].id, soft_deleted:true })
+        : json({ ok:false, error:'NOT_FOUND' }, 404);
+    }
     const rows = await sql.query(`DELETE FROM public.${table} WHERE id = $1 RETURNING id`, [id]);
     return rows.length ? json({ ok:true, entity:table, id:rows[0].id }) : json({ ok:false, error:'NOT_FOUND' }, 404);
   } catch (error) {
     if (error?.name === 'AbortError') return json({ ok:false, error:'AUTH_TIMEOUT' }, 504);
     const message = String(error?.message || '');
-    if (message.endsWith('_required') || ['EMPTY_PAYLOAD','INVALID_TRANSACTION_DIRECTION','INVALID_APPOINTMENT_PERIOD','INVALID_APPOINTMENT_STATUS','INVALID_AMOUNT','INVALID_DURATION','INVALID_MEDIA_REFERENCE','INVALID_DOCUMENT','DOCUMENT_CLIENT_REQUIRED','GUIDE_ITEMS_REQUIRED','GUIDE_ITEMS_TOO_MANY','GUIDE_ITEM_NAME_REQUIRED','GUIDE_ITEM_LINK_INVALID','GUIDE_ITEM_IMAGE_INVALID','GUIDE_SECTIONS_INVALID','TERM_PROCEDURE_REQUIRED','TERM_TEXT_REQUIRED','TERM_LAWYER_NOTICE_REQUIRED'].includes(message)) return json({ ok:false, error:message }, 400);
+    if (error?.status && error?.message && /^[A-Z_]+$/.test(message)) {
+      return json({ ok:false, error:message, message:error.message }, error.status);
+    }
+    if (message.endsWith('_required') || message.startsWith('NEGATIVE_VALUE:') || message.startsWith('INVALID_NUMBER:') ||
+        ['EMPTY_PAYLOAD','INVALID_TRANSACTION_DIRECTION','INVALID_APPOINTMENT_PERIOD','INVALID_APPOINTMENT_STATUS','INVALID_AMOUNT','INVALID_DURATION','INVALID_MEDIA_REFERENCE','INVALID_DOCUMENT','DOCUMENT_CLIENT_REQUIRED','GUIDE_ITEMS_REQUIRED','GUIDE_ITEMS_TOO_MANY','GUIDE_ITEM_NAME_REQUIRED','GUIDE_ITEM_LINK_INVALID','GUIDE_ITEM_IMAGE_INVALID','GUIDE_SECTIONS_INVALID','TERM_PROCEDURE_REQUIRED','TERM_TEXT_REQUIRED','TERM_LAWYER_NOTICE_REQUIRED','INVALID_EMAIL','INVALID_CPF','AURA_ANSWERS_REQUIRED'].includes(message)) {
+      return json({ ok:false, error:message, message:'Confira o campo indicado: ' + message }, 400);
+    }
     console.error('EDDU_DATA_API_ERROR', { entity:table, method, error:message });
-    return json({ ok:false, error:'DATABASE_OPERATION_FAILED' }, 500);
+    return json({ ok:false, error:'DATABASE_OPERATION_FAILED',
+      message:'Erro real do banco: ' + message.replace(/postgres(ql)?:\/\/\S+/gi, '[conexão oculta]').slice(0, 300) }, 500);
   }
 }
 export const onRequest = handler;

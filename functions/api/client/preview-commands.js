@@ -22,6 +22,8 @@ export async function onRequestGet({request,env}){
  if(staff.length!==1)return json({ok:false,error:'STAFF_ROLE_REQUIRED'},403);
  const member=staff[0];
  if(!STAFF_ROLES.includes(String(member.role||'').toLowerCase()))return json({ok:false,error:'STAFF_ROLE_REQUIRED'},403);
+ if(member.auth_user_id&&String(member.auth_user_id)!==auth.id)return json({ok:false,error:'STAFF_ROLE_REQUIRED'},403);
+ if(!member.auth_user_id&&!auth.emailVerified)return json({ok:false,error:'EMAIL_NOT_VERIFIED'},403); // casou só pelo e-mail
  if(!['active','ativo'].includes(String(member.status||'').toLowerCase()))return json({ok:false,error:'STAFF_ROLE_REQUIRED'},403);
  if(member.auth_user_id&&String(member.auth_user_id)!==auth.id)return json({ok:false,error:'STAFF_ROLE_REQUIRED'},403);
  const clients=await sql`SELECT id,name,email,phone FROM public.clients WHERE id=${clientId} LIMIT 1`;

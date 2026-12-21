@@ -24,6 +24,7 @@ export async function onRequestGet({request,env}){
     if(staff.length===1&&['active','ativo'].includes(String(staff[0].status||'').toLowerCase())&&!['client','cliente'].includes(String(staff[0].role||'').toLowerCase())){
       const user=staff[0];
       if(user.auth_user_id&&String(user.auth_user_id)!==auth.id)return json({ok:false,error:'ACCOUNT_LINK_CONFLICT'},409);
+      if(!user.auth_user_id&&!auth.emailVerified)return json({ok:true,role:'client_unverified',emailVerified:false,clientLinked:false});
       if(!user.auth_user_id)await sql`UPDATE public.app_users SET auth_user_id=${auth.id},updated_at=now() WHERE id=${user.id} AND auth_user_id IS NULL`;
       return json({ok:true,role:String(user.role||'professional').toLowerCase(),permissions:user.permissions||[],emailVerified:auth.emailVerified});
     }

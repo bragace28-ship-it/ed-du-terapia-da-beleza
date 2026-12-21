@@ -21,7 +21,7 @@ async function applicationUser(sql,auth){
  const rows=await sql`SELECT id,auth_user_id,name,email,role,status,permissions FROM public.app_users WHERE auth_user_id=${auth.id} OR lower(email)=${auth.email} ORDER BY CASE WHEN auth_user_id=${auth.id} THEN 0 ELSE 1 END LIMIT 2`;
  if(rows.length!==1)return null;let u=rows[0];
  if(!['active','ativo'].includes(String(u.status||'').toLowerCase())||(u.auth_user_id&&String(u.auth_user_id)!==auth.id))return null;
- if(!u.auth_user_id){const linked=await sql`UPDATE public.app_users SET auth_user_id=${auth.id},updated_at=now() WHERE id=${u.id} AND auth_user_id IS NULL RETURNING id,auth_user_id,name,email,role,status,permissions`;if(linked.length!==1)return null;u=linked[0];}
+ if(!u.auth_user_id){ if(!auth.emailVerified||!auth.email)return null; /* vínculo por e-mail exige e-mail verificado */const linked=await sql`UPDATE public.app_users SET auth_user_id=${auth.id},updated_at=now() WHERE id=${u.id} AND auth_user_id IS NULL RETURNING id,auth_user_id,name,email,role,status,permissions`;if(linked.length!==1)return null;u=linked[0];}
  return u;
 }
 function canCharge(u){
@@ -126,7 +126,7 @@ async function createManual({sql,auth,user,body,request}){
    i.amount,'pending','service_payment',jsonb_build_object('payment_id',i.id,'idempotency_key',$7,'gateway',i.gateway,'manual',true,'kind',$12),$13
   FROM ins i WHERE NOT EXISTS(SELECT 1 FROM public.financial_transactions f WHERE f.metadata->>'payment_id'=i.id::text AND f.status<>'divergence')
   RETURNING id
- ), notify AS (
+) ), notify AS (
   INSERT INTO public.notifications(user_id,type,title,message,metadata)
   SELECT cl.user_id,'payment_request','Nova comanda para pagamento',
    'Uma comanda foi enviada para pagamento no aplicativo ED & DU.',
@@ -248,6 +248,27 @@ async function confirmManual({sql,auth,user,body}){
    GROUP BY COALESCE(ci.professional_id,c.professional_id),ci.command_id
   ) x
   WHERE x.commission_amount>0 AND NOT EXISTS(SELECT 1 FROM public.commissions c WHERE c.command_id=x.command_id AND c.professional_id=x.professional_id)
+  RETURNING id
+), stock AS (
+  -- Baixa de estoque da venda, uma vez só por comanda (marcador
+  -- stock_decrement no financeiro impede baixa dupla em replay).
+  UPDATE public.products pr SET stock=GREATEST(COALESCE(pr.stock,0)-x.qty,0)
+  FROM (SELECT ci.command_id,ci.product_id,sum(ci.quantity) AS qty
+        FROM public.command_items ci JOIN cmd c ON c.id=ci.command_id
+        WHERE ci.item_type='product' AND ci.product_id IS NOT NULL
+        GROUP BY ci.command_id,ci.product_id) x
+  WHERE pr.id=x.product_id
+    AND NOT EXISTS(SELECT 1 FROM public.financial_transactions f
+      WHERE f.metadata->>'kind'='stock_decrement' AND f.metadata->>'command_id'=x.command_id::text)
+  RETURNING pr.id
+ ), stock_marker AS (
+  INSERT INTO public.financial_transactions(type,direction,command_id,description,amount,status,category,metadata)
+  SELECT 'stock','out',c.id,'Baixa de estoque — comanda ' || c.id::text,0,'paid','stock_decrement',
+   jsonb_build_object('kind','stock_decrement','command_id',c.id::text)
+  FROM cmd c
+  WHERE EXISTS(SELECT 1 FROM public.command_items ci WHERE ci.command_id=c.id AND ci.item_type='product' AND ci.product_id IS NOT NULL)
+    AND NOT EXISTS(SELECT 1 FROM public.financial_transactions f
+      WHERE f.metadata->>'kind'='stock_decrement' AND f.metadata->>'command_id'=c.id::text)
   RETURNING id
  ), notify AS (
   INSERT INTO public.notifications(user_id,type,title,message,metadata)

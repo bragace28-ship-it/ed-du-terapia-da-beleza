@@ -44,7 +44,11 @@ export async function mirrorAppointmentToGoogle(env, appointment, { fetchImpl = 
   }
   const calendarId = encodeURIComponent(env.GOOGLE_CALENDAR_ID || 'primary');
   const summary = appointment.summary || 'Atendimento ED & DU';
+  // Id determinístico derivado do agendamento: repetir o espelho (retry,
+  // aprovação refeita) atualiza o MESMO evento em vez de duplicar no Google.
+  const deterministicId = 'eddu' + String(appointment.id || '').replace(/[^a-z0-9]/gi, '').toLowerCase();
   const body = {
+    ...(appointment.eventId ? {} : { id: deterministicId }),
     summary,
     description: appointment.description || 'Agendamento confirmado no ED & DU | Terapia da Beleza. A agenda oficial é a do aplicativo.',
     start: { dateTime: new Date(appointment.startsAt).toISOString(), timeZone: 'America/Sao_Paulo' },
@@ -56,12 +60,22 @@ export async function mirrorAppointmentToGoogle(env, appointment, { fetchImpl = 
     const token = await accessToken(env, fetchImpl);
     const isUpdate = Boolean(appointment.eventId);
     const url = `https://www.googleapis.com/calendar/v3/calendars/${calendarId}/events${isUpdate ? '/' + encodeURIComponent(appointment.eventId) : ''}?sendUpdates=none`;
-    const res = await fetchImpl(url, {
+    let res = await fetchImpl(url, {
       method: isUpdate ? 'PATCH' : 'POST',
       headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
       body: JSON.stringify(body)
     });
-    const out = await res.json().catch(() => ({}));
+    let out = await res.json().catch(() => ({}));
+    if (!isUpdate && res.status === 409) {
+      // Evento já criado numa tentativa anterior: atualiza o mesmo id.
+      const { id: _ignored, ...patchBody } = body;
+      res = await fetchImpl(`https://www.googleapis.com/calendar/v3/calendars/${calendarId}/events/${encodeURIComponent(deterministicId)}?sendUpdates=none`, {
+        method: 'PATCH',
+        headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+        body: JSON.stringify(patchBody)
+      });
+      out = await res.json().catch(() => ({}));
+    }
     if (!res.ok || !out.id) {
       const detail = String(out?.error?.message || res.status || '').slice(0, 160);
       return { status: 'pending', reason: 'GOOGLE_CALENDAR_SYNC_FAILED' + (detail ? ': ' + detail : ''), eventId: appointment.eventId || null };

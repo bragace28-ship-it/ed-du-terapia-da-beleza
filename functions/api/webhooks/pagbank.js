@@ -1,4 +1,5 @@
 import { settlePayment } from '../_lib/payment-settlement.js';
+import { recheckGatewayPayment, settlementDecision } from '../_lib/gateway-recheck.js';
 
 const json=(x,s=200)=>Response.json(x,{status:s,headers:{'Cache-Control':'no-store'}});
 const enc=new TextEncoder();
@@ -76,6 +77,8 @@ export async function onRequestPost({request,env}){
   const paidAmountCents=Number(charge?.amount?.value);
   const paidAmount=Number.isFinite(paidAmountCents)?paidAmountCents/100:undefined;
 
-  const result=await settlePayment({env,provider:'PagBank',eventId:String(p?.id||reference||externalId)+'-'+status,eventType:status,payload:p,externalIds:[externalId,checkoutId].filter(Boolean),reference,paid,paidAmount,status:paid?'PAID':status||'PENDING'});
-  return json({ok:true,paid,...result});
+  const recheck=paid?await recheckGatewayPayment(env,'PagBank',{checkoutId,chargeId:charge?.id}):null;
+  const decision=settlementDecision(paid,recheck);
+  const result=await settlePayment({env,provider:'PagBank',eventId:String(p?.id||reference||externalId)+'-'+status,eventType:status,payload:p,externalIds:[externalId,checkoutId].filter(Boolean),reference,paid:decision.paid,paidAmount:decision.paidAmount,status:decision.status||status||'PENDING'});
+  return json({ok:true,paid:decision.paid,verification:decision.verification,...result});
 }

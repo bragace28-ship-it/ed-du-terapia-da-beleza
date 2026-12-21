@@ -9,7 +9,7 @@
 import { neon } from '@neondatabase/serverless';
 import { getNeonAuthUser } from './_lib/neon-jwt.js';
 import { epochToLocal, parseMarker, reservationState, GOOGLE_MARKER, WHATSAPP_MARKER } from './_lib/agenda-availability.js';
-import { decideReservation, json, loadCatalog } from './_lib/agenda-reservations.js';
+import { decideReservation, checkReservationApproval, json, loadCatalog } from './_lib/agenda-reservations.js';
 import {
   calendarConfigured, completeClientForApproval, importCalendarEvents,
   parseCalendarMarker, WHATSAPP_IA_INSTRUCTION
@@ -22,8 +22,9 @@ function checkOrigin(request) {
 }
 
 async function applicationAdmin(sql, authUser) {
-  const rows = await sql`SELECT id, auth_user_id, name, email, role, status FROM public.app_users WHERE auth_user_id = ${authUser.id} OR lower(email) = ${authUser.email} ORDER BY CASE WHEN auth_user_id = ${authUser.id} THEN 0 ELSE 1 END LIMIT 1`;
+  const rows = await sql`SELECT id, auth_user_id, name, email, role, status FROM public.app_users WHERE auth_user_id = ${authUser.id} OR lower(email) = ${authUser.email} ORDER BY CASE WHEN auth_user_id = ${authUser.id} THEN 0 ELSE 1 END LIMIT 2`;
   if (rows.length !== 1) return null;
+  if (!rows[0].auth_user_id && !authUser.emailVerified) return null; // casou só pelo e-mail
   const user = rows[0];
   if (!['active', 'ativo'].includes(String(user.status || '').toLowerCase())) return null;
   if (user.auth_user_id && String(user.auth_user_id) !== authUser.id) return null;
@@ -40,10 +41,18 @@ async function listQueue(sql, env, calendarImport = null) {
     LEFT JOIN public.professionals p ON p.id = a.professional_id
     LEFT JOIN public.appointment_services aps ON aps.appointment_id = a.id
     LEFT JOIN public.services s ON s.id = aps.service_id
-    WHERE a.notes LIKE '%[whatsapp-ia:aguardando-aprovacao%'
+    WHERE a.status = 'requested'
+      AND a.notes LIKE '%[whatsapp-ia:aguardando-aprovacao%'
+      -- Filtra ANTES do LIMIT: expirada velha não empurra pendente para
+      -- fora da fila. Fica quem ainda aguarda, expirou há <7 dias, ou é
+      -- pedido do calendário de até 12h atrás.
+      AND (
+        coalesce((regexp_match(a.notes, 'expira=([0-9T:.Z+-]+)'))[1]::timestamptz, 'infinity'::timestamptz) > now() - interval '7 days'
+        OR a.starts_at > now() - interval '12 hours'
+      )
     GROUP BY a.id, c.name, c.phone, p.name
     ORDER BY a.starts_at ASC
-    LIMIT 100`;
+    LIMIT 200`;
   const now = Date.now();
   const items = rows.map(row => {
     const marker = parseMarker(row.notes, WHATSAPP_MARKER);
@@ -181,6 +190,17 @@ export async function onRequest({ request, env }) {
       // com erro claro na tela — nada é confirmado pela metade.
       let completion = null;
       if (decision === 'approve') {
+        // Conflito/expediente ANTES de completar cliente ou espelhar:
+        // recusa aqui não deixa mutação pela metade.
+        const precheck = await checkReservationApproval(sql, env, {
+          appointmentId: String(body.appointment_id),
+          override: body.override === true,
+          overrideReason: body.override_reason || body.overrideReason || '',
+          professionalId: body.professional_id || null
+        });
+        if (!precheck.ok) {
+          return json({ ok: false, error: precheck.error, message: precheck.message, needs_override: !!precheck.needs_override }, 409);
+        }
         completion = await completeClientForApproval(sql, {
           appointmentId: String(body.appointment_id),
           overrides: {
@@ -196,9 +216,11 @@ export async function onRequest({ request, env }) {
       const result = await decideReservation(sql, env, {
         appointmentId: String(body.appointment_id),
         decision,
-        decidedBy: admin.name || admin.email || 'admin'
+        decidedBy: admin.name || admin.email || 'admin',
+        override: body.override === true,
+        overrideReason: body.override_reason || body.overrideReason || ''
       });
-      if (!result.ok) return json({ ok: false, error: result.error, message: result.message }, 409);
+      if (!result.ok) return json({ ok: false, error: result.error, message: result.message, needs_override: !!result.needs_override }, 409);
       const missingLabel = { cpf: 'CPF', email: 'e-mail' };
       const pendingNote = completion?.missing?.length
         ? ` Pendência registrada: falta ${completion.missing.map(m => missingLabel[m]).join(' e ')} da cliente — complete na ficha quando ela mandar.`

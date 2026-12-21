@@ -30,9 +30,77 @@
   const refresh=()=>{if(typeof window.render==='function')window.render('command');else window.openSheet?.('command');};
   const statusLabel=s=>({open:'Aberta',awaiting_payment:'Aguardando gateway',payment_pending:'Aguardando pagamento',paid:'Paga',closed:'Finalizada',cancelled:'Cancelada',refunded:'Estornada'})[String(s||'open').toLowerCase()]||s||'Aberta';
   const activeCommands=()=> (Array.isArray(window.state?.commands)?window.state.commands:rows('commands')).map(c=>({...c,items:rows('commandItems').filter(i=>i.command_id===c.id),client:rows('clients').find(x=>x.id===c.client_id)||c.client,professional:rows('professionals').find(x=>x.id===c.professional_id)||c.professional}));
-  const totals=d=>{const subtotal=d.items.reduce((n,x)=>n+Number(x.total||0),0);let discount=Number(d.existingDiscount||0);if(d.coupon){const v=Number(d.coupon.value||0),type=String(d.coupon.type||'').toLowerCase();discount=['percent','percentage','percentual','porcentagem'].includes(type)?subtotal*v/100:v;}discount=Math.min(subtotal,Math.max(0,discount));return {subtotal,discount,total:Math.max(0,subtotal-discount)};};
+  const totals=d=>{const subtotal=d.items.reduce((n,x)=>n+Number(x.total||0),0);let discount=Number(d.existingDiscount||0);if(d.coupon){const v=Number(d.coupon.value||0),type=String(d.coupon.type||'').toLowerCase();if(['percent','percentage','percentual','porcentagem'].includes(type))discount=subtotal*v/100;else if(type==='service'){const match=d.items.find(i=>i.service_id&&d.coupon.service_id&&i.service_id===d.coupon.service_id);const itemTotal=match?Number(match.total||0):0;discount=v>0?Math.min(v,itemTotal):itemTotal;}else discount=v;}discount=Math.min(subtotal,Math.max(0,discount));return {subtotal,discount,total:Math.max(0,subtotal-discount)};};
+  /* Auditoria 21/12: cupom e estoque com livro-razão no Neon.
+     Consumo/estorno do cupom fica em coupons.metadata.consumptions
+     (um lançamento por comanda: consumed/refunded), então salvar de
+     novo, cancelar ou excluir nunca consome nem estorna duas vezes.
+     Estoque: baixa na venda = diferença entre itens-produto antigos e
+     novos da comanda; cancelar/excluir devolve. Falha aqui NÃO é
+     engolida: vira erro visível na tela da comanda. */
+  const couponLedger=c=>Array.isArray(c?.metadata?.consumptions)?c.metadata.consumptions:[];
+  async function freshCoupon(db,code){await db.get('coupons',{limit:500});return rows('coupons').find(x=>String(x.code||'').trim().toUpperCase()===String(code||'').trim().toUpperCase())||null;}
+  function assertCouponUsable(c,items,clientId){
+    if(!c)throw new Error('Cupom inexistente no Neon. Confira o código.');
+    if(c.active!==true)throw new Error('Este cupom está inativo e não pode ser aplicado.');
+    const now=Date.now();
+    if(c.starts_at&&new Date(c.starts_at).getTime()>now)throw new Error('Este cupom ainda não está vigente.');
+    if(c.expires_at&&new Date(c.expires_at).getTime()<now)throw new Error('Este cupom está expirado.');
+    if(c.usage_limit!=null&&Number(c.usage_count||0)>=Number(c.usage_limit))throw new Error('Este cupom atingiu o limite de utilizações.');
+    if(c.service_id&&!items.some(i=>i.service_id===c.service_id))throw new Error('Este cupom só pode ser usado no serviço correspondente, que não está na comanda.');
+    const linked=c.metadata?.client_id;
+    if(linked&&clientId&&linked!==clientId)throw new Error('Este cupom está vinculado a outra cliente.');
+    const type=String(c.type||'').toLowerCase();
+    if(!['percent','fixed','service'].includes(type))throw new Error('Tipo de desconto do cupom não reconhecido: '+c.type);
+    return c;
+  }
+  async function consumeCoupon(db,code,commandId){
+    if(!code||!commandId)return;
+    const c=await freshCoupon(db,code);
+    if(!c)throw new Error('Comanda gravada, mas o cupom '+code+' não foi encontrado no Neon para registrar o consumo. Avise o suporte antes de cobrar.');
+    const ledger=couponLedger(c);
+    if(ledger.some(x=>x.command_id===commandId&&x.status==='consumed'))return;
+    const usage=Number(c.usage_count||0)+1;
+    const metadata={...(c.metadata||{}),consumptions:[...ledger.filter(x=>x.command_id!==commandId),{command_id:commandId,status:'consumed',at:new Date().toISOString()}]};
+    const saved=await db.update('coupons',c.id,{usage_count:usage,metadata,active:c.usage_limit!=null&&usage>=Number(c.usage_limit)?false:c.active});
+    if(!saved?.id||Number(saved.usage_count)!==usage)throw new Error('Comanda gravada, mas o Neon não confirmou o consumo do cupom '+code+'. Confira o cupom antes de cobrar.');
+  }
+  async function refundCoupon(db,code,commandId){
+    if(!code||!commandId)return;
+    const c=await freshCoupon(db,code);
+    if(!c)return; /* cupom apagado do cadastro: nada a estornar */
+    const ledger=couponLedger(c);
+    const entry=ledger.find(x=>x.command_id===commandId);
+    if(entry?.status==='refunded')return;
+    if(!entry&&Number(c.usage_count||0)<=0)return;
+    const usage=Math.max(0,Number(c.usage_count||0)-1);
+    const metadata={...(c.metadata||{}),consumptions:[...ledger.filter(x=>x.command_id!==commandId),{command_id:commandId,status:'refunded',at:new Date().toISOString(),legacy:!entry}]};
+    const saved=await db.update('coupons',c.id,{usage_count:usage,metadata,active:true});
+    if(!saved?.id||Number(saved.usage_count)!==usage)throw new Error('O Neon não confirmou o estorno do cupom '+code+'. Confira o cupom na tela de Cupons.');
+  }
+  const productQuantities=items=>{const map=new Map();for(const i of items||[]){if(i.product_id)map.set(i.product_id,(map.get(i.product_id)||0)+Number(i.quantity||1));}return map;};
+  async function adjustStockForSale(db,oldItems,newItems){
+    const before=productQuantities(oldItems),after=productQuantities(newItems);
+    const ids=new Set([...before.keys(),...after.keys()]);
+    if(!ids.size)return;
+    await db.get('products',{limit:500});
+    const changes=[];
+    for(const id of ids){
+      const delta=(after.get(id)||0)-(before.get(id)||0); /* >0 vendeu, <0 devolveu */
+      if(!delta)continue;
+      const product=rows('products').find(x=>x.id===id);
+      if(!product)throw new Error('Produto da comanda não encontrado no Neon para baixar o estoque. Confira Produtos & Estoque.');
+      const next=Number(product.stock||0)-delta;
+      if(next<0)throw new Error('Estoque insuficiente de "'+product.name+'": há '+Number(product.stock||0)+' un. e a comanda pede '+(after.get(id)||0)+' un. Ajuste o estoque ou a quantidade antes de salvar.');
+      changes.push({product,next});
+    }
+    for(const {product,next} of changes){
+      const saved=await db.update('products',product.id,{stock:next});
+      if(!saved?.id||Number(saved.stock)!==next)throw new Error('O Neon não confirmou a baixa de estoque de "'+product.name+'". Confira Produtos & Estoque.');
+    }
+  }
   function draftNew(){window.__EDDU_COMMAND_DRAFT={id:null,clientId:'',professionalId:'',appointmentId:'',items:[],coupon:null,couponCode:'',couponId:null};window.__EDDU_COMMAND_MODE='form';refresh();}
-  function draftFromCommand(c){const savedCoupon=rows('coupons').find(x=>String(x.code||'').trim().toUpperCase()===String(c.discount_reason||'').trim().toUpperCase());window.__EDDU_COMMAND_DRAFT={id:c.id,clientId:c.client_id||'',professionalId:c.professional_id||'',appointmentId:c.appointment_id||'',items:c.items.map(i=>({id:i.id,item_type:i.item_type,service_id:i.service_id,product_id:i.product_id,description:i.description,quantity:Number(i.quantity||1),unit_price:Number(i.unit_price||0),total:Number(i.total??Number(i.quantity||1)*Number(i.unit_price||0)),professional_id:i.professional_id||c.professional_id,unit_cost:Number(i.unit_cost||0),commission_percent:Number(i.commission_percent||0)})),coupon:savedCoupon?{id:savedCoupon.id,code:savedCoupon.code,type:savedCoupon.type,value:Number(savedCoupon.value)}:null,couponCode:c.discount_reason||'',couponId:null,existingDiscount:Number(c.discount||0)};window.__EDDU_COMMAND_MODE='form';window.state.activeCommandId=c.id;refresh();}
+  function draftFromCommand(c){const savedCoupon=rows('coupons').find(x=>String(x.code||'').trim().toUpperCase()===String(c.discount_reason||'').trim().toUpperCase());window.__EDDU_COMMAND_DRAFT={id:c.id,clientId:c.client_id||'',professionalId:c.professional_id||'',appointmentId:c.appointment_id||'',items:c.items.map(i=>({id:i.id,item_type:i.item_type,service_id:i.service_id,product_id:i.product_id,description:i.description,quantity:Number(i.quantity||1),unit_price:Number(i.unit_price||0),total:Number(i.total??Number(i.quantity||1)*Number(i.unit_price||0)),professional_id:i.professional_id||c.professional_id,unit_cost:Number(i.unit_cost||0),commission_percent:Number(i.commission_percent||0)})),coupon:savedCoupon?{id:savedCoupon.id,code:savedCoupon.code,type:savedCoupon.type,value:Number(savedCoupon.value),service_id:savedCoupon.service_id||null}:null,couponCode:c.discount_reason||'',couponId:null,existingDiscount:Number(c.discount||0)};window.__EDDU_COMMAND_MODE='form';window.state.activeCommandId=c.id;refresh();}
   function options(list,placeholder,selected){return '<option value="">'+esc(placeholder)+'</option>'+list.map(x=>'<option value="'+esc(x.id)+'" '+(x.id===selected?'selected':'')+'>'+esc(x.name)+'</option>').join('');}
   function itemOptions(){return rows('services').filter(x=>x.active!==false).map(x=>'<option value="service:'+esc(x.id)+'">Serviço · '+esc(x.name)+' — '+money(x.price_base??x.price??0)+'</option>').join('')+rows('products').filter(x=>x.active!==false).map(x=>'<option value="product:'+esc(x.id)+'">Produto · '+esc(x.name)+' — '+money(x.sale_price??x.price??0)+'</option>').join('');}
   function itemPrice(kind,item){return Number(kind==='product'?(item.sale_price??item.price??0):(item.price_base??item.price??0));}
@@ -160,15 +228,47 @@
     d.clientId=$('edduCommandClient')?.value||d.clientId;d.professionalId=$('edduCommandProfessional')?.value||d.professionalId;d.appointmentId=$('edduCommandAppointment')?.value||null;
     if(!UUID.test(d.clientId)||!UUID.test(d.professionalId))throw new Error('Selecione cliente e profissional cadastrados no Neon.');
     if(!d.items.length)throw new Error('Adicione pelo menos um serviço ou produto.');
-    const db=await api(),sum=totals(d),professional=rows('professionals').find(x=>x.id===d.professionalId);
+    const db=await api(),professional=rows('professionals').find(x=>x.id===d.professionalId);
     if(!d.id&&d.appointmentId){const linked=rows('commands').find(c=>c.appointment_id===d.appointmentId&&!terminal.includes(String(c.status||'').toLowerCase()));if(linked)d.id=linked.id;}
+    const previousCommand=d.id?rows('commands').find(c=>c.id===d.id):null;
+    const previousItems=d.id?rows('commandItems').filter(i=>i.command_id===d.id):[];
+    const previousCouponCode=previousCommand?.discount_reason||null;
+    if(d.coupon?.code){
+      /* Valida no servidor (leitura fresca), não no cache da tela.
+         Editando a mesma comanda com o mesmo cupom, o consumo já é
+         dela: não barra pelo limite que ela mesma atingiu. */
+      const fresh=await freshCoupon(db,d.coupon.code);
+      const sameAsBefore=previousCouponCode&&String(previousCouponCode).trim().toUpperCase()===String(d.coupon.code).trim().toUpperCase();
+      if(sameAsBefore&&fresh){if(fresh.service_id&&!d.items.some(i=>i.service_id===fresh.service_id))throw new Error('Este cupom só pode ser usado no serviço correspondente, que não está na comanda.');if(fresh.active!==true&&!(fresh.usage_limit!=null&&Number(fresh.usage_count||0)>=Number(fresh.usage_limit)))throw new Error('Este cupom está inativo e não pode ser aplicado.');}
+      else assertCouponUsable(fresh,d.items,d.clientId);
+      d.coupon={id:fresh.id,code:fresh.code,type:fresh.type,value:Number(fresh.value),service_id:fresh.service_id||null};
+    }
+    /* Pré-checagem de estoque antes de gravar: vender sem estoque
+       barra aqui, com o nome do produto, em vez de baixar negativo. */
+    await adjustStockForSale(db,previousItems,previousItems); /* aquece leitura fresca de produtos */
+    {const before=productQuantities(previousItems),after=productQuantities(d.items);
+     for(const [pid,qty] of after){const product=rows('products').find(x=>x.id===pid);
+       if(product&&Number(product.stock||0)+(before.get(pid)||0)<qty)
+         throw new Error('Estoque insuficiente de "'+product.name+'": há '+(Number(product.stock||0)+(before.get(pid)||0))+' un. disponíveis para esta comanda e ela pede '+qty+' un.');}}
+    const sum=totals(d);
     if(!(sum.total>=0)||sum.subtotal<=0)throw new Error('O total da comanda precisa ser maior que zero.');
     const payload={client_id:d.clientId,professional_id:d.professionalId,appointment_id:d.appointmentId||null,subtotal:sum.subtotal,total:sum.total,discount:sum.discount,discount_reason:d.coupon?.code||(sum.discount>0?d.couponCode||null:null),items:d.items.map(item=>({item_type:item.item_type,service_id:item.service_id||null,product_id:item.product_id||null,description:item.description,quantity:Number(item.quantity||1),unit_price:Number(item.unit_price||0),total:Number(item.total??Number(item.quantity||1)*Number(item.unit_price||0)),unit_cost:Number(item.unit_cost||0),commission_percent:Number(item.commission_percent??professional?.commission_rate??0)}))};
     const result=await saveCommandTransaction(payload,d.id),command=result.command,saved=result.items;
     data().commandItems=[...rows('commandItems').filter(x=>x.command_id!==command.id),...saved];
     data().commands=[command,...rows('commands').filter(x=>x.id!==command.id)];
     window.state=window.state||{};window.state.commands=data().commands;window.state.activeCommandId=command.id;
-    if(d.coupon?.id&&!d.id){try{const coupon=rows('coupons').find(x=>x.id===d.coupon.id);if(coupon)await db.update('coupons',coupon.id,{usage_count:Number(coupon.usage_count||0)+1});}catch(e){console.error('[EDDU] coupon usage counter update failed',e);}}
+    /* Consumo/estorno + baixa/devolução de estoque, com erro visível
+       (nada de catch silencioso): se falhar, a tela mostra o que a
+       comanda gravou e o que falta conferir. */
+    const postErrors=[];
+    try{
+      if(previousCouponCode&&(!d.coupon||String(previousCouponCode).trim().toUpperCase()!==String(d.coupon.code).trim().toUpperCase()))
+        await refundCoupon(db,previousCouponCode,command.id);
+      if(d.coupon?.code)await consumeCoupon(db,d.coupon.code,command.id);
+    }catch(e){postErrors.push(String(e?.message||e));}
+    try{await adjustStockForSale(db,previousItems,d.items);}
+    catch(e){postErrors.push(String(e?.message||e));}
+    if(postErrors.length)throw new Error('Comanda gravada no Neon, mas: '+postErrors.join(' '));
     window.__EDDU_COMMAND_DRAFT=null;window.__EDDU_COMMAND_MODE='list';
     window.toast?.(d.id?'Comanda atualizada no Neon com todos os itens.':'Comanda e todos os itens gravados no Neon.');
     try{await window.EDDU_NEON_SYNC?.();}catch(e){console.error('[EDDU] command post-save sync failed',e);}
@@ -179,14 +279,10 @@
   async function applyCoupon(){
     const d=window.__EDDU_COMMAND_DRAFT,code=String($('edduCommandCoupon')?.value||'').trim().toUpperCase();
     if(!d||!code)throw new Error('Digite o código do cupom.');
-    const c=rows('coupons').find(x=>String(x.code||'').trim().toUpperCase()===code);
-    if(!c||c.active!==true)throw new Error('Cupom inexistente ou inativo.');
-    const now=Date.now();if(c.starts_at&&new Date(c.starts_at).getTime()>now)throw new Error('Este cupom ainda não está vigente.');
-    if(c.expires_at&&new Date(c.expires_at).getTime()<now)throw new Error('Este cupom está expirado.');
-    if(c.usage_limit!=null&&Number(c.usage_count||0)>=Number(c.usage_limit))throw new Error('Este cupom atingiu o limite de utilizações.');
-    if(c.service_id&&!d.items.some(i=>i.service_id===c.service_id))throw new Error('Este cupom só pode ser usado no serviço correspondente.');
-    const type=String(c.type||'').toLowerCase();if(!['percent','percentage','percentual','porcentagem','fixed','amount','valor','fixed_amount'].includes(type))throw new Error('Tipo de desconto do cupom não reconhecido: '+c.type);
-    d.coupon={id:c.id,code:c.code,type:c.type,value:Number(c.value)};d.couponCode=c.code;d.existingDiscount=0;refresh();
+    d.clientId=$('edduCommandClient')?.value||d.clientId;
+    const db=await api();
+    const c=assertCouponUsable(await freshCoupon(db,code),d.items,d.clientId);
+    d.coupon={id:c.id,code:c.code,type:c.type,value:Number(c.value),service_id:c.service_id||null};d.couponCode=c.code;d.existingDiscount=0;refresh();
   }
   async function closeCommand(id){
     const c=activeCommands().find(x=>x.id===id);
@@ -204,11 +300,17 @@
   }
   window.edduCloseCommand=closeCommand;
   async function cancelCommand(id){
+    const existing=activeCommands().find(x=>x.id===id);
+    if(existing&&['cancelled','refunded'].includes(String(existing.status||'').toLowerCase()))throw new Error('Esta comanda já está cancelada/estornada; cupom e estoque já foram devolvidos.');
     if(rows('payments').some(p=>p.command_id===id&&['CHECKOUT_PENDING','PENDING','AWAITING_PAYMENT'].includes(String(p.status||'').toUpperCase())))throw new Error('Esta comanda já possui cobrança pendente. Cancele a cobrança no gateway antes de cancelar a comanda.');
     const db=await api(),saved=await db.update('commands',id,{status:'cancelled'});
     if(!saved?.id||String(saved.status||'').toLowerCase()!=='cancelled')throw new Error('O Neon não confirmou o cancelamento da comanda.');
     data().commands=[saved,...rows('commands').filter(x=>x.id!==id)];window.state=window.state||{};window.state.commands=data().commands;
+    const postErrors=[];
+    try{if(saved.discount_reason)await refundCoupon(db,saved.discount_reason,id);}catch(e){postErrors.push(String(e?.message||e));}
+    try{await adjustStockForSale(db,rows('commandItems').filter(i=>i.command_id===id),[]);}catch(e){postErrors.push(String(e?.message||e));}
     try{await window.EDDU_NEON_SYNC?.();}catch(syncError){console.error('[EDDU] command cancellation refresh failed',syncError);}
+    if(postErrors.length)throw new Error('Comanda cancelada no Neon, mas: '+postErrors.join(' '));
     window.toast?.('Comanda cancelada e confirmada no Neon.');refresh();
   }
   window.edduCancelCommand=cancelCommand;
@@ -218,6 +320,9 @@
     const c=activeCommands().find(x=>x.id===id);if(!c)throw new Error('Comanda não encontrada.');
     if(String(c.status||'open').toLowerCase()!=='open')throw new Error('Só é possível excluir definitivamente comandas ainda não enviadas para pagamento. Para pagamentos pendentes, use o cancelamento.');
     const db=await api(),items=rows('commandItems').filter(x=>x.command_id===id);
+    const commandRow=rows('commands').find(x=>x.id===id);
+    if(commandRow?.discount_reason)await refundCoupon(db,commandRow.discount_reason,id);
+    await adjustStockForSale(db,items,[]);
     for(const item of items)await db.delete('command_items',item.id);
     await db.delete('commands',id);
     data().commandItems=rows('commandItems').filter(x=>x.command_id!==id);data().commands=rows('commands').filter(x=>x.id!==id);window.state.commands=data().commands;
@@ -282,4 +387,5 @@
   window.addEventListener('eddu-neon-sync-complete',()=>{const shade=$('shade'),view=$('view');if(shade?.classList.contains('show')&&view?.querySelector('h2')?.textContent?.includes('Central de Comandas'))refresh();});
   window.addEventListener('eddu-neon-data-changed',e=>{if(!['clients','professionals','services','products','commands','command_items','coupons'].includes(e.detail?.entity))return;const shade=$('shade'),view=$('view');if(shade?.classList.contains('show')&&view?.querySelector('h2')?.textContent?.includes('Central de Comandas')&&window.__EDDU_COMMAND_MODE!=='form')refresh();});
   window.EDDU_COMMANDS_RUNTIME_READY=true;
+  window.EDDU_COMMAND_COUPON_STOCK={assertCouponUsable,productQuantities,couponLedger,totals};
 })();

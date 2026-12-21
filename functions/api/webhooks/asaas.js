@@ -1,4 +1,5 @@
 import { settlePayment } from '../_lib/payment-settlement.js';
+import { recheckGatewayPayment, settlementDecision } from '../_lib/gateway-recheck.js';
 
 export async function onRequestPost({request,env}) {
   if(!env.NEON_DATABASE_URL) return Response.json({ok:false,error:'NEON_DATABASE_URL not configured'},{status:503});
@@ -14,6 +15,8 @@ export async function onRequestPost({request,env}) {
   const asaasItemSum=Array.isArray(checkout?.items)?checkout.items.reduce((s,i)=>s+(Number(i?.value)||0),0):0;
   const paidAmountRaw=[checkout?.value,p?.value,asaasItemSum||undefined].find(v=>Number.isFinite(Number(v))&&Number(v)>0);
   const paidAmount=paidAmountRaw===undefined?undefined:Number(paidAmountRaw);
-  const result=await settlePayment({env,provider:'Asaas',eventId:event.id||event.event+'-'+(p.id||checkout.id||''),eventType:event.event,payload:event,externalIds:external,reference:p.externalReference||checkout.externalReference||'',paid,paidAmount,status:paid?'PAID':providerStatus});
-  return Response.json({ok:true,...result});
+  const recheck=paid?await recheckGatewayPayment(env,'Asaas',{paymentId:p.id,checkoutId:checkout.id}):null;
+  const decision=settlementDecision(paid,recheck);
+  const result=await settlePayment({env,provider:'Asaas',eventId:event.id||event.event+'-'+(p.id||checkout.id||''),eventType:event.event,payload:event,externalIds:external,reference:p.externalReference||checkout.externalReference||'',paid:decision.paid,paidAmount:decision.paidAmount,status:decision.status||providerStatus});
+  return Response.json({ok:true,paid:decision.paid,verification:decision.verification,...result});
 }

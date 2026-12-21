@@ -18,8 +18,9 @@ function checkOrigin(request) {
 }
 
 async function applicationAdmin(sql, authUser) {
-  const rows = await sql`SELECT id, auth_user_id, name, email, role, status FROM public.app_users WHERE auth_user_id = ${authUser.id} OR lower(email) = ${authUser.email} ORDER BY CASE WHEN auth_user_id = ${authUser.id} THEN 0 ELSE 1 END LIMIT 1`;
+  const rows = await sql`SELECT id, auth_user_id, name, email, role, status FROM public.app_users WHERE auth_user_id = ${authUser.id} OR lower(email) = ${authUser.email} ORDER BY CASE WHEN auth_user_id = ${authUser.id} THEN 0 ELSE 1 END LIMIT 2`;
   if (rows.length !== 1) return null;
+  if (!rows[0].auth_user_id && !authUser.emailVerified) return null; // casou só pelo e-mail
   const user = rows[0];
   if (!['active', 'ativo'].includes(String(user.status || '').toLowerCase())) return null;
   if (user.auth_user_id && String(user.auth_user_id) !== authUser.id) return null;

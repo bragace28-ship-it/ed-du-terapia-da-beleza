@@ -7,7 +7,7 @@ async function appUser(sql,auth){
  if(rows.length!==1)return null;const u=rows[0];
  if(!['active','ativo'].includes(String(u.status||'').toLowerCase()))return null;
  if(u.auth_user_id&&String(u.auth_user_id)!==auth.id)return null;
- if(!u.auth_user_id){const linked=await sql`UPDATE public.app_users SET auth_user_id=${auth.id},updated_at=now() WHERE id=${u.id} AND auth_user_id IS NULL RETURNING id,role,permissions,status`;if(linked.length!==1)return null;return linked[0];}
+ if(!u.auth_user_id){ if(!auth.emailVerified||!auth.email)return null; /* vínculo por e-mail exige e-mail verificado */const linked=await sql`UPDATE public.app_users SET auth_user_id=${auth.id},updated_at=now() WHERE id=${u.id} AND auth_user_id IS NULL RETURNING id,role,permissions,status`;if(linked.length!==1)return null;return linked[0];}
  return u;
 }
 function permitted(user){
@@ -31,7 +31,9 @@ function validate(body){
   if(!Number.isFinite(quantity)||quantity<=0||!Number.isFinite(unit_price)||unit_price<0||!Number.isFinite(total)||total<0||(reportedTotal!==null&&(!Number.isFinite(reportedTotal)||reportedTotal<0||Math.abs(reportedTotal-total)>0.01)))throw new Error('Confira quantidades, preços e totais dos itens.');
   if(x.service_id&&!validUuid(x.service_id))throw new Error('Serviço inválido.');
   if(x.product_id&&!validUuid(x.product_id))throw new Error('Produto inválido.');
-  return {item_type:x.item_type,service_id:x.service_id||null,product_id:x.product_id||null,description:String(x.description).trim(),quantity,unit_price,total,professional_id:body.professional_id,unit_cost:Number(x.unit_cost||0),commission_percent:Number(x.commission_percent||0)};
+  const unit_cost=Number(x.unit_cost||0),commission_percent=Number(x.commission_percent||0);
+  if(!Number.isFinite(unit_cost)||unit_cost<0||!Number.isFinite(commission_percent)||commission_percent<0||commission_percent>100)throw new Error('Confira custo e comissão dos itens (nunca negativos).');
+  return {item_type:x.item_type,service_id:x.service_id||null,product_id:x.product_id||null,description:String(x.description).trim(),quantity,unit_price,total,professional_id:body.professional_id,unit_cost,commission_percent};
  });
  const subtotal=items.reduce((n,x)=>n+x.total,0),discount=Math.min(subtotal,Math.max(0,Number(body.discount||0))),total=subtotal-discount;
  if(!Number.isFinite(subtotal)||subtotal<=0||Math.abs(Number(body.subtotal)-subtotal)>0.01||Math.abs(Number(body.total)-total)>0.01)throw new Error('Os totais da comanda não conferem. Atualize os itens e tente novamente.');
@@ -47,6 +49,18 @@ export async function onRequest({request,env}){
   const sql=neon(env.NEON_DATABASE_URL),user=await appUser(sql,auth);
   if(!user)return json({ok:false,error:'APPLICATION_USER_NOT_ACTIVE'},403);if(!permitted(user))return json({ok:false,error:'FORBIDDEN'},403);
   const body=await request.json(),v=validate(body);
+  // Produto vendido precisa existir e ter estoque; a baixa acontece na
+  // confirmação do pagamento (manual/gateway), uma vez só por comanda.
+  const productItems=v.items.filter(x=>x.item_type==='product'&&x.product_id);
+  if(productItems.length){
+   const wanted={};for(const x of productItems)wanted[x.product_id]=(wanted[x.product_id]||0)+x.quantity;
+   const found=await sql`SELECT id,name,stock FROM public.products WHERE id=ANY(${Object.keys(wanted)}::uuid[])`;
+   for(const [pid,qty] of Object.entries(wanted)){
+    const prod=found.find(r=>String(r.id)===pid);
+    if(!prod)throw new Error('Produto da comanda não existe no cadastro. Atualize a tela e tente de novo.');
+    if(Number(prod.stock||0)<qty)throw new Error('Estoque insuficiente de '+prod.name+': tem '+Number(prod.stock||0)+' e a comanda pede '+qty+'.');
+   }
+  }
   if(request.method==='POST'){
    const rows=await sql`
     WITH new_command AS (
@@ -81,5 +95,5 @@ export async function onRequest({request,env}){
   `;
   if(rows.length!==1||!rows[0].command)return json({ok:false,error:'COMMAND_NOT_FOUND_OR_NOT_OPEN'},409);
   return json({ok:true,command:rows[0].command,items:rows[0].items});
- }catch(error){const message=String(error?.message||error);console.error('EDDU_COMMAND_TRANSACTION_FAILED',message);return json({ok:false,error:message.startsWith('Selecione')||message.startsWith('Adicione')||message.startsWith('Limite')||message.startsWith('Tipo')||message.startsWith('Descrição')||message.startsWith('Confira')||message.startsWith('Serviço')||message.startsWith('Os totais')?'VALIDATION_FAILED':'COMMAND_TRANSACTION_FAILED',message},400);}
+ }catch(error){const message=String(error?.message||error);console.error('EDDU_COMMAND_TRANSACTION_FAILED',message);return json({ok:false,error:message.startsWith('Selecione')||message.startsWith('Adicione')||message.startsWith('Limite')||message.startsWith('Tipo')||message.startsWith('Descrição')||message.startsWith('Confira')||message.startsWith('Serviço')||message.startsWith('Os totais')||message.startsWith('Estoque')||message.startsWith('Produto')||message.startsWith('Confira custo')?'VALIDATION_FAILED':'COMMAND_TRANSACTION_FAILED',message},400);}
 }
