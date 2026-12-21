@@ -76,6 +76,19 @@
         b.title = 'Automático — toque só para forçar agora';
       }
     });
+    // Simulação sem taxa conflitante: mesmo banco com taxa confirmada
+    // esconde a linha pendente duplicada (nunca duas verdades na tela).
+    var rows = Array.prototype.slice.call(root.querySelectorAll('label,.option,.row,div'));
+    ['PagBank', 'Nubank', 'PicPay'].forEach(function (bank) {
+      var mine = rows.filter(function (el) {
+        var t = el.textContent || '';
+        return t.indexOf(bank) >= 0 && /líquido|taxa/i.test(t) && t.length < 260 && !el.querySelector('div,label');
+      });
+      var confirmed = mine.some(function (el) { return !/pendente/i.test(el.textContent || ''); });
+      if (confirmed) mine.forEach(function (el) {
+        if (/pendente/i.test(el.textContent || '')) el.style.display = 'none';
+      });
+    });
     linkFeedback(root);
     receivablesChain(root);
     clientNavGuard(root);
