@@ -255,12 +255,12 @@ ok(!src.includes("views.more = function")||!src.includes('Cockpit ED &amp; DU �
 ok(src.includes('pinSettingsV9')&&src.includes('Trocar o PIN'),'PIN trocar entrada em Configurações');
 ok(src.includes('safe-area-inset-top')&&src.includes('max-width:681px'),'safe-area-top + largura máx centrada');
 ok(cock2.includes('<button type="button" class="cc-orb"'),'Orbe button teclado');
-// desempenho puro: meta mês anterior+10 / base 7000
+// desempenho puro: meta única mês anterior+10; sem mês anterior, sem meta inventada
 const nowD=new Date(); const ym=(off)=>{const d=new Date(nowD.getFullYear(),nowD.getMonth()+off,15);return d.toISOString();};
 let perf=C.performanceStats({commands:[{status:'paid',total:10000,created_at:ym(-1)},{status:'paid',total:5500,created_at:ym(0)},{status:'open',total:99999,created_at:ym(0)}],appointments:[],financialTransactions:[]},nowD,null);
 ok(perf.meta===11000&&perf.pct===50&&perf.monthSales===5500,'meta mês anterior+10% critério pago');
 perf=C.performanceStats({commands:[],appointments:[],financialTransactions:[]},nowD,null);
-ok(perf.meta===7000&&perf.rating===null,'base 7000 primeiro mês, avaliação honesta');
+ok(perf.meta===null&&perf.pct===null&&perf.rating===null,'sem mês anterior: meta null (critério único), avaliação honesta');
 // recebido hoje só pagos por data pagamento + comandas abertas status
 const todayIso=new Date().toISOString(); const yIso=new Date(Date.now()-864e5).toISOString();
 const dm=C.dayMoney({payments:[{status:'PAID',amount:100,paid_at:todayIso},{status:'PENDING',amount:500,paid_at:todayIso},{status:'PAID',amount:700,paid_at:yIso}],commands:[{status:'awaiting_payment',total:200},{status:'paid',total:900}]});
