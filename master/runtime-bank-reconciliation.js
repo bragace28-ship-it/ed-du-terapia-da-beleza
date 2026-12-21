@@ -197,11 +197,30 @@ function isNubankStatementText(text){
   return /movimenta[cç][oõ]es/i.test(raw)&&/total de entradas/i.test(raw)
     &&/\d{1,2}\s+(JAN|FEV|MAR|ABR|MAI|JUN|JUL|AGO|SET|OUT|NOV|DEZ)\s+\d{4}/i.test(raw);
 }
+
+function parsePagBankStatementText(text){
+  var lines=String(text||'').split(/\r?\n/).map(function(l){return l.replace(/\s+/g,' ').trim();}).filter(Boolean);
+  var entries=[];
+  lines.forEach(function(line){
+    var m=line.match(/^(\d{1,2}\/\d{1,2}\/\d{4})\s+(.+?)\s+(-?)R\$\s*([\d.]+,\d{2})$/);
+    if(!m||/^saldo do dia$/i.test(m[2].trim()))return;
+    var date=parseDateToken(m[1]),value=parseAmountToken(m[4]);
+    if(!date||!value)return;
+    entries.push({date:date,description:m[2].replace(/\s+/g,' ').trim().slice(0,240),amount:Math.round((m[3]?-1:1)*value*100)/100,balance:null,bank_id:null});
+  });
+  return {entries:entries,final_balance:null,format:'pagbank-pdf'};
+}
+function isPagBankStatementText(text){
+  var raw=String(text||'');
+  return /extrato da conta/i.test(raw)&&/vendas - disponivel/i.test(raw)
+    &&/\d{1,2}\/\d{1,2}\/\d{4}\s+.+\s+-?R\$\s*[\d.]+,\d{2}/.test(raw);
+}
 function edduStatementParse(text,filename){
   var raw=String(text||''),name=String(filename||'').toLowerCase();
   if(/\.ofx$/i.test(name)||/<OFX>|<STMTTRN>/i.test(raw))return parseOFX(raw);
   if(/\.csv$/i.test(name)||/^[^<\n]*(data|date)[^<\n]*(valor|amount)/i.test(raw.split(/\r?\n/)[0]||''))return parseCSV(raw);
   if(isNubankStatementText(raw))return parseNubankStatementText(raw);
+  if(isPagBankStatementText(raw))return parsePagBankStatementText(raw);
   return parseStatementText(raw);
 }
 window.edduStatementParse=edduStatementParse;
@@ -211,6 +230,8 @@ function suggestClassification(account,entry){
     .map(normalizeDescription);
   var mentionsOther=others.some(function(a){return d.includes(a);});
   if(mentionsOther&&/(transferencia|pix|ted|doc|enviado|recebido)/.test(d))return 'transferencia';
+  if(/^vendas - disponivel/.test(d))return 'venda';
+  if(normalizeDescription(account)==='pagbank'&&/^pix enviado/.test(d))return 'transferencia';
   if(/(tarifa|taxa|anuidade|iof|juros cobrados)/.test(d))return 'taxa';
   if(/(rendimento|juros recebidos|resgate|aplicacao)/.test(d)&&entry.amount>0)return 'rendimento';
   if(entry.amount>0)return 'venda';

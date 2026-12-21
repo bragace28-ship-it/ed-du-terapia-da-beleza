@@ -4,7 +4,7 @@
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import {
-  parseOFX, parseCSV, parseStatementText, detectAndParseStatement, parseNubankStatementText,
+  parseOFX, parseCSV, parseStatementText, detectAndParseStatement, parseNubankStatementText, parsePagBankStatementText,
   dedupeKey, suggestClassification, validateStatementImport,
   matchEntries, entryState, computeHistoryAnalysis
 } from '../functions/api/_lib/bank-reconciliation.js';
@@ -187,6 +187,22 @@ check('nubank-pdf: datas do cabeçalho do dia', parsedNu.entries[0].date === '20
 check('nubank-pdf: detectado pelo detectAndParse', detectAndParseStatement(nubankPdf, 'extrato.pdf').format === 'nubank-pdf');
 check('nubank-pdf: front em paridade', windowStub.edduStatementParse(nubankPdf, 'extrato.pdf').entries.length === 3);
 check('nubank-pdf: saída p/ PicPay é transferência', suggestClassification('Nubank', parsedNu.entries[1]) === 'transferencia');
+
+/* Extrato PDF PagBank SINTÉTICO */
+const pagbankPdf = [
+  'Extrato da conta',
+  '31/08/2026 Pix enviado - TITULAR TESTE -R$ 192,73',
+  '31/08/2026 Vendas - Disponivel CREDITO VISA R$ 192,73',
+  '31/08/2026 Saldo do dia R$ 0,00'
+].join('\n');
+const parsedPb = parsePagBankStatementText(pagbankPdf);
+check('pagbank-pdf: 2 movimentações sem saldo', parsedPb.entries.length === 2);
+check('pagbank-pdf: sinais -/+', eq(parsedPb.entries[0].amount, -192.73) && eq(parsedPb.entries[1].amount, 192.73));
+check('pagbank-pdf: detectado', detectAndParseStatement(pagbankPdf, 'extrato.pdf').format === 'pagbank-pdf');
+check('pagbank-pdf: front paridade', windowStub.edduStatementParse(pagbankPdf, 'extrato.pdf').entries.length === 2);
+check('pagbank: pix enviado é transferência, vendas é venda',
+  suggestClassification('PagBank', parsedPb.entries[0]) === 'transferencia'
+  && suggestClassification('PagBank', parsedPb.entries[1]) === 'venda');
 
 console.log('\nsmoke-conciliacao: ' + passed + ' PASS, ' + failed + ' FAIL');
 process.exit(failed ? 1 : 0);

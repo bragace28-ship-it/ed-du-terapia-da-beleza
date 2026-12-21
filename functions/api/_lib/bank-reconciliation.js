@@ -221,12 +221,38 @@ export function isNubankStatementText(text) {
     && /\d{1,2}\s+(JAN|FEV|MAR|ABR|MAI|JUN|JUL|AGO|SET|OUT|NOV|DEZ)\s+\d{4}/i.test(raw);
 }
 
+
+/* ---------- Extrato PDF PagBank: "14/08/2026 Pix enviado - ... -R$ 77,47"
+   e "Vendas - Disponivel CREDITO VISA R$ 192,73". Sinal explícito no
+   R$; saldo do dia fora. Pix enviado da conta PagBank do salão para o
+   próprio titular é transferência entre contas, não despesa. */
+export function parsePagBankStatementText(text) {
+  const lines = String(text || '').split(/\r?\n/).map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  const entries = [];
+  for (const line of lines) {
+    const m = line.match(/^(\d{1,2}\/\d{1,2}\/\d{4})\s+(.+?)\s+(-?)R\$\s*([\d.]+,\d{2})$/);
+    if (!m) continue;
+    if (/^saldo do dia$/i.test(m[2].trim())) continue;
+    const date = parseDateToken(m[1]);
+    const value = parseAmountToken(m[4]);
+    if (!date || !value) continue;
+    entries.push({ date, description: clean(m[2]).slice(0, 240), amount: round2((m[3] ? -1 : 1) * value), balance: null, bank_id: null });
+  }
+  return { entries, final_balance: null, format: 'pagbank-pdf' };
+}
+export function isPagBankStatementText(text) {
+  const raw = String(text || '');
+  return /extrato da conta/i.test(raw) && /vendas - disponivel/i.test(raw)
+    && /\d{1,2}\/\d{1,2}\/\d{4}\s+.+\s+-?R\$\s*[\d.]+,\d{2}/.test(raw);
+}
+
 export function detectAndParseStatement(text, filename) {
   const raw = String(text || '');
   const name = String(filename || '').toLowerCase();
   if (/\.ofx$/i.test(name) || /<OFX>|<STMTTRN>/i.test(raw)) return parseOFX(raw);
   if (/\.csv$/i.test(name) || /^[^<\n]*(data|date)[^<\n]*(valor|amount)/i.test(raw.split(/\r?\n/)[0] || '')) return parseCSV(raw);
   if (isNubankStatementText(raw)) return parseNubankStatementText(raw);
+  if (isPagBankStatementText(raw)) return parsePagBankStatementText(raw);
   return parseStatementText(raw);
 }
 
@@ -248,6 +274,8 @@ export function suggestClassification(account, entry) {
     .map(a => normalizeDescription(a));
   const mentionsOther = others.some(a => d.includes(a));
   if (mentionsOther && /(transferencia|pix|ted|doc|enviado|recebido)/.test(d)) return 'transferencia';
+  if (/^vendas - disponivel/.test(d)) return 'venda';
+  if (normalizeDescription(account) === 'pagbank' && /^pix enviado/.test(d)) return 'transferencia';
   if (/(tarifa|taxa|anuidade|iof|juros cobrados)/.test(d)) return 'taxa';
   if (/(rendimento|juros recebidos|resgate|aplicacao)/.test(d) && entry.amount > 0) return 'rendimento';
   if (entry.amount > 0) return 'venda';
