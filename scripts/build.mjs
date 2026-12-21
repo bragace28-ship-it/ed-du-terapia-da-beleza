@@ -52,6 +52,7 @@ const validationFiles=[
   'functions/api/payables.js',
   'functions/api/bank-reconciliation.js',
   'functions/api/_lib/bank-reconciliation.js',
+  'functions/api/_lib/historical-import.js',
   'functions/api/_lib/invoice-import.js',
   'functions/api/_lib/payables-analysis.js',
   'functions/api/_lib/payment-settlement.js',
