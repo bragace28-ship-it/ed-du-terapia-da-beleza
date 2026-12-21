@@ -816,7 +816,7 @@ console.log('Importador calendário Google -> aprovações QA: PASS');
 
 /* Smokes no gate de QA (auditoria 21/12/2026): conceito + módulos.
    São puros (sem Neon, sem esbuild); ausência ou falha reprova o QA. */
-for (const smoke of ['scripts/smoke-conceito-completo.mjs', 'scripts/smoke-auditoria-modulos.mjs', 'scripts/smoke-auditoria-backend.mjs']) {
+for (const smoke of ['scripts/smoke-conceito-completo.mjs', 'scripts/smoke-auditoria-modulos.mjs', 'scripts/smoke-auditoria-backend.mjs', 'scripts/smoke-defeitos-producao-20261221.mjs']) {
   if (!existsSync(smoke)) throw new Error('SMOKE GATE: missing ' + smoke);
   const run = spawnSync(process.execPath, [smoke], { encoding: 'utf8' });
   if (run.stdout) process.stdout.write(run.stdout);

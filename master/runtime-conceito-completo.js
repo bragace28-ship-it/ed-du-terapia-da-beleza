@@ -31,7 +31,10 @@
   function sessionName() {
     var sd = window.__EDDU_NEON_SESSION_DATA || {};
     var u = sd.user || (sd.session && sd.session.user) || (sd.data && sd.data.session && sd.data.session.user) || {};
-    return String(window.__EDDU_USER_NAME || u.name || '').trim();
+    var meta = u.user_metadata || u.metadata || {};
+    var name = String(window.__EDDU_USER_NAME || u.name || meta.name || meta.full_name || meta.display_name || '').trim();
+    if (!name && u.email && isStaff()) { var local = String(u.email).split('@')[0].replace(/[._-]+/g, ' ').trim(); if (local && !/^\d+$/.test(local)) name = local; }
+    return name;
   }
   function unreadNotifications() {
     var cd = window.__EDDU_CLIENT_DATA || {};
@@ -590,7 +593,7 @@
     '.cc-rolebar{display:flex;gap:6px;align-items:center;margin-bottom:10px}.cc-rolebar button{border:1px solid rgba(201,162,39,.55);background:rgba(255,255,255,.06);color:#e8c766;border-radius:999px;padding:4px 12px;font-size:10.5px;font-weight:700;cursor:pointer}.cc-rolebar button.on{background:linear-gradient(180deg,#f3d27a,#c9a227);color:#24103f}.cc-rolebar .cc-signin{margin-left:auto}' +
     '.cc-client .cc-rolebar button{background:#fffaf0;color:#8a6d1f}.cc-client .cc-rolebar button.on{background:linear-gradient(180deg,#f3d27a,#c9a227);color:#24103f}' +
     '.cc-hello{display:flex;align-items:center;gap:10px}.cc-hello img,.cc-avatar{width:38px;height:38px;border-radius:50%;object-fit:cover;border:1.5px solid #c9a227;background:radial-gradient(circle at 35% 30%,#fff3c4,#c9a227);display:flex;align-items:center;justify-content:center;font-size:16px;color:#2a1245;flex:none}' +
-    '.cc-hello h2{font-family:' + SERIF + ';font-size:15.5px;margin:0;font-weight:600;color:#24103f}.cc-hello p{margin:1px 0 0;color:#8a7a5f;font-size:11px}' +
+    '.cc-hello h2{font-family:' + SERIF + ';font-size:17px!important;line-height:1.2!important;margin:0!important;font-weight:600;color:#24103f;overflow-wrap:anywhere}.cc-hello p{margin:1px 0 0;color:#8a7a5f;font-size:11px}' +
     '.cc-hello-icons{margin-left:auto;display:flex;gap:14px;color:#5c4a33}.cc-hello-icons svg{width:17px;height:17px}' +
     '.cc-card{background:#fffaf0;border:1px solid #e9d49a;border-radius:16px;padding:12px 14px;margin-top:11px;box-shadow:0 4px 14px rgba(120,90,20,.08)}' +
     '.cc-eyebrow{letter-spacing:.18em;font-size:9.5px;font-weight:800;color:#8a6d1f;text-transform:uppercase}' +
@@ -691,14 +694,14 @@
       '<div><p style="margin:0;color:#5c4a33">Responda o questionário rápido e descubra a integridade do seu fio.</p></div></div>' +
       '<button class="cc-btn-gold" onclick="openSheet(\'conceitoAuraForm\')">Responder em 1 minuto</button></div>';
     var deg = Math.round(aura.percent * 3.6);
-    var trend = aura.factors.filter(function (f) { return f.delta > 0 && f.label !== 'Base da anamnese'; }).reduce(function (s, f) { return s + f.delta; }, 0);
+    var trend = aura.factors.filter(function (f) { return f.delta > 0 && /terapia|home care|checklist|guia|tratamento/i.test(f.label || ''); }).reduce(function (s, f) { return s + f.delta; }, 0);
     return '<div class="cc-card"><div class="cc-eyebrow">Aura Capilar</div><div class="cc-aura-flex">' +
       '<div class="cc-ring" style="background:conic-gradient(#c9a227 ' + deg + 'deg,rgba(201,162,39,.16) ' + deg + 'deg)">' +
       '<div class="cc-ring-in"><b>' + aura.percent + '%</b><small>Saúde Capilar</small></div></div>' +
        '<div><div class="cc-excellent">' + esc(aura.label) + ' </div>' +
       (aura.stage ? '<div class="cc-up" style="background:' + (aura.stage === 'final' ? '#e7f6ec;color:#1e7a46' : '#fdf3d7;color:#8a6d1f') + '">' + (aura.stage === 'final' ? 'Resultado final · análise do profissional' : 'Resultado parcial · falta a análise do profissional') + '</div>' : '') +
       '<p style="margin:5px 0;color:#5c4a33;font-size:13px">Seu cabelo está mais forte, brilhante e equilibrado.</p>' +
-      (trend ? '<div class="cc-up">↗ +' + trend + ' de evolução registrada</div>' : '') + '</div></div>' +
+      (trend ? '<div class="cc-up">↗ +' + trend + ' pontos de recuperação (terapia e cuidados)</div>' : '') + '</div></div>' +
       '<details style="margin-top:10px"><summary style="color:#8a6d1f;font-weight:700;font-size:13px;cursor:pointer">Ver diagnóstico completo ›</summary>' +
       aura.factors.map(function (f) { return '<div class="cc-factor"><span>' + esc(f.label) + '</span><b>' + (f.delta > 0 ? '+' : '') + f.delta + '</b></div>'; }).join('') + '</details></div>';
   }
@@ -1189,7 +1192,7 @@
       rolebar('professional') +
       '<div class="cc-cock-head"><div style="flex:none">' + lotusSvg(46) + '</div>' +
       '<div style="min-width:0"><div class="cc-eyebrow">Cockpit Profissional</div>' +
-      '<h2 style="background:linear-gradient(180deg,#fdf3c4,#d4af37 60%,#b8912a);-webkit-background-clip:text;background-clip:text;color:transparent">' + greet + (greetName ? ', ' + esc(greetName) : ', Equipe ED &amp; DU') + '</h2>' +
+      '<h2 style="font-size:21px;line-height:1.2;margin:0;background:linear-gradient(180deg,#fdf3c4,#d4af37 60%,#b8912a);-webkit-background-clip:text;background-clip:text;color:transparent">' + greet + (greetName ? ', ' + esc(greetName) : ', Equipe ED &amp; DU') + '</h2>' +
       '<p class="cc-sub">Sua agenda inteligente de hoje.</p></div>' +
       '<button type="button" aria-label="Notificações' + (unread ? ' — ' + unread + ' não lidas' : '') + '" title="Notificações" style="margin-left:auto;position:relative;background:rgba(255,255,255,.06);border:1px solid rgba(201,162,39,.5);color:#f3d27a;border-radius:50%;width:44px;height:44px;flex:none;cursor:pointer;display:flex;align-items:center;justify-content:center" onclick="openSheet(\'v44Notifications\')">' +
       '<span style="width:19px;height:19px;display:block">' + icon('bell') + '</span>' +

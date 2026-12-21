@@ -18,8 +18,9 @@
 // [whatsapp-ia:aguardando-aprovacao ...] (a fila que já existe) e
 // [calendario-ia:importado chave=<UID> hash=<...> nome=... cpf=... ...]
 // (dedupe por UID do evento + dados extraídos da descrição/título).
-// Sem DDL novo: appointments já tem client_id/professional_id/service_id/
-// source/notes e clients já tem cpf/email/phone.
+// Sem DDL novo: appointments real NÃO tem service_id nem source
+// (confirmado em produção 21/12/2026) — serviço vive em
+// appointment_services; origem vai nos marcadores em notes.
 
 import {
   agendaConfig, epochToLocal, localToEpoch, parseMarker, reservationState,
@@ -689,9 +690,9 @@ export async function importCalendarEvents(sql, env = {}, { fetchImpl, force = f
         const inserted = await sql`
           WITH lock AS (SELECT pg_advisory_xact_lock(hashtext(${`eddu-calendario-${key}`}))),
           apt AS (
-            INSERT INTO public.appointments (client_id, professional_id, service_id, starts_at, ends_at, status, notes, source)
-            SELECT ${client?.id || null}::uuid, ${professional?.id || null}::uuid, ${service?.id || null}::uuid,
-                   ${startIso}::timestamptz, ${endIso}::timestamptz, 'requested', ${notes}, 'whatsapp-calendario'
+            INSERT INTO public.appointments (client_id, professional_id, starts_at, ends_at, status, notes)
+            SELECT ${client?.id || null}::uuid, ${professional?.id || null}::uuid,
+                   ${startIso}::timestamptz, ${endIso}::timestamptz, 'requested', ${notes}
             FROM lock
             WHERE NOT EXISTS (
               SELECT 1 FROM public.appointments WHERE position(${fragment} in coalesce(notes,'')) > 0
@@ -715,7 +716,6 @@ export async function importCalendarEvents(sql, env = {}, { fetchImpl, force = f
           SET starts_at = ${startIso}::timestamptz, ends_at = ${endIso}::timestamptz,
               client_id = coalesce(client_id, ${client?.id || null}::uuid),
               professional_id = coalesce(${professional?.id || null}::uuid, professional_id),
-              service_id = coalesce(${service?.id || null}::uuid, service_id),
               notes = ${notes}
           WHERE id = ${action.existing.id} AND status = 'requested'
           RETURNING id`;
@@ -875,8 +875,7 @@ export async function completeClientForApproval(sql, { appointmentId, overrides 
   }
   await sql`UPDATE public.appointments SET
       client_id = ${client.id}::uuid,
-      professional_id = coalesce(${professionalId}::uuid, professional_id),
-      service_id = coalesce(${serviceId}::uuid, service_id)
+      professional_id = coalesce(${professionalId}::uuid, professional_id)
     WHERE id = ${appointmentId}`;
 
   const missing = [

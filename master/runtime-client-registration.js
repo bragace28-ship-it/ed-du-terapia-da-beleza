@@ -193,7 +193,7 @@
         '<div class="row"><span>Status</span><b>'+(client.active === false ? 'Inativo' : 'Ativo')+'</b></div>'+
         '<p class="sub">'+esc(client.notes || 'Sem observações.')+'</p></div>'+
         '<h3>Histórico de agendamentos</h3>'+
-        (visits.length ? visits.map(a => '<div class="card"><b>'+esc(a.service_name || a.service || 'Atendimento')+'</b><p class="sub">'+esc(a.starts_at ? new Date(a.starts_at).toLocaleString('pt-BR') : '')+' · '+esc(a.status || '')+'</p></div>').join('') : '<p class="sub">Nenhum agendamento registrado.</p>')+
+        (visits.length ? visits.map(a => '<div class="card"><b>'+esc(a.service_name || a.service || 'Atendimento')+'</b><p class="sub">'+esc(a.starts_at ? new Date(a.starts_at).toLocaleString('pt-BR') : '')+' · '+esc(({confirmed:'Confirmado',confirmado:'Confirmado',requested:'Aguardando aprovação',rescheduled:'Reagendado',in_progress:'Em andamento',completed:'Concluído',cancelled:'Cancelado',canceled:'Cancelado',no_show:'Não compareceu',pending:'Pendente'})[String(a.status||'').toLowerCase()]||a.status||'')+'</p></div>').join('') : '<p class="sub">Nenhum agendamento registrado.</p>')+
         '<div class="action-row"><button class="btn primary" onclick="editRegisteredClient(\''+esc(client.id)+'\')">Editar cadastro</button>'+
         (client.active === false ? '' : '<button class="btn" onclick="deactivateRegisteredClient(\''+esc(client.id)+'\')">Inativar cliente</button>')+
         '<button class="btn full" onclick="openSheet(\'clients\')">Voltar</button></div>';
