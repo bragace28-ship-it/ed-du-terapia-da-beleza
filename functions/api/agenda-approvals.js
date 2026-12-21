@@ -235,7 +235,10 @@ export async function onRequest({ request, env }) {
         google: result.google
           ? { status: result.google.status, reason: result.google.reason }
           : null,
-        message: result.decision === 'approved'
+        automation: result.automation || null,
+        message: (result.decision === 'approved' && result.automation?.draft_command?.created
+            ? 'Comanda rascunho criada com os serviços aprovados — confira antes de cobrar. '
+            : '') + (result.decision === 'approved'
           ? (result.fromCalendar
               ? 'Agendamento confirmado no app, com a cliente vinculada/cadastrada. O evento já estava no Google Agenda, nada foi duplicado. A IA já pode confirmar para a cliente.' + pendingNote + warningNote
               : result.google?.status === 'synced'
@@ -243,7 +246,7 @@ export async function onRequest({ request, env }) {
                 : 'Agendamento confirmado no app. Google Agenda ficou pendente: ' + (result.google?.reason || 'não configurado') + '. A IA já pode confirmar para a cliente.')
           : (result.fromCalendar
               ? 'Pedido recusado e fora da fila. O evento continua no Google Agenda (recusar aqui não apaga lá) — apague ou altere lá se quiser liberar o horário para a IA oferecer de novo.'
-              : 'Reserva recusada e horário liberado. A IA deve oferecer outra vaga à cliente.')
+              : 'Reserva recusada e horário liberado. A IA deve oferecer outra vaga à cliente.'))
       });
     }
     return json({ ok: false, error: 'METHOD_NOT_ALLOWED' }, 405);

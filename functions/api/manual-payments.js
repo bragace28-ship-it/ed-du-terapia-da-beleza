@@ -2,6 +2,7 @@ import { neon } from '@neondatabase/serverless';
 import { getNeonAuthUser } from './_lib/neon-jwt.js';
 import { MANUAL_KINDS, isManualLinkKind, isManualBankKind, manualMoney, parseManualAmountInput, validateManualLink, manualConfirmOutcome } from './_lib/manual-payment.js';
 import { manualBankRanking } from './_lib/gateway-rates.js';
+import { onCommandPaid, runChainSafely } from './_lib/automation-chains.js';
 
 // Bancos manuais — SÓ PagBank maquininha física, Nubank link/Tap,
 // PicPay link/Tap e dinheiro (balcão). Nada além na cobrança.
@@ -172,7 +173,7 @@ async function recordDivergence({sql,payment,outcome,actor,note}){
  return divergence;
 }
 
-async function confirmManual({sql,auth,user,body}){
+async function confirmManual({sql,auth,user,body,env}){
  const paymentId=clean(body.paymentId||body.payment_id);
  if(!UUID.test(paymentId))return json({ok:false,error:'PAYMENT_ID_INVALID',message:'Pagamento não identificado. Recarregue a comanda e tente de novo.'},400);
  const received=parseManualAmountInput(body.receivedAmount);
@@ -291,7 +292,12 @@ async function confirmManual({sql,auth,user,body}){
  const summary=rows[0]||{settled:0,commands_paid:0,commissions_created:0};
  const [fresh]=await sql`SELECT * FROM public.payments WHERE id=${payment.id} LIMIT 1`;
  if(!Number(summary.settled))return json({ok:true,replayed:true,settled:true,payment:fresh});
- return json({ok:true,settled:true,changeAmount:outcome.changeAmount,divergence,confirmation,payment:fresh,commandsPaid:Number(summary.commands_paid),commissionsCreated:Number(summary.commissions_created)});
+ // Cadeia: comanda paga credita Lotus Points, conclui o atendimento
+ // vinculado e alerta estoque baixo — idempotente, sem derrubar a baixa.
+ const automation=Number(summary.commands_paid)>0&&payment.command_id
+  ?await runChainSafely('command-paid-manual',()=>onCommandPaid(sql,payment.command_id,env))
+  :null;
+ return json({ok:true,settled:true,changeAmount:outcome.changeAmount,divergence,confirmation,payment:fresh,commandsPaid:Number(summary.commands_paid),commissionsCreated:Number(summary.commissions_created),automation});
 }
 
 async function cancelManual({sql,auth,user,body}){
@@ -331,7 +337,7 @@ export async function onRequestPost({request,env}){
  const action=clean(body.action).toLowerCase();
  try{
   if(action==='create')return await createManual({...ctx,body,request});
-  if(action==='confirm')return await confirmManual({...ctx,body});
+  if(action==='confirm')return await confirmManual({...ctx,body,env});
   if(action==='cancel')return await cancelManual({...ctx,body});
  }catch(error){
   console.error('EDDU_MANUAL_PAYMENT_ERROR',{action,error:String(error?.message||error)});
