@@ -135,69 +135,77 @@
   /* ---------- visual IDÊNTICO ao conceito apresentado (21/12) ---------- */
   var SERIF = "Georgia,'Playfair Display','Times New Roman',serif";
   var style = document.createElement('style');
+  /* Precisão (21/12, refazer): escala compacta da tela do celular na imagem
+     conceito — fontes pequenas, full-bleed, sem moldura creme. */
   style.textContent =
-    '.cc-wrap{box-sizing:border-box;max-width:100%;overflow-x:hidden;font-family:Arial,Helvetica,sans-serif}' +
+    '.cc-wrap{box-sizing:border-box;max-width:100%;overflow-x:hidden;font-family:-apple-system,"Segoe UI",Arial,Helvetica,sans-serif;font-size:13px;line-height:1.35}' +
+    '.cc-wrap *{box-sizing:border-box}' +
     '.cc-serif{font-family:' + SERIF + '}' +
-    /* cliente marfim/creme */
-    '.cc-client{background:linear-gradient(175deg,#fffdf7,#fdf6e7 55%,#f9edd2);border-radius:26px;padding:20px 18px 14px;color:#2a1245;box-sizing:border-box;box-shadow:0 14px 34px rgba(90,60,10,.14)}' +
-    '.cc-hello{display:flex;align-items:center;gap:12px}.cc-hello img,.cc-avatar{width:52px;height:52px;border-radius:50%;object-fit:cover;border:2px solid #c9a227;background:radial-gradient(circle at 35% 30%,#fff3c4,#c9a227);display:flex;align-items:center;justify-content:center;font-size:22px;color:#2a1245;flex:none}' +
-    '.cc-hello h2{font-family:' + SERIF + ';font-size:25px;margin:0;font-weight:600;color:#24103f}.cc-hello p{margin:2px 0 0;color:#7a6a55;font-size:13px}' +
-    '.cc-card{background:#fffaf0;border:1px solid #e6cf8f;border-radius:20px;padding:16px;margin-top:14px;box-shadow:0 8px 22px rgba(120,90,20,.10);box-sizing:border-box}' +
-    '.cc-eyebrow{letter-spacing:.22em;font-size:11px;font-weight:800;color:#8a6d1f;text-transform:uppercase}' +
-    '.cc-aura-flex{display:flex;gap:16px;align-items:center;margin-top:10px}' +
-    '.cc-ring{width:118px;height:118px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center}' +
-    '.cc-ring-in{width:94px;height:94px;border-radius:50%;background:#fffdf6;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}' +
-    '.cc-ring-in b{font-family:' + SERIF + ';font-size:30px;color:#24103f;line-height:1}.cc-ring-in small{color:#7a6a55;font-size:10px;margin-top:3px}' +
-    '.cc-excellent{color:#1e9e57;font-weight:800;font-size:16px}.cc-up{color:#1e9e57;font-weight:700;font-size:12px}' +
-    '.cc-factor{display:flex;justify-content:space-between;gap:10px;font-size:12px;color:#5c4a33;padding:3px 0}' +
-    '.cc-next{display:flex;gap:12px;align-items:center;margin-top:10px}.cc-next img,.cc-thumb{width:54px;height:64px;border-radius:12px;object-fit:cover;background:linear-gradient(160deg,#e9d8a6,#b8912a);display:flex;align-items:center;justify-content:center;font-size:24px;flex:none}' +
-    '.cc-btn-gold{display:block;width:100%;margin-top:12px;border:0;border-radius:14px;padding:13px;background:linear-gradient(180deg,#e8c766,#c9a227);color:#2a1a05;font-weight:800;font-size:15px;cursor:pointer;box-shadow:0 8px 18px rgba(201,162,39,.35)}' +
-    '.cc-points{background:radial-gradient(130% 140% at 85% 0%,#4a2078,#22103f 65%);border:1px solid #c9a227;border-radius:20px;padding:16px;margin-top:14px;color:#fdf3c4;box-shadow:0 12px 26px rgba(29,11,54,.35)}' +
-    '.cc-points .cc-eyebrow{color:#e8c766}.cc-points-num{font-family:' + SERIF + ';font-size:34px;color:#fff;margin:4px 0 0}.cc-points-num small{font-size:14px;color:#e8c766}' +
-    '.cc-level{font-family:' + SERIF + ';font-style:italic;color:#e8c766;font-size:16px}' +
-    '.cc-bar{height:8px;border-radius:99px;background:rgba(201,162,39,.25);overflow:hidden;margin-top:10px}.cc-bar i{display:block;height:100%;background:linear-gradient(90deg,#c9a227,#f3d27a);border-radius:99px}' +
-    '.cc-shortcuts{display:flex;justify-content:space-around;margin-top:16px;text-align:center}' +
-    '.cc-shortcuts button{background:none;border:0;cursor:pointer;color:#5c4a33;font-size:12px;font-weight:700}.cc-shortcuts span{display:block;font-size:22px;color:#b8912a;margin-bottom:4px}' +
-    '.cc-bottombar{display:flex;justify-content:space-around;align-items:center;margin-top:16px;padding:10px 4px 4px;border-top:1px solid #ecd9a8;text-align:center}' +
-    '.cc-bottombar button{background:none;border:0;cursor:pointer;color:#7a6a55;font-size:11px;font-weight:700}.cc-bottombar span{display:block;font-size:19px}' +
-    '.cc-lotus-center{width:54px;height:54px;border-radius:50%!important;background:radial-gradient(circle at 35% 30%,#fff3c4,#c9a227 70%)!important;color:#2a1245!important;font-size:24px!important;box-shadow:0 8px 20px rgba(201,162,39,.5);margin-top:-26px;border:3px solid #fffaf0!important}' +
-    /* cockpit roxo profundo */
-    '.cc-cockpit{background:radial-gradient(120% 90% at 50% 0%,#3b1a63,#1d0b36 72%);border:1px solid #c9a227;border-radius:26px;padding:20px 18px 14px;color:#f5ead0;box-sizing:border-box;box-shadow:0 16px 36px rgba(29,11,54,.45)}' +
-    '.cc-cockpit .cc-eyebrow{color:#cbb26a}.cc-cockpit h2{font-family:' + SERIF + ';font-size:26px;margin:4px 0 2px;color:#fff;font-weight:600}.cc-cockpit .cc-sub{color:#c9b8e6;font-size:13px;margin:0}' +
-    '.cc-dark-card{background:rgba(255,255,255,.05);border:1px solid rgba(201,162,39,.45);border-radius:20px;padding:16px;margin-top:14px}' +
-    '.cc-agenda-row{display:flex;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid rgba(201,162,39,.18)}.cc-agenda-row:last-child{border-bottom:0}' +
-    '.cc-time-col{color:#cbb26a;font-size:12px;font-weight:700;width:42px;flex:none;text-align:right}' +
-    '.cc-agenda-row img,.cc-mini-avatar{width:42px;height:42px;border-radius:50%;object-fit:cover;border:1.5px solid #c9a227;background:radial-gradient(circle at 35% 30%,#fff3c4,#8a6d1f);display:flex;align-items:center;justify-content:center;flex:none;color:#24103f}' +
-    '.cc-chip{margin-left:auto;flex:none;font-size:11px;font-weight:800;padding:5px 10px;border-radius:99px;background:rgba(30,158,87,.18);color:#5ee39a;border:1px solid rgba(94,227,154,.5)}' +
-    '.cc-chip.ia{background:rgba(201,162,39,.16);color:#f3d27a;border-color:rgba(243,210,122,.55)}' +
-    '.cc-orb-wrap{text-align:center;padding:18px 0 6px}' +
-    '.cc-orb{width:150px;height:150px;border-radius:50%;margin:0 auto;cursor:pointer;position:relative;background:radial-gradient(circle at 50% 50%,#fff7d6 0%,#f3d27a 18%,#c9a227 38%,#5b2a86 68%,#1d0b36 100%);box-shadow:0 0 54px rgba(243,210,122,.55),inset 0 0 34px rgba(255,243,196,.8);animation:ccPulse 2.6s ease-in-out infinite}' +
-    '.cc-orb:before,.cc-orb:after{content:"";position:absolute;inset:12px;border-radius:50%;border:2px solid rgba(255,243,196,.55);border-top-color:transparent;border-bottom-color:transparent;transform:rotate(24deg)}' +
-    '.cc-orb:after{inset:28px;transform:rotate(-38deg)}' +
-    '@keyframes ccPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.045)}}' +
-    '.cc-orb-title{font-family:' + SERIF + ';letter-spacing:.34em;color:#f3d27a;font-size:17px;margin-top:14px}' +
-    '.cc-kpis{display:flex;gap:10px;margin-top:12px}.cc-kpi{flex:1;min-width:0;background:rgba(255,255,255,.05);border:1px solid rgba(201,162,39,.4);border-radius:16px;padding:12px}' +
-    '.cc-kpi small{color:#cbb26a;font-size:11px;display:block}.cc-kpi b{font-family:' + SERIF + ';font-size:20px;color:#fff;display:block;margin-top:3px}.cc-kpi em{color:#5ee39a;font-style:normal;font-size:11px;font-weight:700}' +
-    '.cc-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}.cc-actions button{flex:1 1 44%;background:rgba(255,255,255,.06);border:1px solid rgba(201,162,39,.5);color:#f5ead0;border-radius:13px;padding:11px 6px;font-weight:700;font-size:13px;cursor:pointer}' +
-    '.cc-cockpit .cc-bottombar{border-top-color:rgba(201,162,39,.3)}.cc-cockpit .cc-bottombar button{color:#c9b8e6}' +
-    /* transformação */
-    '.cc-ba-grid{display:flex;gap:10px;margin-top:12px}.cc-ba-col{flex:1;min-width:0;text-align:center}.cc-ba-col .cc-eyebrow{color:#7a6a55}' +
-    '.cc-ba-col img,.cc-ba-ph{width:100%;height:190px;object-fit:cover;border-radius:16px;border:1px solid #e6cf8f;background:linear-gradient(165deg,#f3e2b3,#c9a227);display:flex;align-items:center;justify-content:center;font-size:38px;margin-top:6px;box-sizing:border-box}' +
-    '.cc-slider{width:100%;accent-color:#c9a227;margin-top:10px}' +
-    '.cc-milestones{display:flex;justify-content:space-between;margin-top:14px;text-align:center;position:relative}' +
-    '.cc-milestones:before{content:"";position:absolute;left:8%;right:8%;top:15px;height:2px;background:#e6cf8f}' +
-    '.cc-mile{position:relative;flex:1;font-size:11px;color:#7a6a55;font-weight:700}.cc-mile i{display:flex;width:30px;height:30px;margin:0 auto 5px;border-radius:50%;background:#fffaf0;border:2px solid #c9a227;color:#8a6d1f;align-items:center;justify-content:center;font-style:normal;font-size:11px}' +
+    /* homes full-bleed: mata aspect-ratio/moldura da arte antiga */
+    '#professional.cc-home-pro,#client.cc-home-client{height:100dvh!important;aspect-ratio:auto!important;overflow:hidden!important;background:#160826!important}' +
+    '#client.cc-home-client{background:#fbf3df!important}' +
+    '#professional.cc-home-pro>.eddu-gold-scroll,#client.cc-home-client>.eddu-gold-scroll{height:100%;overflow-y:auto;padding:0!important;gap:0!important;scrollbar-width:none}' +
+    '#professional.cc-home-pro>.eddu-gold-scroll::-webkit-scrollbar,#client.cc-home-client>.eddu-gold-scroll::-webkit-scrollbar{display:none}' +
+    /* cliente marfim/creme compacto */
+    '.cc-client{background:linear-gradient(175deg,#fffdf7,#fdf6e7 55%,#f9edd2);min-height:100%;padding:14px 16px 76px;color:#2a1245}' +
+    '.cc-hello{display:flex;align-items:center;gap:10px}.cc-hello img,.cc-avatar{width:38px;height:38px;border-radius:50%;object-fit:cover;border:1.5px solid #c9a227;background:radial-gradient(circle at 35% 30%,#fff3c4,#c9a227);display:flex;align-items:center;justify-content:center;font-size:16px;color:#2a1245;flex:none}' +
+    '.cc-hello h2{font-family:' + SERIF + ';font-size:15.5px;margin:0;font-weight:600;color:#24103f}.cc-hello p{margin:1px 0 0;color:#8a7a5f;font-size:11px}' +
+    '.cc-hello-icons{margin-left:auto;display:flex;gap:14px;color:#5c4a33}.cc-hello-icons svg{width:17px;height:17px}' +
+    '.cc-card{background:#fffaf0;border:1px solid #e9d49a;border-radius:16px;padding:12px 14px;margin-top:11px;box-shadow:0 4px 14px rgba(120,90,20,.08)}' +
+    '.cc-eyebrow{letter-spacing:.18em;font-size:9.5px;font-weight:800;color:#8a6d1f;text-transform:uppercase}' +
+    '.cc-aura-flex{display:flex;gap:14px;align-items:center;margin-top:8px}' +
+    '.cc-ring{width:76px;height:76px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center}' +
+    '.cc-ring-in{width:61px;height:61px;border-radius:50%;background:#fffdf6;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}' +
+    '.cc-ring-in b{font-family:' + SERIF + ';font-size:19px;color:#24103f;line-height:1}.cc-ring-in small{color:#8a7a5f;font-size:8.5px;margin-top:2px}' +
+    '.cc-excellent{color:#1e9e57;font-weight:700;font-size:13.5px}.cc-up{color:#1e9e57;font-weight:600;font-size:10.5px;background:rgba(30,158,87,.09);border-radius:6px;padding:2px 6px;display:inline-block}' +
+    '.cc-factor{display:flex;justify-content:space-between;gap:10px;font-size:11.5px;color:#5c4a33;padding:3px 0}' +
+    '.cc-next{display:flex;gap:11px;align-items:center;margin-top:8px}.cc-next img,.cc-thumb{width:42px;height:50px;border-radius:9px;object-fit:cover;background:linear-gradient(160deg,#e9d8a6,#b8912a);display:flex;align-items:center;justify-content:center;font-size:18px;flex:none}' +
+    '.cc-btn-gold{display:block;width:100%;margin-top:10px;border:0;border-radius:99px;padding:9px;background:linear-gradient(180deg,#dfba55,#c39a2b);color:#fff8e6;font-weight:600;font-size:12.5px;cursor:pointer;box-shadow:0 4px 12px rgba(201,162,39,.35)}' +
+    '.cc-points{background:radial-gradient(130% 150% at 88% 0%,#4a2078,#22103f 65%);border:1px solid rgba(201,162,39,.6);border-radius:16px;padding:13px 14px;margin-top:11px;color:#fdf3c4}' +
+    '.cc-points .cc-eyebrow{color:#e8c766}.cc-points-num{font-family:' + SERIF + ';font-size:22px;color:#fff;margin:2px 0 0;line-height:1.05}.cc-points-num small{font-size:11px;color:#e8c766}' +
+    '.cc-level{font-family:' + SERIF + ';font-style:italic;color:#e8c766;font-size:13px}' +
+    '.cc-bar{height:5px;border-radius:99px;background:rgba(201,162,39,.28);overflow:hidden;margin-top:8px}.cc-bar i{display:block;height:100%;background:linear-gradient(90deg,#c9a227,#f3d27a);border-radius:99px}' +
+    '.cc-shortcuts{display:flex;justify-content:space-around;margin-top:14px;text-align:center}' +
+    '.cc-shortcuts button{background:none;border:0;cursor:pointer;color:#5c4a33;font-size:10.5px;font-weight:600;padding:0}.cc-shortcuts span{display:flex;width:38px;height:38px;margin:0 auto 4px;border-radius:50%;background:#fdf3d8;border:1px solid #ecd9a8;align-items:center;justify-content:center;color:#b8912a}.cc-shortcuts svg{width:17px;height:17px}' +
+    /* barra inferior fixa */
+    '.cc-bottombar{position:fixed;left:0;right:0;bottom:0;z-index:60;display:flex;justify-content:space-around;align-items:flex-end;padding:7px 6px calc(7px + env(safe-area-inset-bottom));text-align:center;background:linear-gradient(180deg,#fffdf6,#fdf3d8);border-top:1px solid #ecd9a8}' +
+    '.cc-bottombar button{background:none;border:0;cursor:pointer;color:#8a7a5f;font-size:9.5px;font-weight:600;padding:0;line-height:1.2}.cc-bottombar svg{width:18px;height:18px;display:block;margin:0 auto 2px}' +
+    '.cc-lotus-center{width:44px;height:44px;border-radius:50%!important;background:radial-gradient(circle at 35% 30%,#fff3c4,#c9a227 72%)!important;color:#2a1245!important;box-shadow:0 5px 14px rgba(201,162,39,.5);margin-top:-20px;border:2.5px solid #fffaf0!important;display:flex;align-items:center;justify-content:center}.cc-lotus-center svg{width:22px;height:22px;margin:0}' +
+    /* cockpit roxo profundo full-bleed compacto */
+    '.cc-cockpit{background:radial-gradient(115% 62% at 50% 0%,#34145c,#160826 72%);min-height:100%;padding:14px 16px 76px;color:#f5ead0}' +
+    '.cc-cockpit .cc-eyebrow{color:#cbb26a}.cc-cockpit h2{font-family:' + SERIF + ';font-size:17.5px;margin:3px 0 1px;color:#fff;font-weight:600}.cc-cockpit .cc-sub{color:#b7a3d9;font-size:11px;margin:0}' +
+    '.cc-cock-head{display:flex;align-items:flex-start;gap:10px}.cc-cock-head img,.cc-cock-avatar{width:38px;height:38px;border-radius:50%;object-fit:cover;border:1.5px solid #c9a227;background:radial-gradient(circle at 35% 30%,#fff3c4,#8a6d1f);display:flex;align-items:center;justify-content:center;color:#24103f;flex:none;margin-left:auto}' +
+    '.cc-dark-card{background:rgba(255,255,255,.045);border:1px solid rgba(201,162,39,.38);border-radius:15px;padding:11px 13px;margin-top:11px}' +
+    '.cc-agenda-row{display:flex;gap:10px;align-items:center;padding:7px 0;border-bottom:1px solid rgba(201,162,39,.16)}.cc-agenda-row:last-child{border-bottom:0;padding-bottom:2px}' +
+    '.cc-time-col{color:#cbb26a;font-size:10.5px;font-weight:600;width:34px;flex:none}' +
+    '.cc-agenda-row img,.cc-mini-avatar{width:33px;height:33px;border-radius:50%;object-fit:cover;border:1.5px solid #c9a227;background:radial-gradient(circle at 35% 30%,#fff3c4,#8a6d1f);display:flex;align-items:center;justify-content:center;flex:none;color:#24103f;font-size:13px}' +
+    '.cc-agenda-row b{font-size:11.5px;color:#fff;font-weight:600}.cc-agenda-row small{color:#b7a3d9;font-size:10.5px}' +
+    '.cc-chip{margin-left:auto;flex:none;font-size:9.5px;font-weight:700;padding:3px 8px;border-radius:99px;background:rgba(30,158,87,.16);color:#5ee39a;border:1px solid rgba(94,227,154,.45)}' +
+    '.cc-chip.ia{background:rgba(201,162,39,.15);color:#f3d27a;border-color:rgba(243,210,122,.5)}' +
+    '.cc-orb-wrap{text-align:center;padding:8px 0 2px}' +
+    '.cc-orb{width:176px;max-width:62vw;margin:0 auto;cursor:pointer;animation:ccPulse 3.2s ease-in-out infinite}' +
+    '.cc-orb svg{width:100%;height:auto;display:block;overflow:visible}' +
+    '@keyframes ccPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.025)}}' +
+    '.cc-orb-title{font-family:' + SERIF + ';letter-spacing:.3em;color:#f3d27a;font-size:14px;margin-top:2px}' +
+    '.cc-kpis{display:flex;gap:8px;margin-top:9px}.cc-kpi{flex:1;min-width:0;background:rgba(255,255,255,.05);border:1px solid rgba(201,162,39,.35);border-radius:12px;padding:9px 10px;overflow:hidden}' +
+    '.cc-kpi small{color:#cbb26a;font-size:9.5px;display:block;white-space:nowrap}.cc-kpi b{font-family:' + SERIF + ';font-size:14px;color:#fff;display:block;margin-top:2px;white-space:nowrap}.cc-kpi em{color:#5ee39a;font-style:normal;font-size:9.5px;font-weight:600;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
+    '.cc-kpi .cc-bar{margin-top:6px;height:4px}' +
+    '.cc-actions{display:flex;gap:7px;margin-top:11px}.cc-actions button{flex:1;min-width:0;background:rgba(255,255,255,.055);border:1px solid rgba(201,162,39,.42);color:#f5ead0;border-radius:10px;padding:8px 2px;font-weight:600;font-size:10.5px;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:5px;white-space:nowrap}.cc-actions svg{width:13px;height:13px;color:#e8c766;flex:none}' +
+    '.cc-actions2{display:flex;gap:7px;margin-top:7px}.cc-actions2 button{flex:1;min-width:0;background:transparent;border:1px solid rgba(201,162,39,.28);color:#cbb26a;border-radius:10px;padding:7px 2px;font-weight:600;font-size:10px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
+    '.cc-cockpit .cc-bottombar{background:linear-gradient(180deg,#24103f,#160826);border-top:1px solid rgba(201,162,39,.35)}.cc-cockpit .cc-bottombar button{color:#b7a3d9}.cc-cockpit .cc-lotus-center{border-color:#24103f!important}' +
+    /* transformação compacta */
+    '.cc-ba-grid{display:flex;gap:12px;margin-top:9px;align-items:stretch}.cc-ba-col{flex:1;min-width:0;text-align:center}.cc-ba-col .cc-eyebrow{color:#8a7a5f}' +
+    '.cc-ba-col img,.cc-ba-ph{width:100%;height:138px;object-fit:cover;border-radius:13px;border:1px solid #e9d49a;background:linear-gradient(165deg,#f3e2b3,#c9a227);display:flex;align-items:center;justify-content:center;font-size:28px;margin-top:5px}' +
+    '.cc-ba-slider-col{width:14px;flex:none;display:flex;flex-direction:column;align-items:center;justify-content:center}.cc-ba-slider-col i{width:1.5px;flex:1;background:#e0c47c}.cc-ba-slider-col b{width:11px;height:11px;border-radius:50%;background:#fffaf0;border:2px solid #c9a227;flex:none}' +
+    '.cc-slider{width:100%;accent-color:#c9a227;margin-top:8px;height:18px}' +
+    '.cc-milestones{display:flex;justify-content:space-between;margin-top:12px;text-align:center;position:relative}' +
+    '.cc-milestones:before{content:"";position:absolute;left:9%;right:9%;top:11px;height:1.5px;background:#e9d49a}' +
+    '.cc-mile{position:relative;flex:1;font-size:9.5px;color:#8a7a5f;font-weight:600}.cc-mile i{display:flex;width:22px;height:22px;margin:0 auto 4px;border-radius:50%;background:#fffaf0;border:1.5px solid #c9a227;color:#8a6d1f;align-items:center;justify-content:center;font-style:normal;font-size:9.5px}' +
     '.cc-mile.done i{background:linear-gradient(180deg,#e8c766,#c9a227);color:#2a1a05}' +
-    '.cc-check{display:flex;gap:10px;align-items:center;background:#fff;border:1px solid #ecd9a8;border-radius:14px;padding:11px 12px;margin-top:9px;color:#2a1245}' +
-    '.cc-check input{width:20px;height:20px;accent-color:#c9a227;flex:none}.cc-check small{color:#7a6a55}' +
-    '.cc-alert{border-radius:16px;padding:13px 15px;margin-top:12px;background:#fffaf0;border:1px solid #e6cf8f;color:#2a1245;font-size:14px}' +
-    '.cc-title-serif{font-family:' + SERIF + ';font-size:27px;color:#24103f;margin:2px 0 4px;font-weight:600}' +
-    /* conceito = HOME de verdade (21/12): cockpit/aura ao abrir, sem Mais */
-    '#professional.cc-home-pro{background:radial-gradient(120% 80% at 50% 0%,#3b1a63,#1d0b36 75%)!important}' +
-    '#professional.cc-home-pro .eddu-gold-scroll,#client.cc-home-client .eddu-gold-scroll{padding:10px 12px 18px!important;gap:10px!important}' +
-    '#professional.cc-home-pro .cc-cockpit,#client.cc-home-client .cc-client{border-radius:24px}' +
-    '.cc-home-pro .eddu-gold-top,.cc-home-client .eddu-gold-top{display:flex;justify-content:space-between;align-items:center;gap:10px}' +
-    '#professional.cc-home-pro .eddu-gold-pro-nav,#client.cc-home-client .client-bottom-nav-v20{display:none!important}';
+    '.cc-check{display:flex;gap:9px;align-items:center;padding:8px 2px;border-bottom:1px solid #f3e6c2;color:#2a1245;font-size:12.5px}.cc-check:last-of-type{border-bottom:0}' +
+    '.cc-check input{width:17px;height:17px;accent-color:#c9a227;flex:none}.cc-check small{color:#8a7a5f;font-size:10.5px}' +
+    '.cc-alert{border-radius:13px;padding:10px 12px;margin-top:10px;background:#fffaf0;border:1px solid #e9d49a;color:#2a1245;font-size:12px}' +
+    '.cc-title-serif{font-family:' + SERIF + ';font-size:18px;color:#24103f;margin:2px 0 3px;font-weight:600}';
   document.head.appendChild(style);
 
   function auraCard(bundle) {
@@ -208,13 +216,13 @@
       '<div class="cc-ring" style="border:3px dashed #c9a227"><div class="cc-ring-in"><b style="font-size:16px">Aura em<br>formação</b></div></div>' +
       '<div><p style="margin:0;color:#5c4a33">Falta: ' + esc(aura.missing.join(' e ')) + '.</p><p class="cc-up">Sem dado real, sem porcentagem inventada.</p></div></div></div>';
     var deg = Math.round(aura.percent * 3.6);
-    var trend = aura.factors.filter(function (f) { return f.delta > 0; }).reduce(function (s, f) { return s + f.delta; }, 0);
+    var trend = aura.factors.filter(function (f) { return f.delta > 0 && f.label !== 'Base da anamnese'; }).reduce(function (s, f) { return s + f.delta; }, 0);
     return '<div class="cc-card"><div class="cc-eyebrow">Aura Capilar</div><div class="cc-aura-flex">' +
       '<div class="cc-ring" style="background:conic-gradient(#c9a227 ' + deg + 'deg,rgba(201,162,39,.16) ' + deg + 'deg)">' +
       '<div class="cc-ring-in"><b>' + aura.percent + '%</b><small>Saúde Capilar</small></div></div>' +
       '<div><div class="cc-excellent">' + esc(aura.label) + ' ✓</div>' +
       '<p style="margin:5px 0;color:#5c4a33;font-size:13px">Seu cabelo está mais forte, brilhante e equilibrado.</p>' +
-      (trend ? '<div class="cc-up">↗ +' + trend + ' pontos de evolução registrada</div>' : '') + '</div></div>' +
+      (trend ? '<div class="cc-up">↗ +' + trend + ' de evolução registrada</div>' : '') + '</div></div>' +
       '<details style="margin-top:10px"><summary style="color:#8a6d1f;font-weight:700;font-size:13px;cursor:pointer">Ver diagnóstico completo ›</summary>' +
       aura.factors.map(function (f) { return '<div class="cc-factor"><span>' + esc(f.label) + '</span><b>' + (f.delta > 0 ? '+' : '') + f.delta + '</b></div>'; }).join('') + '</details></div>';
   }
@@ -250,9 +258,11 @@
     var doneStages = Math.min(4, (bundle.anamneses.length ? 1 : 0) + Math.min(2, bundle.appointments.length) + (pair ? 1 : 0));
     var ba = pair
       ? '<div class="cc-ba-grid"><div class="cc-ba-col"><div class="cc-eyebrow">Antes</div><img id="cc-ba-before" src="' + esc(pair.before_ref || pair.before) + '" alt="Antes"></div>' +
+        '<div class="cc-ba-slider-col"><i></i><b></b><i></i></div>' +
         '<div class="cc-ba-col"><div class="cc-eyebrow">Depois</div><img src="' + esc(pair.after_ref || pair.after) + '" alt="Depois"></div></div>' +
         '<input class="cc-slider" type="range" min="0" max="100" value="50" aria-label="Deslizar antes e depois" oninput="document.getElementById(\'cc-ba-before\').style.opacity=(1-this.value/200)">'
       : '<div class="cc-ba-grid"><div class="cc-ba-col"><div class="cc-eyebrow">Antes</div><div class="cc-ba-ph">🪷</div></div>' +
+        '<div class="cc-ba-slider-col"><i></i><b></b><i></i></div>' +
         '<div class="cc-ba-col"><div class="cc-eyebrow">Depois</div><div class="cc-ba-ph">✨</div></div></div>' +
         '<p style="color:#7a6a55;font-size:13px;text-align:center">Sem fotos reais registradas ainda — nada de antes/depois inventado.</p>';
     return '<div class="cc-card"><div class="cc-eyebrow">Transformação Capilar</div><div class="cc-title-serif">Linha do Tempo</div>' + ba +
@@ -270,11 +280,59 @@
   }
   function bottomBar(dark) {
     return '<div class="cc-bottombar">' +
-      '<button onclick="openSheet(\'conceitoCliente\')"><span>⌂</span>Início</button>' +
-      '<button onclick="openSheet(\'appointments\')"><span>▦</span>Agenda</button>' +
-      '<button class="cc-lotus-center" aria-label="Aura" onclick="openSheet(\'conceitoCliente\')">🪷</button>' +
-      '<button onclick="openSheet(\'documents\')"><span>▤</span>Documentos</button>' +
-      '<button onclick="openSheet(\'clientAssistant\')"><span>◉</span>Assistente</button></div>';
+      '<button onclick="openSheet(\'conceitoCliente\')">' + icon('home') + 'Início</button>' +
+      '<button onclick="openSheet(\'appointments\')">' + icon('calendar') + 'Agenda</button>' +
+      '<button class="cc-lotus-center" aria-label="Aura" onclick="openSheet(\'conceitoCliente\')">' + icon('lotus') + '</button>' +
+      '<button onclick="openSheet(\'documents\')">' + icon('doc') + 'Documentos</button>' +
+      '<button onclick="openSheet(\'clientAssistant\')">' + icon('chat') + 'Assistente</button></div>';
+  }
+
+
+  /* ícones finos dourados (sem emoji) + Orbe espiral detalhada */
+  var ICONS = {
+    home: '<path d="M3 11l9-8 9 8v10a1 1 0 0 1-1 1h-5v-7h-6v7H4a1 1 0 0 1-1-1z"/>',
+    calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+    users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.4 3.4-5 6.5-5s5.7 1.6 6.5 5M16 5.2a3.5 3.5 0 0 1 0 5.9M17.8 15.3c2 .7 3.3 2.2 3.8 4.7"/>',
+    chart: '<path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/>',
+    box: '<path d="M3 8l9-5 9 5v8l-9 5-9-5zM3 8l9 5 9-5M12 13v8"/>',
+    money: '<circle cx="12" cy="12" r="9"/><path d="M12 6v12M15.5 8.8c-.6-1-1.9-1.5-3.5-1.5-2 0-3.4 1-3.4 2.4 0 3.4 7 1.8 7 4.6 0 1.4-1.5 2.4-3.6 2.4-1.7 0-3-.6-3.6-1.7"/>',
+    menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+    search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/>',
+    bell: '<path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 3h-15zM10 21a2.2 2.2 0 0 0 4 0"/>',
+    scissors: '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M8.5 7.8L20 19M8.5 16.2L20 5"/>',
+    sparkle: '<path d="M12 3l1.8 5.6L19 10l-5.2 1.4L12 17l-1.8-5.6L5 10l5.2-1.4zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/>',
+    bottle: '<path d="M10 3h4M11 3v4l-2 3v10a1 1 0 0 0 1 1h4a1 1 0 0 0 1-1V10l-2-3V3M9 14h6"/>',
+    heart: '<path d="M12 20.5C6 16.5 3 13.3 3 9.6 3 6.8 5.1 5 7.6 5c1.7 0 3.4 1 4.4 2.5C13 6 14.7 5 16.4 5 18.9 5 21 6.8 21 9.6c0 3.7-3 6.9-9 10.9z"/>',
+    doc: '<path d="M6 2.5h8l5 5v14H6zM14 2.5v5h5"/>',
+    chat: '<path d="M21 12a8 8 0 0 1-8 8c-1.4 0-2.8-.3-4-1L3 20l1.1-5.4A8 8 0 1 1 21 12z"/>',
+    lotus: '<path d="M12 20c-4.5 0-8-2.6-9.5-6.5C5.4 13 8 14 9.6 15 8.4 11.8 8.8 8 12 4.5c3.2 3.5 3.6 7.3 2.4 10.5 1.6-1 4.2-2 7.1-1.5C20 17.4 16.5 20 12 20z"/>'
+  };
+  function icon(name) {
+    return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICONS[name] || '') + '</svg>';
+  }
+  function orbSvg() {
+    var particles = '', i, ang, rad, x, y;
+    for (i = 0; i < 46; i++) {
+      ang = i * 2.39996; rad = 8 + (i * 37 % 88);
+      x = 110 + Math.cos(ang) * rad * 1.08; y = 62 + Math.sin(ang) * rad * 0.52;
+      particles += '<circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="' + (0.7 + (i % 3) * 0.55).toFixed(2) + '" fill="#f3d27a" opacity="' + (0.35 + (i % 5) * 0.13).toFixed(2) + '"/>';
+    }
+    var arms = '';
+    [0, 120, 240].forEach(function (rot) {
+      arms += '<g transform="rotate(' + rot + ' 110 62)"><path d="M110 62 C 132 52, 158 56, 178 44 C 160 66, 134 74, 110 62 Z" fill="url(#ccOrbArm)" opacity=".85"/>' +
+        '<path d="M110 62 C 128 56, 148 58, 164 50" fill="none" stroke="#ffe9a8" stroke-width="1.6" stroke-linecap="round" opacity=".9"/></g>';
+    });
+    return '<svg viewBox="0 0 220 124" role="img" aria-label="Orbe IA">' +
+      '<defs><radialGradient id="ccOrbCore" cx="50%" cy="50%" r="50%">' +
+      '<stop offset="0%" stop-color="#fffbe8"/><stop offset="22%" stop-color="#ffe9a8"/><stop offset="48%" stop-color="#e8b93e"/><stop offset="78%" stop-color="#8a5a12" stop-opacity=".55"/><stop offset="100%" stop-color="#8a5a12" stop-opacity="0"/></radialGradient>' +
+      '<linearGradient id="ccOrbArm" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#f3d27a" stop-opacity=".95"/><stop offset="100%" stop-color="#c9a227" stop-opacity="0"/></linearGradient></defs>' +
+      '<ellipse cx="110" cy="62" rx="104" ry="50" fill="url(#ccOrbCore)" opacity=".5"/>' +
+      '<g transform="rotate(-14 110 62)">' + arms +
+      '<ellipse cx="110" cy="62" rx="88" ry="40" fill="none" stroke="#c9a227" stroke-width="1" opacity=".45"/>' +
+      '<ellipse cx="110" cy="62" rx="68" ry="30" fill="none" stroke="#f3d27a" stroke-width="1.1" opacity=".65"/>' +
+      '<ellipse cx="110" cy="62" rx="46" ry="20" fill="none" stroke="#ffe9a8" stroke-width="1.3" opacity=".8"/></g>' +
+      particles +
+      '<circle cx="110" cy="62" r="17" fill="url(#ccOrbCore)"/><circle cx="110" cy="62" r="6.5" fill="#fffbe8"/></svg>';
   }
 
   /* ---------- telas ---------- */
@@ -288,24 +346,25 @@
     var level = points == null ? '' : points >= 3000 ? 'Nível Platina' : points >= 1000 ? 'Nível Ouro' : 'Nível Lótus';
     var toNext = points == null ? null : points >= 3000 ? 0 : (points >= 1000 ? 3000 - points : 1000 - points);
     return '<div class="cc-wrap"><div class="cc-client">' +
-      '<div class="cc-hello">' + (photo ? '<img src="' + esc(photo) + '" alt="">' : '<div class="cc-avatar">🪷</div>') +
-      '<div><h2>' + greet + ', ' + esc(name) + '</h2><p>Seu ritual de beleza começa agora.</p></div></div>' +
-      auraCard(bundle) + alertsHtml(bundle) +
+      '<div class="cc-hello">' + (photo ? '<img src="' + esc(photo) + '" alt="">' : '<div class="cc-avatar" style="color:#7a5c14">' + icon('lotus') + '</div>') +
+      '<div><h2>' + greet + ', ' + esc(name) + '</h2><p>Seu ritual de beleza começa agora.</p></div>' +
+      '<div class="cc-hello-icons">' + icon('search') + icon('bell') + '</div></div>' +
+      auraCard(bundle) +
       '<div class="cc-card"><div class="cc-eyebrow">Próxima Consulta</div><div class="cc-next"><div class="cc-thumb">✨</div><div>' +
       '<b class="cc-serif" style="font-size:17px;color:#24103f">' + (next ? esc(fmtDay(next.starts_at || next.date)) + ' · ' + esc(fmtTime(next.starts_at || next.date)) : 'A agendar') + '</b>' +
       '<p style="margin:3px 0;color:#5c4a33;font-size:13px">' + (next ? esc(arr(next.services).map(function (s) { return s.name || s; }).join(', ') || next.service || 'Ritual ED & DU') : 'Chama a gente e avaliamos sua agenda com carinho') + '</p></div></div>' +
       '<button class="cc-btn-gold" onclick="openSheet(\'appointments\')">Ver detalhes</button></div>' +
-      '<div class="cc-points"><div style="display:flex;gap:14px;align-items:center"><div style="font-size:44px">🪷</div><div>' +
+      '<div class="cc-points"><div style="display:flex;gap:14px;align-items:center"><div style="width:52px;height:52px;color:#e8c766;flex:none">' + icon('lotus') + '</div><div>' +
       '<div class="cc-eyebrow">Lotus Points</div><div class="cc-points-num">' + (points == null ? '—' : points.toLocaleString('pt-BR')) + ' <small>pontos</small></div>' +
       '<div class="cc-level">' + esc(level || 'Sua lótus está nascendo') + '</div></div></div>' +
       '<div class="cc-bar"><i style="width:' + (points == null ? 0 : Math.min(100, points / 30)) + '%"></i></div>' +
-      '<p style="color:#cbb26a;font-size:12px;margin:8px 0 0">' + (points == null ? '1.000 pontos = R$ 100,00' : toNext > 0 ? 'Faltam ' + toNext.toLocaleString('pt-BR') + ' pontos para o próximo nível · 1.000 pontos = R$ 100,00' : 'Nível máximo alcançado · 1.000 pontos = R$ 100,00') + '</p></div>' +
+      '<div style="display:flex;justify-content:space-between;gap:10px;color:#cbb26a;font-size:11px;margin-top:8px"><span>' + (points == null ? '1.000 pontos = R$ 100,00' : toNext > 0 ? 'Faltam ' + toNext.toLocaleString('pt-BR') + ' pontos para ' + (points >= 1000 ? 'Platina' : 'Ouro') : 'Nível máximo alcançado') + '</span><span>Ver benefícios ›</span></div></div>' +
       '<div class="cc-shortcuts">' +
-      '<button onclick="openSheet(\'appointments\')"><span>✂</span>Agendar</button>' +
-      '<button onclick="openSheet(\'conceitoCliente\')"><span>✦</span>Rituais</button>' +
-      '<button onclick="openSheet(\'documents\')"><span>🧴</span>Meus Produtos</button>' +
-      '<button onclick="openSheet(\'clientAssistant\')"><span>♡</span>Favoritos</button></div>' +
-      transformationHtml(bundle) + checklistHtml(bundle) +
+      '<button onclick="openSheet(\'appointments\')"><span>' + icon('scissors') + '</span>Agendar</button>' +
+      '<button onclick="openSheet(\'conceitoCliente\')"><span>' + icon('sparkle') + '</span>Rituais</button>' +
+      '<button onclick="openSheet(\'documents\')"><span>' + icon('bottle') + '</span>Meus Produtos</button>' +
+      '<button onclick="openSheet(\'clientAssistant\')"><span>' + icon('heart') + '</span>Favoritos</button></div>' +
+      alertsHtml(bundle) + transformationHtml(bundle) + checklistHtml(bundle) +
       '<button class="cc-btn-gold" onclick="openSheet(\'clientAssistant\')">💬 Falar com minha assistente</button>' +
       bottomBar(false) + '</div></div>';
   }
@@ -322,46 +381,46 @@
     var ratings = arr(d.reviews || d.ratings).map(function (r) { return num(r.rating || r.stars); }).filter(Boolean);
     var avgRating = ratings.length ? (ratings.reduce(function (s, x) { return s + x; }, 0) / ratings.length) : null;
     return '<div class="cc-wrap"><div class="cc-cockpit">' +
-      '<div class="cc-eyebrow">Cockpit Profissional</div><h2>Olá, Equipe ED &amp; DU</h2><p class="cc-sub">Sua agenda inteligente de hoje.</p>' +
+      '<div class="cc-cock-head"><div><div class="cc-eyebrow">Cockpit Profissional</div><h2>Olá, Equipe ED &amp; DU</h2><p class="cc-sub">Sua agenda inteligente de hoje.</p></div>' +
+      '<div class="cc-cock-avatar">' + icon('lotus') + '</div></div>' +
       '<div class="cc-dark-card"><div style="display:flex;justify-content:space-between;align-items:center"><span class="cc-eyebrow">Agenda Inteligente</span><span class="cc-chip ia">Hoje · ' + esc(fmtDay(new Date())) + ' ✦</span></div>' +
       (todays.length ? todays.map(function (a) {
         var photo = clientPhoto(a.client_id);
         var confirmed = /confirm|conclu|done/i.test(String(a.status || ''));
         return '<div class="cc-agenda-row"><div class="cc-time-col">' + esc(fmtTime(a.starts_at || a.date)) + '</div>' +
-          (photo ? '<img src="' + esc(photo) + '" alt="">' : '<div class="cc-mini-avatar">🪷</div>') +
+          (photo ? '<img src="' + esc(photo) + '" alt="">' : '<div class="cc-mini-avatar" style="color:#7a5c14">' + icon('lotus') + '</div>') +
           '<div style="min-width:0"><b style="color:#fff">' + esc(clientName(a.client_id)) + '</b><br><small style="color:#c9b8e6">' +
           esc(arr(a.services).map(function (s) { return s.name || s; }).join(', ') || a.service || 'Atendimento') +
-          (a.ends_at ? ' · até ' + esc(fmtTime(a.ends_at)) : '') + '</small></div>' +
+          '</small></div>' +
           '<span class="cc-chip' + (confirmed ? '' : ' ia') + '">' + (confirmed ? 'Confirmada' : 'IA Otimizada') + '</span></div>';
       }).join('') : '<p style="color:#c9b8e6">Nenhum atendimento hoje no Neon. Quando houver agenda real, ela aparece aqui com fotos, horários e chips.</p>') + '</div>' +
-      '<div class="cc-orb-wrap"><div class="cc-orb" role="button" aria-label="Orbe IA" onclick="openSheet(\'assistant\')"></div>' +
+      '<div class="cc-orb-wrap"><div class="cc-orb" role="button" aria-label="Orbe IA" onclick="openSheet(\'assistant\')">' + orbSvg() + '</div>' +
       '<div class="cc-orb-title">ORBE IA</div>' +
       '<p style="color:#f5ead0;margin:8px 0 2px">' + (slots.length ? slots.length + ' encaixe(s) possível(is) encontrado(s)' : 'Analisando agenda…') + '</p>' +
-      '<p style="color:#cbb26a;margin:0;font-size:13px">' + (slots.length ? '+ ' + money(slotValue) + ' em receita potencial (preços reais do cadastro)' : 'Encaixe só aparece com buraco real entre atendimentos, descanso respeitado') + '</p>' +
-      '<button class="cc-btn-gold" style="width:auto;padding:11px 26px;margin:14px auto 0" onclick="openSheet(\'agendaAprovacoes\')">Otimizar agenda</button></div>' +
+      '<p style="color:#cbb26a;margin:0;font-size:13px">' + (slots.length ? '+ ' + money(slotValue) + ' em receita potencial (preços reais do cadastro)' : 'Encaixe só com buraco real, descanso respeitado') + '</p>' +
+      '<button class="cc-btn-gold" style="width:auto;padding:7px 20px;margin:10px auto 0;background:rgba(255,255,255,.06);border:1px solid rgba(201,162,39,.55);color:#f3d27a;box-shadow:none" onclick="openSheet(\'agendaAprovacoes\')">Otimizar agenda</button></div>' +
       '<div class="cc-dark-card"><div class="cc-eyebrow">Comando Inteligente</div><div class="cc-kpis">' +
-      '<div class="cc-kpi"><small>Meta do dia</small><b>' + (moneyDay.goal ? money(moneyDay.goal) : money(moneyDay.received)) + '</b><em>' + (moneyDay.goal ? moneyDay.goalPct + '% da meta' : 'recebido hoje · sem meta inventada') + '</em></div>' +
-      '<div class="cc-kpi"><small>Atendimentos</small><b>' + todays.length + '</b><em>' + pendingApprovals + ' pedido(s) aguardando</em></div>' +
-      '<div class="cc-kpi"><small>Avaliação média</small><b>' + (avgRating ? avgRating.toFixed(1).replace('.', ',') + ' ★' : '— ★') + '</b><em>' + (avgRating ? 'Excelente' : 'sem avaliações no Neon') + '</em></div></div>' +
-      (moneyDay.goal ? '<div class="cc-bar"><i style="width:' + moneyDay.goalPct + '%"></i></div>' : '') +
-      '<p style="color:#c9b8e6;font-size:13px;margin:10px 0 0">Comandas abertas: ' + moneyDay.openCommands + ' · ' + money(moneyDay.pending) + ' pendente</p></div>' +
+      '<div class="cc-kpi"><small>Meta do dia</small><b>' + (moneyDay.goal ? money(moneyDay.goal) : money(moneyDay.received)) + '</b><em>' + (moneyDay.goal ? '↗ ' + moneyDay.goalPct + '% da meta' : 'recebido hoje') + '</em>' + (moneyDay.goal ? '<div class="cc-bar"><i style="width:' + moneyDay.goalPct + '%"></i></div>' : '') + '</div>' +
+      '<div class="cc-kpi"><small>Atendimentos</small><b>' + todays.length + '</b><em>' + pendingApprovals + ' novo pedido</em></div>' +
+      '<div class="cc-kpi"><small>Avaliação média</small><b>' + (avgRating ? avgRating.toFixed(1).replace('.', ',') + ' ★' : '— ★') + '</b><em>' + (avgRating ? 'Excelente' : 'sem avaliações') + '</em></div></div>' +
+      '<p style="color:#b7a3d9;font-size:11px;margin:9px 0 0">Comandas abertas: ' + moneyDay.openCommands + ' · ' + money(moneyDay.pending) + ' pendente' + (moneyDay.goal ? '' : ' · sem meta inventada') + '</p></div>' +
       '<div class="cc-actions">' +
       '<button onclick="openSheet(\'agenda\')">+ Nova Reserva</button>' +
-      '<button onclick="openSheet(\'clients\')">👥 Clientes</button>' +
-      '<button onclick="openSheet(\'finance\')">▥ Relatórios</button>' +
-      '<button onclick="openSheet(\'estoque\')">▦ Estoque</button></div>' +
-      '<div class="cc-actions">' +
-      '<button onclick="openSheet(\'agendaAprovacoes\')">📲 Aprovações WhatsApp' + (pendingApprovals ? ' (' + pendingApprovals + ')' : '') + '</button>' +
-      '<button onclick="openSheet(\'conceitoMemoria\')">🌸 Memória do fio</button>' +
-      '<button onclick="openSheet(\'conceitoMarketing\')">📸 Marketing do atendimento</button>' +
-      '<button onclick="openSheet(\'finance\')">💰 Dinheiro invisível</button></div>' +
+      '<button onclick="openSheet(\'clients\')">' + icon('users') + 'Clientes</button>' +
+      '<button onclick="openSheet(\'finance\')">' + icon('chart') + 'Relatórios</button>' +
+      '<button onclick="openSheet(\'estoque\')">' + icon('box') + 'Estoque</button></div>' +
+      '<div class="cc-actions2">' +
+      '<button onclick="openSheet(\'agendaAprovacoes\')">Aprovações' + (pendingApprovals ? ' (' + pendingApprovals + ')' : '') + '</button>' +
+      '<button onclick="openSheet(\'conceitoMemoria\')">Memória do fio</button>' +
+      '<button onclick="openSheet(\'conceitoMarketing\')">Marketing</button>' +
+      '<button onclick="openSheet(\'finance\')">Dinheiro</button></div>' +
       '<div class="cc-bottombar">' +
-      '<button onclick="closeSheet();window.EDDU_CONCEITO_HOME&&window.EDDU_CONCEITO_HOME(true)"><span>⌂</span>Visão Geral</button>' +
-      '<button onclick="openSheet(\'agenda\')"><span>▦</span>Agenda</button>' +
-      '<button class="cc-lotus-center" aria-label="Orbe IA" onclick="openSheet(\'assistant\')">🪷</button>' +
-      '<button onclick="openSheet(\'clients\')"><span>👥</span>Clientes</button>' +
-      '<button onclick="openSheet(\'finance\')"><span>$</span>Financeiro</button>' +
-      '<button onclick="openSheet(\'more\')"><span>☰</span>Mais</button></div>' +
+      '<button onclick="closeSheet();window.EDDU_CONCEITO_HOME&&window.EDDU_CONCEITO_HOME(true)">' + icon('users') + 'Visão Geral</button>' +
+      '<button onclick="openSheet(\'agenda\')">' + icon('calendar') + 'Agenda</button>' +
+      '<button class="cc-lotus-center" aria-label="Orbe IA" onclick="openSheet(\'assistant\')">' + icon('lotus') + '</button>' +
+      '<button onclick="openSheet(\'clients\')">' + icon('users') + 'Clientes</button>' +
+      '<button onclick="openSheet(\'finance\')">' + icon('money') + 'Financeiro</button>' +
+      '<button onclick="openSheet(\'more\')">' + icon('menu') + 'Mais</button></div>' +
       '</div></div>';
   }
   function memoryView() {
@@ -412,10 +471,12 @@
       var section = document.getElementById(cfg[0]);
       var scroll = section && section.querySelector('.eddu-gold-scroll');
       if (!scroll) return;
-      var top = scroll.querySelector('.eddu-gold-top');
-      var topHtml = top ? top.outerHTML : '';
       section.classList.add(cfg[1]);
-      scroll.innerHTML = topHtml + cfg[2]();
+      /* home antiga completamente oculta: só o conceito aparece */
+      Array.prototype.forEach.call(section.children, function (child) {
+        if (child !== scroll) child.style.display = 'none';
+      });
+      scroll.innerHTML = cfg[2]();
     });
   }
   window.EDDU_CONCEITO_HOME = mountHomes;
