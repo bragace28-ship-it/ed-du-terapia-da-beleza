@@ -326,6 +326,7 @@
     '.cc-kpi .cc-bar{margin-top:6px;height:4px}' +
     '.cc-actions{display:flex;gap:7px;margin-top:11px}.cc-actions button{flex:1;min-width:0;background:rgba(255,255,255,.055);border:1px solid rgba(201,162,39,.42);color:#f5ead0;border-radius:10px;padding:8px 2px;font-weight:600;font-size:10.5px;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:5px;white-space:nowrap}.cc-actions svg{width:13px;height:13px;color:#e8c766;flex:none}' +
     '.cc-actions2{display:flex;gap:7px;margin-top:7px}.cc-actions2 button{flex:1;min-width:0;background:transparent;border:1px solid rgba(201,162,39,.28);color:#cbb26a;border-radius:10px;padding:7px 2px;font-weight:600;font-size:10px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
+    '.cc-quick{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:9px}.cc-quick button{background:rgba(255,255,255,.045);border:1px solid rgba(201,162,39,.32);border-radius:13px;padding:9px 2px 7px;color:#f5ead0;font-size:9.5px;font-weight:600;cursor:pointer;line-height:1.25}.cc-quick .cc-3d{display:flex;width:34px;height:34px;margin:0 auto 5px;border-radius:50%;background:radial-gradient(circle at 32% 28%,#fff6d8,#e8c766 45%,#a87e1c 82%);box-shadow:inset 0 -3px 6px rgba(90,60,5,.45),0 3px 8px rgba(0,0,0,.35);align-items:center;justify-content:center;color:#3a2703}.cc-quick .cc-3d svg{width:17px;height:17px}.cc-quick .cc-coin{font-family:' + SERIF + ';font-size:17px;font-weight:700;color:#5c430a}' +
     '.cc-cockpit .cc-bottombar{background:linear-gradient(180deg,#24103f,#160826);border-top:1px solid rgba(201,162,39,.35)}.cc-cockpit .cc-bottombar button{color:#b7a3d9}.cc-cockpit .cc-lotus-center{border-color:#24103f!important}' +
     /* transformação compacta */
     '.cc-ba-grid{display:flex;gap:12px;margin-top:9px;align-items:stretch}.cc-ba-col{flex:1;min-width:0;text-align:center}.cc-ba-col .cc-eyebrow{color:#8a7a5f}' +
@@ -441,6 +442,11 @@
     bottle: '<path d="M10 3h4M11 3v4l-2 3v10a1 1 0 0 0 1 1h4a1 1 0 0 0 1-1V10l-2-3V3M9 14h6"/>',
     heart: '<path d="M12 20.5C6 16.5 3 13.3 3 9.6 3 6.8 5.1 5 7.6 5c1.7 0 3.4 1 4.4 2.5C13 6 14.7 5 16.4 5 18.9 5 21 6.8 21 9.6c0 3.7-3 6.9-9 10.9z"/>',
     doc: '<path d="M6 2.5h8l5 5v14H6zM14 2.5v5h5"/>',
+    gear: '<circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/>',
+    gift: '<rect x="3.5" y="9" width="17" height="11" rx="1.5"/><path d="M3.5 13h17M12 9v11M12 9c-3.6 0-4.6-2.2-3.2-3.6C10 4 12 5.2 12 9zm0 0c3.6 0 4.6-2.2 3.2-3.6C14 4 12 5.2 12 9z"/>',
+    ticket: '<path d="M3 8a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v2.5a2.5 2.5 0 0 0 0 5V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-2.5a2.5 2.5 0 0 0 0-5zM13.5 7v2M13.5 11v2M13.5 15v2"/>',
+    card: '<rect x="2.5" y="5.5" width="19" height="13" rx="2.5"/><path d="M2.5 10h19M6 15h4"/>',
+    receipt: '<path d="M6 2.5h12V21l-2-1.4L14 21l-2-1.4L10 21l-2-1.4L6 21zM9 7.5h6M9 11.5h6"/>',
     chat: '<path d="M21 12a8 8 0 0 1-8 8c-1.4 0-2.8-.3-4-1L3 20l1.1-5.4A8 8 0 1 1 21 12z"/>',
     lotus: '<path d="M12 20c-4.5 0-8-2.6-9.5-6.5C5.4 13 8 14 9.6 15 8.4 11.8 8.8 8 12 4.5c3.2 3.5 3.6 7.3 2.4 10.5 1.6-1 4.2-2 7.1-1.5C20 17.4 16.5 20 12 20z"/>'
   };
@@ -509,10 +515,15 @@
       '<div class="cc-bar"><i style="width:' + (points == null ? 0 : Math.min(100, points / 30)) + '%"></i></div>' +
       '<div style="display:flex;justify-content:space-between;gap:10px;color:#cbb26a;font-size:11px;margin-top:8px"><span>' + (points == null ? '1.000 pontos = R$ 100,00' : toNext > 0 ? 'Faltam ' + toNext.toLocaleString('pt-BR') + ' pontos para ' + (points >= 1000 ? 'Platina' : 'Ouro') : 'Nível máximo alcançado') + '</span><span>Ver benefícios ›</span></div></div>' +
       '<div class="cc-shortcuts">' +
-      '<button onclick="openSheet(\'appointments\')"><span>' + icon('scissors') + '</span>Agendar</button>' +
+      '<button onclick="openSheet(\'booking\')"><span>' + icon('scissors') + '</span>Agendar</button>' +
       '<button onclick="openSheet(\'conceitoCliente\')"><span>' + icon('sparkle') + '</span>Rituais</button>' +
       '<button onclick="openSheet(\'documents\')"><span>' + icon('bottle') + '</span>Meus Produtos</button>' +
       '<button onclick="openSheet(\'clientAssistant\')"><span>' + icon('heart') + '</span>Favoritos</button></div>' +
+      '<div class="cc-shortcuts">' +
+      '<button onclick="openSheet(\'appointments\')"><span>' + icon('calendar') + '</span>Agendamentos</button>' +
+      '<button onclick="openSheet(\'documents\')"><span>' + icon('doc') + '</span>Documentos</button>' +
+      '<button onclick="openSheet(\'payments\')"><span>' + icon('money') + '</span>Pagamentos</button>' +
+      '<button onclick="openSheet(\'clientReferral\')"><span>' + icon('gift') + '</span>Indicação</button></div>' +
       alertsHtml(bundle) + transformationHtml(bundle) + checklistHtml(bundle) +
       '<button class="cc-btn-gold" onclick="openSheet(\'clientAssistant\')">💬 Falar com minha assistente</button>' +
       bottomBar(false) + '</div></div>';
@@ -566,6 +577,20 @@
       '<button onclick="openSheet(\'conceitoMemoria\')">Memória do fio</button>' +
       '<button onclick="openSheet(\'conceitoMarketing\')">Marketing</button>' +
       '<button onclick="openSheet(\'finance\')">Dinheiro</button></div>' +
+      '<div class="cc-dark-card"><div class="cc-eyebrow">Acesso rápido — tudo que já existia</div><div class="cc-quick">' +
+      '<button onclick="openSheet(\'command\')"><span class="cc-3d">' + icon('receipt') + '</span>Nova Comanda</button>' +
+      '<button onclick="openSheet(\'payables\')"><span class="cc-3d"><span class="cc-coin">$</span></span>Contas a Pagar</button>' +
+      '<button onclick="openSheet(\'receivables\')"><span class="cc-3d">' + icon('money') + '</span>Contas a Receber</button>' +
+      '<button onclick="openSheet(\'reports\')"><span class="cc-3d">' + icon('chart') + '</span>Relatórios</button>' +
+      '<button onclick="openSheet(\'documents\')"><span class="cc-3d">' + icon('doc') + '</span>Documentos</button>' +
+      '<button onclick="openSheet(\'serviceCatalog\')"><span class="cc-3d">' + icon('scissors') + '</span>Catálogo</button>' +
+      '<button onclick="openSheet(\'cardInvoices\')"><span class="cc-3d">' + icon('card') + '</span>Faturas</button>' +
+      '<button onclick="openSheet(\'saleSimulation\')"><span class="cc-3d">' + icon('sparkle') + '</span>Simulação</button>' +
+      '<button onclick="openSheet(\'referralsPro\')"><span class="cc-3d">' + icon('gift') + '</span>Indicações</button>' +
+      '<button onclick="openSheet(\'coupons\')"><span class="cc-3d">' + icon('ticket') + '</span>Cupons</button>' +
+      '<button onclick="openSheet(\'backupData\')"><span class="cc-3d">' + icon('box') + '</span>Backup</button>' +
+      '<button onclick="openSheet(\'settings\')"><span class="cc-3d">' + icon('gear') + '</span>Configurações</button>' +
+      '</div></div>' +
       '<div class="cc-bottombar">' +
       '<button onclick="closeSheet();window.EDDU_CONCEITO_HOME&&window.EDDU_CONCEITO_HOME(true)">' + icon('users') + 'Visão Geral</button>' +
       '<button onclick="openSheet(\'agenda\')">' + icon('calendar') + 'Agenda</button>' +

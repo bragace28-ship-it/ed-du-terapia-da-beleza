@@ -73,4 +73,12 @@ let finOk=C.computeAuraDiagnostic({questionnaire:{shampooBrand:'Low-poo / sem su
 ok(finOk.stage==='final'&&finOk.percent>fin.percent,'final sobe com rotina boa + testes aprovados');
 ok(window.views.conceitoAuraForm().includes('Card 1 de 8'),'fluxo abre no card 1 com progresso');
 ok(typeof window.views.conceitoAuraPro==='function'&&window.views.conceitoAuraPro().includes('físico-química'),'análise profissional renderiza');
+// Acesso rápido restaurado: nada da home antiga sem entrada
+const cockpitHtml=window.views.conceitoCockpit();
+for(const r of ['command','payables','receivables','reports','documents','serviceCatalog','cardInvoices','saleSimulation','referralsPro','coupons','backupData','settings','agenda','clients','productsStock','agendaAprovacoes','more','finance'])
+  ok(cockpitHtml.includes("openSheet('"+r+"')"),'cockpit tem entrada: '+r);
+ok(cockpitHtml.includes('Contas a Pagar')&&cockpitHtml.includes('Configurações'),'Contas a Pagar + Configurações visíveis no cockpit');
+const clientHtml=window.views.conceitoCliente();
+for(const r of ['booking','appointments','documents','payments','clientReferral','clientAssistant'])
+  ok(clientHtml.includes("openSheet('"+r+"')"),'cliente tem entrada: '+r);
 console.log(`smoke-conceito-completo: ${n}/${n} PASS`); process.exit(0);
