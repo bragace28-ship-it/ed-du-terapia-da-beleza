@@ -268,11 +268,22 @@ export function dedupeKey(account, entry) {
 }
 
 /* ---------- Classificação sugerida (ele confirma/corrige na tela) ---------- */
+/* Titular das contas do salão: transferência em nome próprio
+   (pessoal ou CNPJ) é dinheiro mudando de conta, nunca venda/despesa. */
+export function isOwnHolderDescription(description) {
+  const d = normalizeDescription(description);
+  return /carlos eduardo braga|58 902 726|58902726|ed du terapia/.test(d);
+}
 export function suggestClassification(account, entry) {
   const d = normalizeDescription(entry.description);
+  if (isOwnHolderDescription(entry.description)
+    && /(transferencia|pix|ted|doc|enviado|recebido|deposito)/.test(d)) return 'transferencia';
   const others = BANK_ACCOUNTS.filter(a => normalizeDescription(a) !== normalizeDescription(account))
     .map(a => normalizeDescription(a));
   const mentionsOther = others.some(a => d.includes(a));
+  /* Pagamento à instituição do cartão (ex.: PICPAY INSTITUICAO) é
+     pagamento de fatura = despesa uma vez, não transferência. */
+  if (entry.amount < 0 && /(picpay|nubank|pagbank) instituicao/.test(d)) return 'despesa';
   if (mentionsOther && /(transferencia|pix|ted|doc|enviado|recebido)/.test(d)) return 'transferencia';
   if (/^vendas - disponivel/.test(d)) return 'venda';
   if (normalizeDescription(account) === 'pagbank' && /^pix enviado/.test(d)) return 'transferencia';
