@@ -96,6 +96,34 @@ async function assertCpfUnique(sql, cpf, excludeId = null) {
 // sobreposição do mesmo profissional e descanso de 15 min nunca travam
 // salvar/editar; descanso é só sugestão de agendamento/encaixe.
 async function assertNoDoubleBooking() { return; }
+
+// Edição manual no app vence a reimportação do Google (22/12): PATCH que
+// muda profissional/horário/cliente de agendamento vindo do calendário
+// carimba manual=... no marcador; o importador preserva esses campos.
+function stampManualEdit(notes, addFields) {
+  const text = String(notes || '');
+  if (!text.includes('[calendario-ia:')) return notes;
+  const m = /\[calendario-ia:([a-z-]+)((?:\s+[^\]]*)?)\]/.exec(text);
+  if (!m) return notes;
+  const fields = {};
+  for (const pair of (m[2] || '').trim().split(/\s+/).filter(Boolean)) {
+    const eq = pair.indexOf('='); if (eq > 0) fields[pair.slice(0, eq)] = pair.slice(eq + 1);
+  }
+  const manual = new Set(String(fields.manual || '').split(',').map(v => decodeURIComponent(v)).filter(Boolean));
+  addFields.forEach(f => manual.add(f));
+  fields.manual = [...manual].join(',');
+  const marker = '[calendario-ia:' + m[1] + ' ' + Object.entries(fields)
+    .map(([k, v]) => k + '=' + (k === 'manual' ? v : v)).join(' ') + ']';
+  return text.replace(/\[calendario-ia:[^\]]*\]/, marker);
+}
+async function stampAppointmentServiceManual(sql, appointmentId) {
+  if (!appointmentId) return;
+  const [apt] = await sql`SELECT notes FROM public.appointments WHERE id = ${appointmentId} LIMIT 1`;
+  if (!apt || !String(apt.notes || '').includes('[calendario-ia:')) return;
+  const notes = stampManualEdit(apt.notes, ['servico']);
+  if (notes !== apt.notes) await sql`UPDATE public.appointments SET notes = ${notes} WHERE id = ${appointmentId}`;
+}
+
 function checkOrigin(request) {
   const origin = request.headers.get('Origin');
   if (!origin) return false;
@@ -178,6 +206,7 @@ async function handler({ request, env, params }) {
         automation = await runChainSafely('document-saved',
           () => onDocumentSaved(sql, { clientId: rows[0].client_id, kind, documentId: rows[0].id }));
       }
+      if (table === 'appointment_services') await stampAppointmentServiceManual(sql, rows[0]?.appointment_id).catch(() => {});
       return json({ ok:true, entity:table, data:rows[0], automation }, 201);
     }
     if (method === 'PATCH') {
@@ -196,6 +225,19 @@ async function handler({ request, env, params }) {
       if (!keys.length) return json({ ok:false, error:'EMPTY_PAYLOAD' }, 400);
       if (table === 'clients' && row.cpf) await assertCpfUnique(sql, row.cpf, body.id);
       let previousAppointmentStatus = null;
+      if (table === 'appointments') {
+        const [current] = await sql`SELECT client_id, professional_id, starts_at, ends_at, notes FROM public.appointments WHERE id = ${body.id} LIMIT 1`;
+        if (current && String(current.notes || '').includes('[calendario-ia:')) {
+          const changed = [];
+          const differs = (a, b) => String(a ?? '') !== String(b ?? '');
+          const timeDiffers = (a, b) => Date.parse(a || '') !== Date.parse(b || '');
+          if ('professional_id' in row && differs(row.professional_id, current.professional_id)) changed.push('profissional');
+          if ('client_id' in row && differs(row.client_id, current.client_id)) changed.push('cliente');
+          if (('starts_at' in row && timeDiffers(row.starts_at, current.starts_at)) ||
+              ('ends_at' in row && timeDiffers(row.ends_at, current.ends_at))) changed.push('horario');
+          if (changed.length) row.notes = stampManualEdit(row.notes ?? current.notes, changed);
+        }
+      }
       if (table === 'appointments' && row.status) {
         const [prev] = await sql`SELECT status FROM public.appointments WHERE id = ${body.id} LIMIT 1`;
         previousAppointmentStatus = prev?.status || null;
@@ -250,7 +292,13 @@ async function handler({ request, env, params }) {
       return rows.length ? json({ ok:true, entity:table, id:rows[0].id, soft_deleted:true })
         : json({ ok:false, error:'NOT_FOUND' }, 404);
     }
+    let deletedAppointmentId = null;
+    if (table === 'appointment_services') {
+      const [link] = await sql`SELECT appointment_id FROM public.appointment_services WHERE id = ${id} LIMIT 1`;
+      deletedAppointmentId = link?.appointment_id || null;
+    }
     const rows = await sql.query(`DELETE FROM public.${table} WHERE id = $1 RETURNING id`, [id]);
+    if (rows.length && deletedAppointmentId) await stampAppointmentServiceManual(sql, deletedAppointmentId).catch(() => {});
     return rows.length ? json({ ok:true, entity:table, id:rows[0].id }) : json({ ok:false, error:'NOT_FOUND' }, 404);
   } catch (error) {
     if (error?.name === 'AbortError') return json({ ok:false, error:'AUTH_TIMEOUT' }, 504);

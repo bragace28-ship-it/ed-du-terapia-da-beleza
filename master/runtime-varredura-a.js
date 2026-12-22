@@ -211,31 +211,133 @@
       }
     }, true);
   }
-  /* Edição legada (saveAgendaEditM do master) passa pela mesma regra. */
-  if (typeof window.saveAgendaEditM === 'function' && !window.saveAgendaEditM.__edduVarreduraA) {
-    var priorEdit = window.saveAgendaEditM;
-    var wrappedEdit = function (id) {
-      var dateEl = document.getElementById('aptDate');
-      var startEl = document.getElementById('aptStart');
-      var endEl = document.getElementById('aptEnd');
-      var profNameEl = document.getElementById('aptProfessional');
-      var professional = profNameEl
-        ? rows('professionals').filter(function (p) { return p.name === profNameEl.value; })[0]
-        : null;
-      if (dateEl && startEl && endEl) {
-        var check = checkManualSlot({
-          date: dateEl.value, start: startEl.value, end: endEl.value,
-          professionalId: professional ? professional.id : null,
-          appointments: rows('appointments'), blocks: hydrateBlocks(),
-          professionals: rows('professionals'), excludeAppointmentId: id
-        });
-        if (!check.ok) { showSlotError(check.reasons); return; }
-        if (check.warnings && check.warnings.length) say('⚠ ' + check.warnings[0]);
+  /* Edição manual do agendamento grava de verdade no Neon e vence a
+     reimportação do Google (Carlos 22/12: editou Talita p/ DU +
+     Avaliação Técnica, salvou, e voltou Escova progressiva sem
+     profissional — a edição legada só mudava nomes locais, nunca
+     professional_id/serviço/horário no banco, e o sync sobrescrevia).
+     Aqui: resolve profissional/serviço/cliente pelo nome, PATCH com
+     marcador manual=servico,profissional,horario,cliente nas notas e
+     troca o vínculo de serviço. Erro real na tela, sem fingir salvo. */
+  function normName(v) {
+    return String(v || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+  }
+  function resolveNamed(list, name, aliases) {
+    var target = normName(name);
+    if (!target) return null;
+    var exact = list.filter(function (x) { return normName(x.name) === target; })[0];
+    if (exact) return exact;
+    var contained = list.filter(function (x) {
+      var n = normName(x.name); return n && (target.indexOf(n) >= 0 || n.indexOf(target) >= 0);
+    });
+    if (contained.length === 1) return contained[0];
+    var alias = (aliases || {})[target];
+    if (alias) {
+      var hit = list.filter(function (x) { return alias.test(normName(x.name)); });
+      if (hit.length === 1) return hit[0];
+    }
+    return null;
+  }
+  function stampManualNotes(notes, clientName, serviceName, professionalName) {
+    var text = String(notes || '');
+    var m = /\[calendario-ia:([a-z-]+)((?:\s+[^\]]*)?)\]/.exec(text);
+    if (!m) return text || null;
+    var fields = {};
+    String(m[2] || '').trim().split(/\s+/).filter(Boolean).forEach(function (pair) {
+      var eq = pair.indexOf('='); if (eq > 0) fields[pair.slice(0, eq)] = pair.slice(eq + 1);
+    });
+    fields.manual = 'servico,profissional,horario,cliente';
+    if (clientName) fields.nome = encodeURIComponent(clientName);
+    if (serviceName) fields.servico = encodeURIComponent(serviceName);
+    if (professionalName) fields.profissional = encodeURIComponent(professionalName);
+    var marker = '[calendario-ia:' + m[1] + ' ' + Object.keys(fields)
+      .map(function (k) { return k + '=' + fields[k]; }).join(' ') + ']';
+    return text.replace(/\[calendario-ia:[^\]]*\]/, marker);
+  }
+  window.EDDU_MANUAL_EDIT = { resolveNamed: resolveNamed, stampManualNotes: stampManualNotes };
+  if (typeof window.saveAgendaEditM === 'function' && !window.saveAgendaEditM.__edduManualEdit) {
+    var manualEdit = async function (id) {
+      var apt = rows('appointments').filter(function (x) { return String(x.id) === String(id); })[0];
+      var val = function (elId) { var el = document.getElementById(elId); return el ? String(el.value || '').trim() : ''; };
+      var date = val('aptDate'), start = val('aptStart'), end = val('aptEnd');
+      var clientName = val('aptClient'), professionalName = val('aptProfessional');
+      var serviceName = val('aptService'), statusLabel = val('aptStatus');
+      if (!apt) { showSlotError(['Agendamento não encontrado na agenda. Recarregue e tente de novo.']); return; }
+      if (!clientName) { showSlotError(['Informe o cliente.']); return; }
+      var professional = resolveNamed(rows('professionals'), professionalName,
+        { du: /^(du|edu|carlos)/, ed: /^(ed|edgard)/, 'profissional du': /^(du|edu|carlos)/, 'profissional ed': /^(ed|edgard)/ });
+      var service = resolveNamed(rows('services'), serviceName, {});
+      var client = resolveNamed(rows('clients'), clientName, {});
+      var check = checkManualSlot({
+        date: date, start: start, end: end,
+        professionalId: professional ? professional.id : null,
+        appointments: rows('appointments'), blocks: hydrateBlocks(),
+        professionals: rows('professionals'), excludeAppointmentId: id
+      });
+      if (!check.ok) { showSlotError(check.reasons); return; }
+      if (check.warnings && check.warnings.length) say('⚠ ' + check.warnings[0]);
+      if (!window.EDDU_NEON_API || typeof window.EDDU_NEON_API.update !== 'function') {
+        showSlotError(['Conexão com o Neon indisponível agora. Nada foi salvo — tente de novo após entrar.']); return;
       }
-      return priorEdit.apply(this, arguments);
+      if (serviceName && !service) {
+        showSlotError(['Serviço "' + serviceName + '" não está no catálogo do Neon. Nada foi salvo — cadastre o serviço ou escolha outro.']); return;
+      }
+      var statusMap = { confirmado: 'confirmed', pendente: 'requested', cancelado: 'cancelled' };
+      var status = statusMap[normName(statusLabel)] || apt.status || 'requested';
+      try {
+        var notes = stampManualNotes(apt.notes, clientName, serviceName, professional ? professional.name : professionalName);
+        var saved = await window.EDDU_NEON_API.update('appointments', id, {
+          client_id: client ? client.id : (apt.client_id || null),
+          professional_id: professional ? professional.id : null,
+          starts_at: new Date(date + 'T' + start + ':00').toISOString(),
+          ends_at: new Date(date + 'T' + end + ':00').toISOString(),
+          status: status,
+          notes: notes
+        });
+        if (!saved || !saved.id) throw new Error('O Neon não confirmou a edição.');
+        if (service) {
+          var oldLinks = rows('appointmentServices').filter(function (x) { return String(x.appointment_id) === String(id); });
+          for (var i = 0; i < oldLinks.length; i++) {
+            if (String(oldLinks[i].service_id) !== String(service.id)) {
+              await window.EDDU_NEON_API.delete('appointment_services', oldLinks[i].id);
+            }
+          }
+          var hasLink = oldLinks.some(function (x) { return String(x.service_id) === String(service.id); });
+          var newLink = null;
+          if (!hasLink) {
+            newLink = await window.EDDU_NEON_API.insert('appointment_services', {
+              appointment_id: id, service_id: service.id,
+              price: Number(service.price_base != null ? service.price_base : (service.price || 0)),
+              duration_minutes: Number(service.duration_minutes || 60)
+            });
+            if (!newLink || !newLink.id) throw new Error('O Neon não confirmou o serviço editado.');
+          }
+          if (window.data) {
+            window.data.appointmentServices = rows('appointmentServices')
+              .filter(function (x) { return String(x.appointment_id) !== String(id); })
+              .concat(newLink ? [newLink] : oldLinks.filter(function (x) { return String(x.service_id) === String(service.id); }));
+          }
+        }
+        Object.assign(apt, {
+          client_id: client ? client.id : apt.client_id,
+          professional_id: professional ? professional.id : null,
+          starts_at: saved.starts_at, ends_at: saved.ends_at,
+          status: status, notes: notes,
+          date: date, start: start, end: end,
+          client: clientName, client_name: clientName,
+          professional: professional ? professional.name : professionalName,
+          service: serviceName, service_name: serviceName
+        });
+        if (typeof window.syncAgendaCalendarM === 'function') window.syncAgendaCalendarM();
+        window.selectedDayM = date;
+        say('✓ Agendamento atualizado — edição manual guardada, o Google não sobrescreve.');
+        setTimeout(function () { if (typeof window.openSheet === 'function') window.openSheet('agenda'); }, 250);
+      } catch (error) {
+        showSlotError(['Não salvou no Neon: ' + String((error && error.message) || error)]);
+      }
     };
-    wrappedEdit.__edduVarreduraA = true;
-    window.saveAgendaEditM = wrappedEdit;
+    manualEdit.__edduManualEdit = true;
+    window.saveAgendaEditM = manualEdit;
   }
 
   /* ================= 2. bloqueio: salvar/desbloquear no Neon ================= */

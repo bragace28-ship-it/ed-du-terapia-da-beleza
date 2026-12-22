@@ -191,4 +191,10 @@ const build = await readFile(new URL('../scripts/build.mjs', import.meta.url), '
 ok(build.split('runtime-varredura-a.js').length >= 3, 'runtime registrado no build (validação + injeção)');
 ok(!/localStorage|sessionStorage/.test(source), 'sem persistência local como banco');
 
+
+// Edição manual grava no Neon e carimba manual= (Google não sobrescreve)
+ok(source.includes('manual=servico,profissional,horario,cliente') || source.includes("fields.manual = 'servico,profissional,horario,cliente'"), 'edição manual carimba marcador manual=');
+ok(source.includes("update('appointments'") && source.includes('professional_id: professional ? professional.id : null'), 'edição grava professional_id real');
+ok(source.includes("insert('appointment_services'"), 'edição troca vínculo de serviço no Neon');
+
 console.log(`smoke-varredura-a: PASS (${n} checks)`);
