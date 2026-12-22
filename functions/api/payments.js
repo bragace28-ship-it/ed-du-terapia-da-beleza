@@ -153,12 +153,12 @@ export async function onRequestPost({request,env}){
   ON CONFLICT(idempotency_key) DO NOTHING RETURNING *
  ), cmd AS (
   UPDATE public.commands c SET status='payment_pending',payment_gateway=$5,payment_installments=$6,
-   payment_estimated_fee=COALESCE($10,0),payment_estimated_net=COALESCE($11,0),payment_link=$12,updated_at=now()
+   payment_estimated_fee=COALESCE($10::numeric,0),payment_estimated_net=COALESCE($11::numeric,0),payment_link=$12::text,updated_at=now()
   FROM ins WHERE c.id=ins.command_id RETURNING c.id
  ), fin AS (
   INSERT INTO public.financial_transactions(type,direction,command_id,client_id,description,amount,status,category,metadata,created_by)
   SELECT 'receivable','in',i.command_id,i.client_id,'Cobrança '||i.gateway||' — comanda '||i.command_id,
-   i.amount,'pending','service_payment',jsonb_build_object('payment_id',i.id,'idempotency_key',$8,'gateway',i.gateway),$13
+   i.amount,'pending','service_payment',jsonb_build_object('payment_id',i.id,'idempotency_key',$8::text,'gateway',i.gateway),$13::uuid
   FROM ins i WHERE NOT EXISTS(SELECT 1 FROM public.financial_transactions f WHERE f.metadata->>'payment_id'=i.id::text)
   RETURNING id
  ), notify AS (
