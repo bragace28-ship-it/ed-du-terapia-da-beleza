@@ -3,6 +3,7 @@
 import { consolidateHistory, validateHistoricalCommand, isInvoicePaymentDescription } from '../functions/api/_lib/historical-import.js';
 import { readFile } from 'node:fs/promises';
 import { payableClassification, validateFixedBillConfirm } from '../functions/api/_lib/fixed-bills.js';
+import { computeHistoryAnalysis } from '../functions/api/_lib/bank-reconciliation.js';
 import { resolve } from 'node:path';
 
 let passed = 0, failed = 0;
@@ -159,6 +160,18 @@ check('comanda importa histórico antes (idempotente)', apiSrc.includes('histori
 const frontSrc=await readFile(new URL('../master/runtime-bank-reconciliation.js',import.meta.url),'utf8');
 check('erro real na tela (não só toast)', frontSrc.includes('state.histError')&&frontSrc.includes('Não guardou:')&&frontSrc.includes('Não cadastrou:'));
 check('confirmação de gravação na tela', frontSrc.includes('Histórico guardado no banco')&&frontSrc.includes('Comanda histórica única gerada e guardada'));
+
+/* Regressão 22/12/2026: comanda histórica "could not determine data
+   type of parameter $9" (jsonb_build_object sem cast) e Consultar
+   histórico R$ 0 com 890 guardadas (paid_at Date -> String quebra mês). */
+check('comanda: params jsonb com cast', apiSrc.includes("${marker}::text,'from',${v.from}::text,'to',${v.to}::text,'sales_count',${v.count}::int"));
+check('API normaliza data do Neon', apiSrc.includes('function isoDate(value)')&&apiSrc.includes('date: isoDate(row.paid_at'));
+const analiseDate=computeHistoryAnalysis([
+ {date:new Date('2026-12-10T12:00:00Z'),amount:1000,classification:'venda',account:'Nubank',description:'Cliente',balance:1000},
+ {date:new Date('2026-11-10T12:00:00Z'),amount:500,classification:'venda',account:'Nubank',description:'Cliente',balance:500},
+ {date:'2026-12-11',amount:-200,classification:'mercado',account:'Nubank',description:'Mercado',balance:800}
+],'2026-12-22');
+check('histórico exibe mês com Date do Neon', eq(analiseDate.current.in,1000)&&eq(analiseDate.current.out,200)&&eq(analiseDate.previous.in,500),JSON.stringify(analiseDate.current));
 console.log(`\nsmoke-historico: ${passed} PASS, ${failed} FAIL`);
 process.exit(failed ? 1 : 0);
 

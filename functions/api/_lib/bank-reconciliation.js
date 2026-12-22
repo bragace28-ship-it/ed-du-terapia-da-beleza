@@ -401,7 +401,8 @@ export function computeHistoryAnalysis(entries, reference) {
   const prevDate = new Date(ref.slice(0, 7) + '-15T12:00:00Z');
   prevDate.setUTCMonth(prevDate.getUTCMonth() - 1);
   const previousMonth = prevDate.toISOString().slice(0, 7);
-  const inMonth = (e, m) => String(e.date).slice(0, 7) === m;
+  const isoDay = v => v instanceof Date ? (isNaN(v)?'':v.toISOString().slice(0,10)) : (String(v||'').match(/^\d{4}-\d{2}-\d{2}/)?.[0] || '');
+  const inMonth = (e, m) => isoDay(e.date).slice(0, 7) === m;
   const totals = list => {
     let entriesIn = 0, entriesOut = 0, transfers = 0;
     for (const e of list) {
@@ -416,17 +417,17 @@ export function computeHistoryAnalysis(entries, reference) {
   const byAccount = BANK_ACCOUNTS.map(account => {
     const list = monthEntries.filter(e => e.account === account);
     const all = entries.filter(e => e.account === account && e.balance !== null && e.balance !== undefined)
-      .sort((a, b) => String(a.date).localeCompare(String(b.date)));
+      .sort((a, b) => isoDay(a.date).localeCompare(isoDay(b.date)));
     return {
       account, ...totals(list),
       last_balance: all.length ? round2(all[all.length - 1].balance) : null,
-      last_balance_date: all.length ? all[all.length - 1].date : null,
+      last_balance_date: all.length ? isoDay(all[all.length - 1].date) : null,
       total_count: entries.filter(e => e.account === account).length
     };
   });
   const byDayMap = new Map();
   for (const e of monthEntries) {
-    const day = String(e.date).slice(0, 10);
+    const day = isoDay(e.date);
     if (!byDayMap.has(day)) byDayMap.set(day, []);
     byDayMap.get(day).push(e);
   }
@@ -434,7 +435,7 @@ export function computeHistoryAnalysis(entries, reference) {
     .map(([date, list]) => ({ date, ...totals(list) }));
   const topExpenses = monthEntries.filter(e => e.amount < 0 && e.classification !== 'transferencia')
     .sort((a, b) => a.amount - b.amount).slice(0, 8)
-    .map(e => ({ date: e.date, description: e.description, amount: round2(-e.amount), account: e.account }));
+    .map(e => ({ date: isoDay(e.date), description: e.description, amount: round2(-e.amount), account: e.account }));
   const byClassification = CLASSIFICATIONS.map(c => {
     const list = monthEntries.filter(e => e.classification === c);
     return { classification: c, label: CLASSIFICATION_LABELS[c], count: list.length, total: round2(list.reduce((s, e) => s + e.amount, 0)) };
