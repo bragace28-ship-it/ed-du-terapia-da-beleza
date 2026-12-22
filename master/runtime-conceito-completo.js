@@ -788,7 +788,7 @@
     if (aura.forming) return '<div class="cc-card"><div class="cc-eyebrow">Aura Capilar</div>' + (isPreview() ? '<p class="cc-preview-note">Pré-visualização do salão — leitura da Aura dela.</p>' : '') + '<div class="cc-aura-flex">' +
       '<div class="cc-ring" style="border:3px dashed #c9a227"><div class="cc-ring-in"><b style="font-size:16px">Aura em<br>formação</b></div></div>' +
       '<div><p style="margin:0;color:#5c4a33">Responda o questionário rápido e descubra a integridade do seu fio.</p></div></div>' +
-      '<button class="cc-btn-gold" onclick="openSheet(\'conceitoAuraForm\')">Responder em 1 minuto</button><button class="cc-btn-gold" onclick="window.EDDU_AURA_V5&&window.EDDU_AURA_V5.open()">Motor Cosmético V5</button></div>';
+      '<button class="cc-btn-gold" onclick="openSheet(\'conceitoAuraForm\')">Responder em 1 minuto</button><button class="cc-btn-gold" onclick="window.EDDU_AURA_V5&&window.EDDU_AURA_V5.open()">🧪 Motor Cosmético V5 — analisar produtos (Novex, INCI, OCR)</button></div>';
     var deg = Math.round(aura.percent * 3.6);
     var trend = aura.factors.filter(function (f) { return f.delta > 0 && /terapia|home care|checklist|guia|tratamento/i.test(f.label || ''); }).reduce(function (s, f) { return s + f.delta; }, 0);
     return '<div class="cc-card"><div class="cc-eyebrow">Aura Capilar</div><div class="cc-aura-flex">' +
@@ -799,7 +799,8 @@
       '<p style="margin:5px 0;color:#5c4a33;font-size:13px">Seu cabelo está mais forte, brilhante e equilibrado.</p>' +
       (trend ? '<div class="cc-up">↗ +' + trend + ' pontos de recuperação (terapia e cuidados)</div>' : '') + '</div></div>' +
       '<details style="margin-top:10px"><summary style="color:#8a6d1f;font-weight:700;font-size:13px;cursor:pointer">Ver diagnóstico completo ›</summary>' +
-      aura.factors.map(function (f) { return '<div class="cc-factor"><span>' + esc(f.label) + '</span><b>' + (f.delta > 0 ? '+' : '') + f.delta + '</b></div>'; }).join('') + '</details></div>';
+      aura.factors.map(function (f) { return '<div class="cc-factor"><span>' + esc(f.label) + '</span><b>' + (f.delta > 0 ? '+' : '') + f.delta + '</b></div>'; }).join('') + '</details>' +
+      '<button class="cc-btn-gold" onclick="window.EDDU_AURA_V5&&window.EDDU_AURA_V5.open()">🧪 Motor Cosmético V5 — analisar produtos (Novex, INCI, OCR)</button></div>';
   }
   function alertsHtml(bundle) {
     return predictiveAlerts(Object.assign({}, bundle, { hasAura: !!(auraQuestionnaire(bundle) && auraQuestionnaire(bundle).answers) })).map(function (a) {
@@ -1011,8 +1012,9 @@
     else if (window.toast) window.toast('Entre ou continue como visitante para agendar.');
   };
   window.EDDU_CONCEITO_NEW_COMMAND = function () {
-    window.__EDDU_COMMAND_DRAFT = { id: null, clientId: '', professionalId: '', appointmentId: '', items: [], coupon: null, couponCode: '', couponId: null };
-    window.__EDDU_COMMAND_MODE = 'form';
+    /* Carlos 22/12: área Comandas abre listando as abertas (layout
+       desenhado); Nova Comanda é o botão visível dentro da lista. */
+    window.__EDDU_COMMAND_MODE = 'list';
     window.__EDDU_COMMAND_FILTER = 'open';
     if (window.openSheet) window.openSheet('command');
   };
@@ -1338,6 +1340,7 @@
       '<button type="button" onclick="openSheet(\'conceitoMarketing\')">Marketing</button>' +
       '<button type="button" onclick="openSheet(\'finance\')">Dinheiro</button></div>' +
       '<div class="cc-dark-card"><div class="cc-eyebrow">Acesso rápido — tudo que já existia</div><div class="cc-quick">' +
+      '<button type="button" onclick="window.EDDU_AURA_V5&&window.EDDU_AURA_V5.open()"><span class="cc-3d">' + icon('sparkle') + '</span>Motor Cosmético V5</button>' +
       '<button type="button" onclick="openSheet(\'receivables\')"><span class="cc-3d">' + icon('money') + '</span>Contas a Receber</button>' +
       '<button type="button" onclick="openSheet(\'documents\')"><span class="cc-3d">' + icon('doc') + '</span>Documentos</button>' +
       '<button type="button" onclick="openSheet(\'serviceCatalog\')"><span class="cc-3d">' + icon('scissors') + '</span>Catálogo</button>' +
@@ -1995,6 +1998,16 @@
     window.views.conceitoMeusProdutos = meusProdutosView;
     window.views.conceitoFavoritos = favoritosView;
     /* Mais sem card Cockpit redundante: o cockpit já é a home. */
+    var priorMore = window.views.more;
+    if (typeof priorMore === 'function' && !priorMore.__edduAuraV5Entry) {
+      var wrappedMore = function () {
+        var html = String(priorMore.apply(this, arguments));
+        if (html.indexOf('EDDU_AURA_V5') >= 0 || isRealClient()) return html;
+        return '<div class="option" onclick="window.EDDU_AURA_V5&&window.EDDU_AURA_V5.open()" style="cursor:pointer"><span><b>🧪 Aura Capilar — Motor Cosmético V5</b><small>Analisar produtos e INCI · Novex Blindagem · foto/OCR de rótulo · 3 indicadores</small></span>›</div>' + html;
+      };
+      wrappedMore.__edduAuraV5Entry = true;
+      window.views.more = wrappedMore;
+    }
     /* Configurações: entrada para trocar o PIN financeiro, se a tela
        existente ainda não trouxer a entrada. */
     var priorSettings = window.views.settings;

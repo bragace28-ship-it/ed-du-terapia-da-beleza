@@ -113,7 +113,10 @@
       .eddu-command-actions .btn{min-height:48px;white-space:normal;line-height:1.2}
       .eddu-command-actions .is-active{outline:2px solid var(--primary,#7620b7);outline-offset:1px}
       .eddu-command-list{display:flex;flex-direction:column;gap:12px;width:100%}
-      .eddu-command-card{display:flex;flex-direction:column;gap:10px;width:100%;box-sizing:border-box;padding:16px;border:1px solid var(--border,#e5e1e8);border-radius:16px;background:var(--card,#fff);box-shadow:0 2px 8px rgba(20,10,30,.05)}
+      .eddu-command-card{display:flex;flex-direction:column;gap:10px;width:100%;box-sizing:border-box;padding:16px;border:1px solid rgba(201,162,39,.55);border-radius:18px;background:linear-gradient(160deg,#fffdf4,#faf3e3 55%,#f3edf8);box-shadow:0 4px 14px rgba(59,26,99,.10)}
+      .eddu-command-avatar{width:48px;height:48px;flex:0 0 48px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:radial-gradient(circle at 32% 28%,#ffe9a8,#d4af37 55%,#9a7b1e);color:#3b1a63;font-weight:900;border:2px solid #fff3c4;overflow:hidden}
+      .eddu-command-avatar img{width:100%;height:100%;object-fit:cover}
+      .eddu-command-new{width:100%;min-height:54px;font-size:16px;font-weight:900;border-radius:16px;background:linear-gradient(135deg,#ffe9a8,#d4af37 55%,#b8912a);color:#3b1a63;border:1px solid #9a7b1e}
       .eddu-command-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
       .eddu-command-client{font-size:16px;font-weight:800;line-height:1.3}
       .eddu-command-total{font-size:20px;font-weight:850;white-space:nowrap}
@@ -162,9 +165,11 @@
     }else if(status==='awaiting_payment'){
       otherActions.push('<button type="button" class="btn" data-eddu-command-action="cancel" data-command-id="'+esc(c.id)+'">Cancelar comanda</button>');
     }
+    const initials=String(client).trim().split(/\s+/).slice(0,2).map(x=>x[0]||'').join('').toUpperCase()||'C';
+    const photo=c.client&&typeof c.client==='object'?(c.client.photo_url||c.client.avatar_url||c.client.photo||''):''; 
     return '<article class="eddu-command-card">'+
       '<p class="eddu-command-section">Cliente</p>'+
-      '<div class="eddu-command-head"><div><div class="eddu-command-client">'+esc(client)+'</div><div class="eddu-command-meta"><span>Comanda '+esc(String(c.id).slice(0,8))+'</span><span>Profissional: '+esc(professional)+'</span></div></div>'+
+      '<div class="eddu-command-head"><div style="display:flex;gap:12px;align-items:center;min-width:0"><span class="eddu-command-avatar">'+(photo?'<img src="'+esc(photo)+'" alt="">':esc(initials))+'</span><div><div class="eddu-command-client">'+esc(client)+'</div><div class="eddu-command-meta"><span>Comanda '+esc(String(c.id).slice(0,8))+'</span><span>Profissional: '+esc(professional)+'</span></div></div></div>'+
       '<span class="eddu-command-status">'+esc(statusLabel(c.status))+'</span></div>'+
       '<p class="eddu-command-section">Itens</p>'+
       '<div class="eddu-command-items">'+(items.length?items.map(i=>'<div class="eddu-command-item"><span>'+esc(i.description)+' × '+esc(i.quantity||1)+'</span><b>'+money(i.total??Number(i.quantity||1)*Number(i.unit_price||0))+'</b></div>').join(''):'<span class="sub">Nenhum item lançado.</span>')+'</div>'+
@@ -190,7 +195,7 @@
     const tab=(key,label,count)=>'<button type="button" class="btn '+(filter===key?'primary is-active':'')+'" data-eddu-command-action="filter-'+key+'" aria-pressed="'+String(filter===key)+'">'+label+' ('+count+')</button>';
     return '<div class="eddu-command-shell"><h2>Comandas</h2><p class="sub">Lançamento, acompanhamento e encaminhamento dos atendimentos para pagamento.</p>'+
       '<div class="eddu-command-actions">'+
-      '<button type="button" class="btn primary" data-eddu-command-action="new">＋ Lançar comanda</button>'+
+      '<button type="button" class="btn primary eddu-command-new" data-eddu-command-action="new">＋ Nova Comanda</button>'+
       tab('open','Comandas em aberto',opened.length)+
       tab('awaiting','Comandas aguardando pagamento',awaiting.length)+
       '</div>'+
