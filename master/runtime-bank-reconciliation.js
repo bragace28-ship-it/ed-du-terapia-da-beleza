@@ -24,7 +24,7 @@ var ACCOUNTS=['Nubank','PagBank','PicPay'];
 var CLASSIFICATIONS=[['venda','Venda/recebimento'],['despesa','Despesa'],['transferencia','Transferência entre contas'],['taxa','Taxa/tarifa'],['rendimento','Rendimento'],['outro','Outro']];
 var state=window.__EDDU_BANK_UI=window.__EDDU_BANK_UI||{
   account:'Todas',reference:new Date().toISOString().slice(0,10),
-  loaded:false,loading:false,error:'',history:null,review:null,historical:null,historicalFiles:null
+  loaded:false,loading:false,error:'',history:null,review:null,historical:null,historicalFiles:null,histResult:'',histError:'',fixedResult:'',fixedError:''
 };
 
 /* ---------- Parser do extrato (puro; espelho de
@@ -477,6 +477,8 @@ function historicalSection(){
         return '<div class="eddu-bank-row warn"><span>'+esc(e.message)+'</span></div>';
       }).join(''):'')
        +fixedBillsSection(h)
+      +(state.histError?'<div class="eddu-bank-error" role="alert"><b>Não guardou:</b> '+esc(state.histError)+'</div>':'')
+      +(state.histResult?'<div class="eddu-bank-empty" role="status"><b>✓ '+esc(state.histResult)+'</b></div>':'')
       +'<div id="edduHistError"></div>'
       +'<button class="btn primary full" onclick="edduHistConfirm()">✓ Sim, guardar o histórico conferido</button>'
       +(h.period?'<button class="btn full" onclick="edduHistCommand()">🧾 Gerar comanda histórica única ('+money(h.totals.sales)+')</button>'
@@ -500,6 +502,8 @@ function fixedBillsSection(h){
       +'</span></div>';
    }).join('')
    +'<button class="btn full" onclick="edduFixedBillsConfirm()">📌 Cadastrar contas fixas confirmadas</button>'
+   +(state.fixedError?'<div class="eddu-bank-error" role="alert"><b>Não cadastrou:</b> '+esc(state.fixedError)+'</div>':'')
+   +(state.fixedResult?'<div class="eddu-bank-empty" role="status"><b>✓ '+esc(state.fixedResult)+'</b></div>':'')
    +'<div id="edduFixedStatus" class="sub" role="status"></div>';
 }
 window.edduFixedBillsConfirm=async function(){
@@ -516,8 +520,13 @@ window.edduFixedBillsConfirm=async function(){
   try{
     var res=await api('/api/bank-reconciliation','POST',{action:'fixed_bills_confirm',confirm:true,bills:chosen});
     var msg='Contas fixas cadastradas: '+res.fixed_bills.created.length+' nova(s), '+res.fixed_bills.existing.length+' já existia(m) — sem duplicar. Alertas de vencimento/variação na central.';
-    var el=$('edduFixedStatus');if(el)el.textContent=msg;toast(msg);
-  }catch(error){toast('Não foi possível cadastrar: '+String(error?.message||error));}
+    state.fixedResult=msg;state.fixedError='';toast(msg);
+    if(typeof window.render==='function')window.render('bankReconciliation');
+  }catch(error){
+    state.fixedError=String(error?.message||error);state.fixedResult='';
+    toast('Não foi possível cadastrar: '+state.fixedError);
+    if(typeof window.render==='function')window.render('bankReconciliation');
+  }
 };
 
 function guessAccount(filename,text){
@@ -609,24 +618,34 @@ window.edduHistConfirm=async function(){
   try{
     var res=await api('/api/bank-reconciliation','POST',Object.assign({action:'historical_import',confirm:true},state.historicalFiles));
     state.historical=res.historical;
-    state.loaded=false;
-    toast('Histórico guardado: '+res.historical.inserted+' nova(s), '+res.historical.duplicates+' duplicidade(s) evitada(s).');
+    state.histResult='Histórico guardado no banco: '+res.historical.inserted+' nova(s), '+res.historical.duplicates+' duplicidade(s) evitada(s). Recarregue a página: continua aqui.';
+    state.histError='';state.loaded=false;
+    toast(state.histResult);
     await load(true);
-  }catch(error){toast('Não foi possível guardar o histórico: '+String(error?.message||error));}
+  }catch(error){
+    state.histError=String(error?.message||error);state.histResult='';
+    toast('Não foi possível guardar o histórico: '+state.histError);
+    if(typeof window.render==='function')window.render('bankReconciliation');
+  }
 };
 window.edduHistCommand=async function(){
   var h=state.historical;
   if(!h||!h.period){toast('Confira o histórico primeiro.');return;}
   try{
-    var res=await api('/api/bank-reconciliation','POST',{
+    var res=await api('/api/bank-reconciliation','POST',Object.assign({
       action:'historical_command',confirm:true,from:h.period.from,to:h.period.to
-    });
+    },state.historicalFiles||{}));
     var c=res.historical_command;
-    toast(c.duplicate
+    state.histResult=c.duplicate
       ?'Comanda histórica deste período já existia ('+money(c.total)+') — não duplicou.'
-      :'Comanda histórica única gerada: '+money(c.total)+' de '+c.count+' recebimento(s). Caixa batendo.');
+      :'Comanda histórica única gerada e guardada: '+money(c.total)+' de '+c.count+' recebimento(s). Caixa batendo.';
+    state.histError='';toast(state.histResult);
     state.loaded=false;await load(true);
-  }catch(error){toast(String(error?.message||error));}
+  }catch(error){
+    state.histError=String(error?.message||error);state.histResult='';
+    toast(state.histError);
+    if(typeof window.render==='function')window.render('bankReconciliation');
+  }
 };
 function bankView(){
   if(!state.loaded&&!state.loading)setTimeout(function(){load(true);},0);
