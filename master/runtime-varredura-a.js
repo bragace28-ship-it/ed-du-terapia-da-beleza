@@ -78,9 +78,11 @@
   }
 
   /* ================= 3. regra do agendamento manual =================
-     Mesma matemática de agenda-availability.js (fitsAt/busyIntervals):
-     expediente do dia, atendimento+descanso ocupando, bloqueio cru,
-     reserva da IA aguardando aprovação segurando o horário. */
+     Carlos (22/12/2026): a equipe atende clientes SIMULTANEAMENTE.
+     Descanso de 15 min é só sugestão para fins de agendamento/encaixe
+     (disponibilidade da IA e sugestões), NUNCA trava editar/aprovar/
+     salvar. Sobreposição e descanso viram aviso; só bloqueio de agenda
+     cadastrado e expediente continuam barrando o manual. */
   function reservationMarker(notes) {
     var m = /\[whatsapp-ia:([a-z-]+)((?:\s+[^\]]*)?)\]/.exec(String(notes || ''));
     if (!m) return null;
@@ -116,11 +118,12 @@
   function checkManualSlot(input) {
     input = input || {};
     var reasons = [];
+    var warnings = [];
     var date = String(input.date || '').slice(0, 10);
     var startMin = minutesOf(input.start);
     var endMin = minutesOf(input.end);
     if (!date || startMin == null || endMin == null || endMin <= startMin) {
-      return { ok: false, reasons: ['Informe data e horários válidos (término depois do início).'] };
+      return { ok: false, reasons: ['Informe data e horários válidos (término depois do início).'], warnings: [] };
     }
     var weekday = new Date(date + 'T12:00:00').getDay();
     var hours = WORKING_HOURS[weekday];
@@ -152,16 +155,15 @@
       if (as == null || ae == null) return;
       var who = apt.client ? ' de ' + apt.client : '';
       if (startMin < ae && endMin > as) {
-        reasons.push(kind === 'reserva-ia'
-          ? 'Esse horário está segurado por uma reserva da IA do WhatsApp aguardando aprovação (' + w.start + '–' + w.end + who + '). Aprove/recuse na fila de aprovações ou escolha outro horário.'
-          : 'Já existe atendimento nesse intervalo (' + w.start + '–' + w.end + who + ').');
+        warnings.push(kind === 'reserva-ia'
+          ? 'Aviso: esse horário tem reserva da IA do WhatsApp aguardando aprovação (' + w.start + '–' + w.end + who + '). Atendimento simultâneo é permitido — salvando mesmo assim.'
+          : 'Aviso: atendimento simultâneo com ' + w.start + '–' + w.end + who + ' — permitido, salvando mesmo assim.');
       } else if (startMin < ae + REST_MINUTES && endMin + REST_MINUTES > as) {
-        reasons.push('Descanso de ' + REST_MINUTES + ' min entre clientes: o atendimento vizinho é ' + w.start + '–' + w.end + who +
-          ', então o próximo só pode começar às ' + pad(Math.floor((ae + REST_MINUTES) / 60)) + ':' + pad((ae + REST_MINUTES) % 60) +
-          ' e o anterior precisa terminar até ' + pad(Math.floor(Math.max(0, as - REST_MINUTES) / 60)) + ':' + pad(Math.max(0, as - REST_MINUTES) % 60) + '.');
+        warnings.push('Sugestão de descanso de ' + REST_MINUTES + ' min entre clientes (vizinho ' + w.start + '–' + w.end + who +
+          ') — é só sugestão de agendamento, não bloqueia salvar.');
       }
     });
-    return { ok: reasons.length === 0, reasons: reasons };
+    return { ok: reasons.length === 0, reasons: reasons, warnings: warnings };
   }
   function showSlotError(reasons) {
     var msg = reasons.join(' ');
@@ -193,6 +195,7 @@
       professionals: rows('professionals')
     });
     if (!check.ok) { showSlotError(check.reasons); return false; }
+    if (check.warnings && check.warnings.length) say('⚠ ' + check.warnings[0]);
     return true;
   }
   /* Captura na window: roda antes do handler de documento do
@@ -227,6 +230,7 @@
           professionals: rows('professionals'), excludeAppointmentId: id
         });
         if (!check.ok) { showSlotError(check.reasons); return; }
+        if (check.warnings && check.warnings.length) say('⚠ ' + check.warnings[0]);
       }
       return priorEdit.apply(this, arguments);
     };

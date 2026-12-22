@@ -245,12 +245,12 @@ function fakeSql(state) {
       return state.decideRows || [];
     }
     if (q.includes('FROM public.appointments a WHERE a.id')) return state.decideRows || state.appointmentRows || [];
+    if (q.includes('UPDATE public.appointments')) return [{ id: 'apt-1', status: 'confirmed', notes: '' }];
+    if (q.includes('FROM public.agenda_blocks')) return state.blockRows || [];
     if (q.includes('FROM public.appointments') && q.includes('starts_at <')) return state.busyRows || [];
-    if (q.includes('FROM public.agenda_blocks')) return [];
     if (q.includes('FROM public.appointment_services aps')) return [];
     if (q.includes('FROM public.appointments WHERE id')) return state.appointmentRows || [];
-    if (q.includes('UPDATE public.appointments')) return [{ id: 'apt-1', status: 'confirmed', notes: '' }];
-    return [];
+        return [];
   };
   sql.calls = calls;
   return sql;
@@ -324,7 +324,7 @@ function calendarAppointment(overrides = {}) {
   };
 }
 
-await checkAsync('aprovação com conflito: erro claro, não aprova por cima', async () => {
+await checkAsync('aprovação simultânea mesmo profissional: aprova (descanso é só sugestão)', async () => {
   const apt = calendarAppointment();
   const sql = fakeSql({
     decideRows: [apt],
@@ -334,10 +334,8 @@ await checkAsync('aprovação com conflito: erro claro, não aprova por cima', a
     }]
   });
   const result = await decideReservation(sql, {}, { appointmentId: 'apt-1', decision: 'approve', decidedBy: 'Carlos' });
-  assert.equal(result.ok, false);
-  assert.equal(result.error, 'SLOT_CONFLICT');
-  assert.ok(result.message.includes('não aprovei por cima'));
-  assert.ok(!sql.calls.some(c => c.q.includes("SET status = 'confirmed'")));
+  assert.equal(result.ok, true);
+  assert.ok(sql.calls.some(c => c.q.includes("SET status = 'confirmed'")));
 });
 
 await checkAsync('aprovação fora do expediente (domingo): erro claro', async () => {

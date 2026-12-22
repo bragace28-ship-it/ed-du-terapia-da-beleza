@@ -92,18 +92,10 @@ async function assertCpfUnique(sql, cpf, excludeId = null) {
   if (dup.length) throw Object.assign(new Error('CPF_ALREADY_EXISTS'), { status: 409,
     message: 'Já existe cliente com esse CPF no cadastro. Abra a ficha existente em vez de duplicar.' });
 }
-const OCCUPYING = ['requested','confirmed','rescheduled','in_progress','completed'];
-async function assertNoDoubleBooking(sql, { professionalId, startsAt, endsAt, status, excludeId = null }) {
-  if (!professionalId || !OCCUPYING.includes(String(status || 'confirmed'))) return;
-  const clash = await sql`SELECT id FROM public.appointments
-    WHERE professional_id = ${professionalId}::uuid
-      AND status = ANY(${OCCUPYING}::text[])
-      AND (${excludeId}::uuid IS NULL OR id <> ${excludeId}::uuid)
-      AND starts_at < ${endsAt}::timestamptz AND ${startsAt}::timestamptz < ends_at
-    LIMIT 1`;
-  if (clash.length) throw Object.assign(new Error('SLOT_CONFLICT'), { status: 409,
-    message: 'Esse profissional já tem atendimento nesse horário. Escolha outro horário ou profissional.' });
-}
+// Carlos (22/12/2026): a equipe atende clientes SIMULTANEAMENTE —
+// sobreposição do mesmo profissional e descanso de 15 min nunca travam
+// salvar/editar; descanso é só sugestão de agendamento/encaixe.
+async function assertNoDoubleBooking() { return; }
 function checkOrigin(request) {
   const origin = request.headers.get('Origin');
   if (!origin) return false;

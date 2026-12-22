@@ -251,29 +251,19 @@ export async function checkReservationApproval(sql, env, { appointmentId, overri
       message: 'Esse horário está fora do expediente (domingo/feriado, antes das 9h ou agenda personalizada). Para aprovar como exceção, confirme com override e escreva o motivo — nada foi confirmado ainda.' };
   }
   const effectiveProfessional = professionalId || appointment.professional_id;
-  const { appointments, blocks } = await loadBusyRows(sql, {
+  const { blocks } = await loadBusyRows(sql, {
     professionalId: effectiveProfessional,
     fromMs: startMs - 12 * 3600_000, toMs: endMs + 12 * 3600_000
   });
-  // Aprovar é a decisão do Carlos: outro pedido ainda 'requested' na fila
-  // não bloqueia (senão Liz 15h nunca aprova por causa da Talita 16h
-  // pendente + descanso). Conflito de verdade é atendimento confirmado/
-  // em andamento/concluído ou bloqueio. Profissional 'a definir' só
-  // bloqueia se TODOS os profissionais estiverem ocupados no horário.
-  const confirmed = appointments.filter(a =>
-    ['confirmed', 'rescheduled', 'in_progress', 'completed'].includes(String(a.status || '').toLowerCase()));
-  let busy = busyIntervals({ appointments: confirmed, blocks, restMinutes: config.restMinutes, excludeAppointmentId: appointmentId });
-  let capacity = 1;
-  if (!effectiveProfessional) {
-    const pros = await loadProfessionals(sql).catch(() => []);
-    capacity = Math.max(1, pros.length);
-    const overlapping = busy.filter(b => startMs < b.end && b.start < endMs + config.restMinutes * 60_000);
-    // Bloqueios globais continuam valendo; atendimentos só contam lotação.
-    const blockBusy = busyIntervals({ appointments: [], blocks, restMinutes: config.restMinutes });
-    busy = overlapping.length >= capacity ? busy : blockBusy;
-  }
-  if (!fitsAt({ startMs, durationMinutes, busy, dayWindow: outsideHours ? null : window, restMinutes: config.restMinutes })) {
-    return { ok: false, error: 'SLOT_CONFLICT', message: 'O horário entrou em conflito com outro compromisso (ou com o descanso entre clientes), então não aprovei por cima. Recuse e peça outro horário à cliente, ou ajuste o evento no Google Agenda.' };
+  // Carlos (22/12/2026): atendem clientes SIMULTANEAMENTE e o descanso
+  // de 15 min é só sugestão para fins de agendamento/encaixe — aprovar
+  // NUNCA trava por sobreposição nem por descanso, nem mesmo do mesmo
+  // profissional. Só bloqueio de agenda cadastrado (folga/reunião)
+  // continua barrando, e só na sobreposição exata, sem expandir descanso.
+  const blockBusy = busyIntervals({ appointments: [], blocks, restMinutes: 0 });
+  const capacity = Number.MAX_SAFE_INTEGER;
+  if (!fitsAt({ startMs, durationMinutes, busy: blockBusy, dayWindow: outsideHours ? null : window, restMinutes: 0 })) {
+    return { ok: false, error: 'SLOT_CONFLICT', message: 'Esse horário está bloqueado na agenda (folga/bloqueio cadastrado), então não aprovei por cima. Desbloqueie ou ajuste o evento no Google Agenda.' };
   }
   return { ok: true, appointment, fromCalendar, outsideHours, overrideReason: outsideHours ? reason : null, config, startMs, endMs, capacity };
 }
@@ -333,20 +323,12 @@ export async function decideReservation(sql, env, { appointmentId, decision, dec
   const updated = await sql`
     WITH lock AS (SELECT pg_advisory_xact_lock(hashtext(${lockKey}))),
     conflict AS (
-      SELECT 1 FROM lock
-      WHERE (SELECT count(*) FROM public.appointments a
-        WHERE a.id <> ${appointmentId}::uuid
-          AND (${appointment.professional_id}::uuid IS NULL
-               OR a.professional_id IS NOT DISTINCT FROM ${appointment.professional_id}::uuid)
-          AND a.status IN ('confirmed','rescheduled','in_progress','completed')
-          AND ${appointment.starts_at}::timestamptz < a.ends_at + ${restInterval}::interval
-          AND a.starts_at < ${appointment.ends_at}::timestamptz + ${restInterval}::interval
-      ) >= ${check.capacity || 1}::int
-      UNION ALL
+      -- Simultâneo permitido (Carlos 22/12/2026): atendimento vizinho e
+      -- descanso nunca travam aprovar; só bloqueio cadastrado, exato.
       SELECT 1 FROM public.agenda_blocks b, lock
       WHERE (b.professional_id IS NULL OR b.professional_id IS NOT DISTINCT FROM ${appointment.professional_id}::uuid)
         AND ${appointment.starts_at}::timestamptz < b.ends_at
-        AND b.starts_at < ${appointment.ends_at}::timestamptz + ${restInterval}::interval
+        AND b.starts_at < ${appointment.ends_at}::timestamptz
     )
     UPDATE public.appointments SET status = 'confirmed', notes = ${notes}
     WHERE id = ${appointmentId} AND status = 'requested'
@@ -355,7 +337,7 @@ export async function decideReservation(sql, env, { appointmentId, decision, dec
   if (!updated.length) {
     const [nowRow] = await sql`SELECT status FROM public.appointments WHERE id = ${appointmentId} LIMIT 1`;
     if (nowRow && nowRow.status !== 'requested') return { ok: false, error: 'STATE_CHANGED', message: 'A reserva mudou de estado; atualize a fila.' };
-    return { ok: false, error: 'SLOT_CONFLICT', message: 'O horário entrou em conflito com outro compromisso (ou com o descanso entre clientes), então não aprovei por cima.' };
+    return { ok: false, error: 'SLOT_CONFLICT', message: 'Esse horário está bloqueado na agenda (folga/bloqueio cadastrado), então não aprovei por cima.' };
   }
 
   const serviceRows = await sql`SELECT s.name FROM public.appointment_services aps
