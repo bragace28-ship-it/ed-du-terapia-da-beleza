@@ -118,7 +118,7 @@ function headerCard(p,state){
    ?'Cobrança manual pelo '+esc(spec.bank)+', sem gateway automático: abra o app do banco, gere o link de pagamento, volte e cole aqui. O ED & DU envia ao cliente (WhatsApp e/ou área do cliente) e você confirma na mão quando o valor cair.'
    :isPresentialKind(state.kind)?'Cobrança presencial pelo '+esc(spec.bank)+' ('+(state.kind==='pagbank_maquininha'?'maquininha física':'Tap por aproximação')+'), sem link: cobre a cliente na hora e confirme o recebimento abaixo.'
    :'Pagamento em espécie no balcão, com confirmação manual registrada. Sem taxa.')+'</p>'+pixZero+
-  '<div class="card"><div class="row"><span>Comanda</span><b>'+esc(String(p.commandId).slice(0,8))+'</b></div>'+
+  '<div class="card"><div class="row"><span>Comanda</span><b>'+esc('Comanda #'+String(p.commandId).replace(/-/g,'').slice(-4).toUpperCase())+'</b></div>'+
   '<div class="row"><span>Cliente</span><b>'+esc(p.client?.name||'Cliente')+'</b></div>'+
   '<div class="row"><span>Total cobrado</span><b>'+money(p.amount)+'</b></div>'+
   '<div class="row"><span>Forma</span><b>'+esc(methodLabelOf(state))+'</b></div>'+feeRow+

@@ -30,7 +30,10 @@
   const refresh=()=>{if(typeof window.render==='function')window.render('command');else window.openSheet?.('command');};
   const statusLabel=s=>({open:'Aberta',awaiting_payment:'Aguardando gateway',payment_pending:'Aguardando pagamento',paid:'Paga',closed:'Finalizada',cancelled:'Cancelada',refunded:'Estornada'})[String(s||'open').toLowerCase()]||s||'Aberta';
   const activeCommands=()=> (Array.isArray(window.state?.commands)?window.state.commands:rows('commands')).map(c=>({...c,items:rows('commandItems').filter(i=>i.command_id===c.id),client:rows('clients').find(x=>x.id===c.client_id)||c.client,professional:rows('professionals').find(x=>x.id===c.professional_id)||c.professional}));
-  const totals=d=>{const subtotal=d.items.reduce((n,x)=>n+Number(x.total||0),0);let discount=Number(d.existingDiscount||0);if(d.coupon){const v=Number(d.coupon.value||0),type=String(d.coupon.type||'').toLowerCase();if(['percent','percentage','percentual','porcentagem'].includes(type))discount=subtotal*v/100;else if(type==='service'){const match=d.items.find(i=>i.service_id&&d.coupon.service_id&&i.service_id===d.coupon.service_id);const itemTotal=match?Number(match.total||0):0;discount=v>0?Math.min(v,itemTotal):itemTotal;}else discount=v;}discount=Math.min(subtotal,Math.max(0,discount));return {subtotal,discount,total:Math.max(0,subtotal-discount)};};
+  const parseManualDiscount=r=>{const m=/^manual\|(percent|fixed)\|([0-9]+(?:\.[0-9]+)?)\|(.*)$/.exec(String(r||''));return m?{type:m[1],value:Number(m[2]),reason:m[3]||''}:null;};
+  const discountLabel=c=>{const m=parseManualDiscount(c.discount_reason);if(m)return (m.type==='percent'?String(m.value).replace('.',',')+'%':'personalizado')+(m.reason?' · '+m.reason:'');return c.discount_reason||'';};
+  const friendlyCommand=c=>{const d=c.created_at?new Date(c.created_at):null;const when=d&&!isNaN(d)?d.toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'}):'';return 'Comanda '+(when?when+' · ':'')+'#'+String(c.id||'').replace(/-/g,'').slice(-4).toUpperCase();};
+  const totals=d=>{const subtotal=d.items.reduce((n,x)=>n+Number(x.total||0),0);let discount=Number(d.existingDiscount||0);if(d.manualDiscount){const v=Number(d.manualDiscount.value||0);discount=d.manualDiscount.type==='percent'?subtotal*Math.min(100,Math.max(0,v))/100:v;}else if(d.coupon){const v=Number(d.coupon.value||0),type=String(d.coupon.type||'').toLowerCase();if(['percent','percentage','percentual','porcentagem'].includes(type))discount=subtotal*v/100;else if(type==='service'){const match=d.items.find(i=>i.service_id&&d.coupon.service_id&&i.service_id===d.coupon.service_id);const itemTotal=match?Number(match.total||0):0;discount=v>0?Math.min(v,itemTotal):itemTotal;}else discount=v;}discount=Math.min(subtotal,Math.max(0,discount));return {subtotal,discount,total:Math.max(0,subtotal-discount)};};
   /* Auditoria 21/12: cupom e estoque com livro-razão no Neon.
      Consumo/estorno do cupom fica em coupons.metadata.consumptions
      (um lançamento por comanda: consumed/refunded), então salvar de
@@ -99,11 +102,12 @@
       if(!saved?.id||Number(saved.stock)!==next)throw new Error('O Neon não confirmou a baixa de estoque de "'+product.name+'". Confira Produtos & Estoque.');
     }
   }
-  function draftNew(){window.__EDDU_COMMAND_DRAFT={id:null,clientId:'',professionalId:'',appointmentId:'',items:[],coupon:null,couponCode:'',couponId:null};window.__EDDU_COMMAND_MODE='form';refresh();}
-  function draftFromCommand(c){const savedCoupon=rows('coupons').find(x=>String(x.code||'').trim().toUpperCase()===String(c.discount_reason||'').trim().toUpperCase());window.__EDDU_COMMAND_DRAFT={id:c.id,clientId:c.client_id||'',professionalId:c.professional_id||'',appointmentId:c.appointment_id||'',items:c.items.map(i=>({id:i.id,item_type:i.item_type,service_id:i.service_id,product_id:i.product_id,description:i.description,quantity:Number(i.quantity||1),unit_price:Number(i.unit_price||0),total:Number(i.total??Number(i.quantity||1)*Number(i.unit_price||0)),professional_id:i.professional_id||c.professional_id,unit_cost:Number(i.unit_cost||0),commission_percent:Number(i.commission_percent||0)})),coupon:savedCoupon?{id:savedCoupon.id,code:savedCoupon.code,type:savedCoupon.type,value:Number(savedCoupon.value),service_id:savedCoupon.service_id||null}:null,couponCode:c.discount_reason||'',couponId:null,existingDiscount:Number(c.discount||0)};window.__EDDU_COMMAND_MODE='form';window.state.activeCommandId=c.id;refresh();}
+  function draftNew(){window.__EDDU_COMMAND_DRAFT={id:null,clientId:'',professionalId:'',appointmentId:'',items:[],coupon:null,couponCode:'',couponId:null,manualDiscount:null};window.__EDDU_COMMAND_MODE='form';refresh();}
+  function draftFromCommand(c){const savedCoupon=rows('coupons').find(x=>String(x.code||'').trim().toUpperCase()===String(c.discount_reason||'').trim().toUpperCase());window.__EDDU_COMMAND_DRAFT={id:c.id,clientId:c.client_id||'',professionalId:c.professional_id||'',appointmentId:c.appointment_id||'',items:c.items.map(i=>({id:i.id,item_type:i.item_type,service_id:i.service_id,product_id:i.product_id,description:i.description,quantity:Number(i.quantity||1),unit_price:Number(i.unit_price||0),total:Number(i.total??Number(i.quantity||1)*Number(i.unit_price||0)),professional_id:i.professional_id||c.professional_id,unit_cost:Number(i.unit_cost||0),commission_percent:Number(i.commission_percent||0)})),coupon:savedCoupon?{id:savedCoupon.id,code:savedCoupon.code,type:savedCoupon.type,value:Number(savedCoupon.value),service_id:savedCoupon.service_id||null}:null,couponCode:savedCoupon?c.discount_reason:'',couponId:null,manualDiscount:parseManualDiscount(c.discount_reason),existingDiscount:parseManualDiscount(c.discount_reason)?0:Number(c.discount||0)};window.__EDDU_COMMAND_MODE='form';window.state.activeCommandId=c.id;refresh();}
   function options(list,placeholder,selected){return '<option value="">'+esc(placeholder)+'</option>'+list.map(x=>'<option value="'+esc(x.id)+'" '+(x.id===selected?'selected':'')+'>'+esc(x.name)+'</option>').join('');}
   function itemOptions(){return rows('services').filter(x=>x.active!==false).map(x=>'<option value="service:'+esc(x.id)+'">Serviço · '+esc(x.name)+' — '+money(x.price_base??x.price??0)+'</option>').join('')+rows('products').filter(x=>x.active!==false).map(x=>'<option value="product:'+esc(x.id)+'">Produto · '+esc(x.name)+' — '+money(x.sale_price??x.price??0)+'</option>').join('');}
   function itemPrice(kind,item){return Number(kind==='product'?(item.sale_price??item.price??0):(item.price_base??item.price??0));}
+  function syncForm(){const d=window.__EDDU_COMMAND_DRAFT;if(!d)return d;const c=$('edduCommandClient'),pr=$('edduCommandProfessional'),a=$('edduCommandAppointment');if(c)d.clientId=c.value;if(pr)d.professionalId=pr.value;if(a)d.appointmentId=a.value||null;return d;}
   function ensureCommandStyles(){
     if(document.getElementById('eddu-command-layout-v2'))return;
     const style=document.createElement('style');style.id='eddu-command-layout-v2';
@@ -169,13 +173,13 @@
     const photo=c.client&&typeof c.client==='object'?(c.client.photo_url||c.client.avatar_url||c.client.photo||''):''; 
     return '<article class="eddu-command-card">'+
       '<p class="eddu-command-section">Cliente</p>'+
-      '<div class="eddu-command-head"><div style="display:flex;gap:12px;align-items:center;min-width:0"><span class="eddu-command-avatar">'+(photo?'<img src="'+esc(photo)+'" alt="">':esc(initials))+'</span><div><div class="eddu-command-client">'+esc(client)+'</div><div class="eddu-command-meta"><span>Comanda '+esc(String(c.id).slice(0,8))+'</span><span>Profissional: '+esc(professional)+'</span></div></div></div>'+
+      '<div class="eddu-command-head"><div style="display:flex;gap:12px;align-items:center;min-width:0"><span class="eddu-command-avatar">'+(photo?'<img src="'+esc(photo)+'" alt="">':esc(initials))+'</span><div><div class="eddu-command-client">'+esc(client)+'</div><div class="eddu-command-meta"><span>'+esc(friendlyCommand(c))+'</span><span>Profissional: '+esc(professional)+'</span></div></div></div>'+
       '<span class="eddu-command-status">'+esc(statusLabel(c.status))+'</span></div>'+
       '<p class="eddu-command-section">Itens</p>'+
       '<div class="eddu-command-items">'+(items.length?items.map(i=>'<div class="eddu-command-item"><span>'+esc(i.description)+' × '+esc(i.quantity||1)+'</span><b>'+money(i.total??Number(i.quantity||1)*Number(i.unit_price||0))+'</b></div>').join(''):'<span class="sub">Nenhum item lançado.</span>')+'</div>'+
       '<p class="eddu-command-section">Total</p>'+
       (Number(c.subtotal||0)>0&&Number(c.discount||0)>0?'<div class="eddu-command-item"><span>Subtotal</span><b>'+money(c.subtotal)+'</b></div>':'')+
-      (Number(c.discount||0)>0?'<div class="eddu-command-item"><span>Desconto '+esc(c.discount_reason||'')+'</span><b>− '+money(c.discount)+'</b></div>':'')+
+      (Number(c.discount||0)>0?'<div class="eddu-command-item"><span>Desconto '+esc(discountLabel(c))+'</span><b>− '+money(c.discount)+'</b></div>':'')+
       '<div class="eddu-command-head"><span><b>Total da comanda</b></span><span class="eddu-command-total">'+money(total)+'</span></div>'+
       '<p class="eddu-command-section">Pagamento</p>'+
       '<div class="eddu-command-paybox">'+payActions.join('')+'</div>'+
@@ -214,11 +218,13 @@
     const appointmentOptions=appointments.map(a=>{const c=clients.find(x=>x.id===a.client_id),p=professionals.find(x=>x.id===a.professional_id);return '<option value="'+esc(a.id)+'" data-client="'+esc(a.client_id||('agenda:'+a.id))+'" data-professional="'+esc(a.professional_id||'')+'" '+(d.appointmentId===a.id?'selected':'')+'>'+esc((c?.name||agendaName(a)||'Cliente')+' · '+(p?.name||'Profissional a definir')+' · '+new Date(a.starts_at).toLocaleString('pt-BR'))+'</option>';}).join('');
     const itemRows=d.items.map((i,n)=>'<div class="row" style="padding:8px 0;border-bottom:1px solid #eee"><span>'+esc(i.description)+'<small style="display:block">'+esc(i.quantity)+' × '+money(i.unit_price)+'</small></span><b>'+money(i.total)+'</b><button type="button" class="btn" data-eddu-command-action="remove-item" data-item-index="'+n+'">Remover</button></div>').join('');
     return '<div class="eddu-command-shell eddu-command-form"'+(window.__EDDU_COMMAND_LOADING?' aria-busy="true" style="pointer-events:none;opacity:.65"':'')+'><h2>'+(d.id?'Editar comanda':'Lançar nova comanda')+'</h2><p class="sub">Selecione o cliente e profissional e adicione quantos serviços e produtos forem necessários.</p>'+(window.__EDDU_COMMAND_LOADING?'<p role="status" class="sub">Carregando cadastros do Neon...</p>':'')+'<div id="edduCommandError" role="alert" style="display:none;color:#b42318;margin:10px 0"></div>'+
-       '<p class="eddu-command-section">1 · Cliente</p><label>Vincular agendamento (opcional)</label><select id="edduCommandAppointment"><option value="">Sem agendamento</option>'+appointmentOptions+'</select>'+
+       '<p class="eddu-command-section">1 · Cliente</p><label>Vincular agendamento (opcional)</label><select id="edduCommandAppointment" onchange="window.edduPrefillCommandFromAppointment(this)"><option value="">Sem agendamento</option>'+appointmentOptions+'</select>'+
       '<label>Cliente *</label><select id="edduCommandClient">'+options(allClients,'Selecione o cliente',d.clientId)+'</select>'+
       '<label>Profissional *</label><select id="edduCommandProfessional">'+options(professionals,'Selecione o profissional',d.professionalId)+'</select>'+
        '<p class="eddu-command-section">2 · Itens</p><div class="card"><b>Serviços e produtos</b><label>Adicionar item</label><select id="edduCommandItem"><option value="">Selecione serviço ou produto</option>'+itemOptions()+'</select><div class="row"><div style="flex:1"><label>Quantidade</label><input id="edduCommandQty" type="number" min="1" step="1" value="1"></div><div style="flex:1;align-self:end"><button type="button" class="btn primary full" data-eddu-command-action="add-draft-item">＋ Adicionar item</button></div></div>'+
-      (itemRows||'<p class="sub">Nenhum serviço ou produto adicionado.</p>')+'</div>'+
+      (itemRows||'<p class="sub">Nenhum serviço ou produto adicionado.</p>')+
+      '<div style="border-top:1px solid #eee;padding-top:10px"><b>Serviço personalizado</b><label>Nome do serviço</label><input id="edduCustomName" placeholder="Ex.: Tratamento especial"><div class="row"><div style="flex:1"><label>Preço (R$)</label><input id="edduCustomPrice" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0,00"></div><div style="flex:1;align-self:end"><button type="button" class="btn full" data-eddu-command-action="add-custom-item">＋ Adicionar personalizado</button></div></div></div></div>'+
+      '<div class="card"><b>Desconto personalizado</b>'+(d.manualDiscount?'<p>Aplicado: <b>'+esc(d.manualDiscount.type==='percent'?String(d.manualDiscount.value).replace('.',',')+'%':money(d.manualDiscount.value))+'</b>'+(d.manualDiscount.reason?' · '+esc(d.manualDiscount.reason):'')+' · − '+money(sum.discount)+' <button type="button" class="btn" data-eddu-command-action="remove-manual-discount">Remover desconto</button></p>':'<div class="row"><div style="flex:1"><label>Tipo</label><select id="edduDiscountType"><option value="percent">Percentual (%)</option><option value="fixed">Valor (R$)</option></select></div><div style="flex:1"><label>Desconto</label><input id="edduDiscountValue" type="number" min="0" step="0.01" inputmode="decimal" placeholder="Ex.: 10"></div></div><label>Motivo</label><input id="edduDiscountReason" placeholder="Ex.: cliente fiel"><button type="button" class="btn" data-eddu-command-action="manual-discount">Aplicar desconto</button>')+'</div>'+
       '<div class="card"><b>Cupom de desconto</b><div class="row"><div style="flex:1"><input id="edduCommandCoupon" value="'+esc(d.couponCode||'')+'" placeholder="Digite o código do cupom"></div><button type="button" class="btn" data-eddu-command-action="coupon">Aplicar</button></div>'+
       (d.coupon?'<p>Aplicado: <b>'+esc(d.coupon.code)+'</b> · − '+money(sum.discount)+' <button type="button" class="btn" data-eddu-command-action="remove-coupon">Remover cupom</button></p>':'<p class="sub">O desconto será validado com os cupons ativos cadastrados no Neon.</p>')+'</div>'+
        '<p class="eddu-command-section">3 · Total</p><div class="card"><div class="row"><span>Subtotal</span><b>'+money(sum.subtotal)+'</b></div><div class="row"><span>Desconto</span><b>− '+money(sum.discount)+'</b></div><div class="row"><b>Total da comanda</b><b>'+money(sum.total)+'</b></div></div>'+
@@ -226,7 +232,7 @@
   }
   window.views=window.views||{};
   window.views.command=function(){return window.__EDDU_COMMAND_MODE==='form'?renderForm():renderList();};
-  window.edduPrefillCommandFromAppointment=function(sel){const o=sel?.selectedOptions?.[0],d=window.__EDDU_COMMAND_DRAFT;if(!o?.value||!d)return;d.appointmentId=o.value;d.clientId=o.dataset.client||d.clientId;d.professionalId=o.dataset.professional||d.professionalId;refresh();};
+  window.edduPrefillCommandFromAppointment=function(sel){const o=sel?.selectedOptions?.[0],d=window.__EDDU_COMMAND_DRAFT;if(!o?.value||!d)return;d.appointmentId=o.value;d.clientId=o.dataset.client||d.clientId;d.professionalId=o.dataset.professional||'';refresh();};
   window.edduCreateCommandFromAppointment=function(appointment,items){
     window.__EDDU_COMMAND_DRAFT={id:null,clientId:appointment.client_id||'',professionalId:appointment.professional_id||'',appointmentId:appointment.id||'',items:Array.isArray(items)?items:[],coupon:null,couponCode:'',couponId:null};
     window.__EDDU_COMMAND_MODE='form';
@@ -247,7 +253,7 @@
   }
   async function saveDraft(){
     const d=window.__EDDU_COMMAND_DRAFT;if(!d)throw new Error('Rascunho da comanda não encontrado.');
-    d.clientId=$('edduCommandClient')?.value||d.clientId;d.professionalId=$('edduCommandProfessional')?.value||d.professionalId;d.appointmentId=$('edduCommandAppointment')?.value||null;
+    syncForm();
     if(!UUID.test(d.professionalId))throw new Error('Selecione o profissional cadastrado no Neon.');
     if(!d.items.length)throw new Error('Adicione pelo menos um serviço ou produto.');
     const db=await api(),professional=rows('professionals').find(x=>x.id===d.professionalId);
@@ -265,7 +271,7 @@
     if(!d.id&&d.appointmentId){const linked=rows('commands').find(c=>c.appointment_id===d.appointmentId&&!terminal.includes(String(c.status||'').toLowerCase()));if(linked)d.id=linked.id;}
     const previousCommand=d.id?rows('commands').find(c=>c.id===d.id):null;
     const previousItems=d.id?rows('commandItems').filter(i=>i.command_id===d.id):[];
-    const previousCouponCode=previousCommand?.discount_reason||null;
+    const previousCouponCode=previousCommand&&!parseManualDiscount(previousCommand.discount_reason)?previousCommand.discount_reason||null:null;
     if(d.coupon?.code){
       /* Valida no servidor (leitura fresca), não no cache da tela.
          Editando a mesma comanda com o mesmo cupom, o consumo já é
@@ -285,7 +291,7 @@
          throw new Error('Estoque insuficiente de "'+product.name+'": há '+(Number(product.stock||0)+(before.get(pid)||0))+' un. disponíveis para esta comanda e ela pede '+qty+' un.');}}
     const sum=totals(d);
     if(!(sum.total>=0)||sum.subtotal<=0)throw new Error('O total da comanda precisa ser maior que zero.');
-    const payload={client_id:d.clientId,professional_id:d.professionalId,appointment_id:d.appointmentId||null,subtotal:sum.subtotal,total:sum.total,discount:sum.discount,discount_reason:d.coupon?.code||(sum.discount>0?d.couponCode||null:null),items:d.items.map(item=>({item_type:item.item_type,service_id:item.service_id||null,product_id:item.product_id||null,description:item.description,quantity:Number(item.quantity||1),unit_price:Number(item.unit_price||0),total:Number(item.total??Number(item.quantity||1)*Number(item.unit_price||0)),unit_cost:Number(item.unit_cost||0),commission_percent:Number(item.commission_percent??professional?.commission_rate??0)}))};
+    const payload={client_id:d.clientId,professional_id:d.professionalId,appointment_id:d.appointmentId||null,subtotal:sum.subtotal,total:sum.total,discount:sum.discount,discount_reason:d.manualDiscount&&sum.discount>0?('manual|'+d.manualDiscount.type+'|'+Number(d.manualDiscount.value)+'|'+String(d.manualDiscount.reason||'').replace(/\|/g,' ').slice(0,100)):(d.coupon?.code||null),items:d.items.map(item=>({item_type:item.item_type,service_id:item.service_id||null,product_id:item.product_id||null,description:item.description,quantity:Number(item.quantity||1),unit_price:Number(item.unit_price||0),total:Number(item.total??Number(item.quantity||1)*Number(item.unit_price||0)),unit_cost:Number(item.unit_cost||0),commission_percent:Number(item.commission_percent??professional?.commission_rate??0)}))};
     const result=await saveCommandTransaction(payload,d.id),command=result.command,saved=result.items;
     data().commandItems=[...rows('commandItems').filter(x=>x.command_id!==command.id),...saved];
     data().commands=[command,...rows('commands').filter(x=>x.id!==command.id)];
@@ -303,9 +309,9 @@
     catch(e){postErrors.push(String(e?.message||e));}
     if(postErrors.length)throw new Error('Comanda gravada no Neon, mas: '+postErrors.join(' '));
     window.__EDDU_COMMAND_DRAFT=null;window.__EDDU_COMMAND_MODE='list';
-    window.toast?.(d.id?'Comanda atualizada no Neon com todos os itens.':'Comanda e todos os itens gravados no Neon.');
+    window.toast?.(d.id?'Comanda atualizada no Neon com todos os itens.':'Comanda e todos os itens gravados no Neon.');window.__EDDU_LAST_COMMAND_SAVE={commandId:command.id,total:sum.total};
     try{await window.EDDU_NEON_SYNC?.();}catch(e){console.error('[EDDU] command post-save sync failed',e);}
-    refresh();
+    refresh();return command;
   }
   window.edduSaveCommandDraft=saveDraft;
   window.edduOpenCommandForEdit=function(id){const command=activeCommands().find(c=>c.id===id);if(!command)throw new Error('Comanda salva não encontrada no Neon.');draftFromCommand(command);};
@@ -315,7 +321,7 @@
     d.clientId=$('edduCommandClient')?.value||d.clientId;
     const db=await api();
     const c=assertCouponUsable(await freshCoupon(db,code),d.items,d.clientId);
-    d.coupon={id:c.id,code:c.code,type:c.type,value:Number(c.value),service_id:c.service_id||null};d.couponCode=c.code;d.existingDiscount=0;refresh();
+    syncForm();d.coupon={id:c.id,code:c.code,type:c.type,value:Number(c.value),service_id:c.service_id||null};d.couponCode=c.code;d.existingDiscount=0;d.manualDiscount=null;refresh();
   }
   async function closeCommand(id){
     const c=activeCommands().find(x=>x.id===id);
@@ -340,7 +346,7 @@
     if(!saved?.id||String(saved.status||'').toLowerCase()!=='cancelled')throw new Error('O Neon não confirmou o cancelamento da comanda.');
     data().commands=[saved,...rows('commands').filter(x=>x.id!==id)];window.state=window.state||{};window.state.commands=data().commands;
     const postErrors=[];
-    try{if(saved.discount_reason)await refundCoupon(db,saved.discount_reason,id);}catch(e){postErrors.push(String(e?.message||e));}
+    try{if(saved.discount_reason&&!parseManualDiscount(saved.discount_reason))await refundCoupon(db,saved.discount_reason,id);}catch(e){postErrors.push(String(e?.message||e));}
     try{await adjustStockForSale(db,rows('commandItems').filter(i=>i.command_id===id),[]);}catch(e){postErrors.push(String(e?.message||e));}
     try{await window.EDDU_NEON_SYNC?.();}catch(syncError){console.error('[EDDU] command cancellation refresh failed',syncError);}
     if(postErrors.length)throw new Error('Comanda cancelada no Neon, mas: '+postErrors.join(' '));
@@ -354,7 +360,7 @@
     if(String(c.status||'open').toLowerCase()!=='open')throw new Error('Só é possível excluir definitivamente comandas ainda não enviadas para pagamento. Para pagamentos pendentes, use o cancelamento.');
     const db=await api(),items=rows('commandItems').filter(x=>x.command_id===id);
     const commandRow=rows('commands').find(x=>x.id===id);
-    if(commandRow?.discount_reason)await refundCoupon(db,commandRow.discount_reason,id);
+    if(commandRow?.discount_reason&&!parseManualDiscount(commandRow.discount_reason))await refundCoupon(db,commandRow.discount_reason,id);
     await adjustStockForSale(db,items,[]);
     for(const item of items)await db.delete('command_items',item.id);
     await db.delete('commands',id);
@@ -394,16 +400,19 @@
       else if(action==='edit'){const c=activeCommands().find(x=>x.id===id);if(!c)throw new Error('Comanda não encontrada.');draftFromCommand(c);}
       else if(action==='close'){if(!confirm('Fechar o atendimento e mover a comanda para aguardando pagamento?'))return;await closeCommand(id);}
       else if(action==='add-draft-item'){
-        const d=window.__EDDU_COMMAND_DRAFT,raw=$('edduCommandItem')?.value,qty=Number($('edduCommandQty')?.value||1);if(!raw)throw new Error('Selecione um serviço ou produto.');if(!Number.isInteger(qty)||qty<1)throw new Error('Quantidade inválida.');
+        const d=syncForm(),raw=$('edduCommandItem')?.value,qty=Number($('edduCommandQty')?.value||1);if(!raw)throw new Error('Selecione um serviço ou produto.');if(!Number.isInteger(qty)||qty<1)throw new Error('Quantidade inválida.');
         const [kind,itemId]=raw.split(':'),item=(kind==='product'?rows('products'):rows('services')).find(x=>x.id===itemId);if(!item)throw new Error('Item não encontrado no Neon.');
         const unit=itemPrice(kind,item);if(!Number.isFinite(unit)||unit<0)throw new Error('Preço inválido.');
         d.items.push({item_type:kind,service_id:kind==='service'?itemId:null,product_id:kind==='product'?itemId:null,description:item.name,quantity:qty,unit_price:unit,total:unit*qty,unit_cost:Number(item.service_cost??item.cost_price??0)});
         refresh();
-      }else if(action==='remove-item'){const d=window.__EDDU_COMMAND_DRAFT;d.items.splice(Number(b.dataset.itemIndex),1);refresh();}
+      }else if(action==='add-custom-item'){const d=syncForm(),name=String($('edduCustomName')?.value||'').trim(),price=Number(String($('edduCustomPrice')?.value||'').replace(',','.'));if(!name)throw new Error('Escreva o nome do serviço personalizado.');if(!Number.isFinite(price)||price<0)throw new Error('Informe um preço válido para o serviço personalizado.');d.items.push({item_type:'service',service_id:null,product_id:null,description:name,quantity:1,unit_price:price,total:price,unit_cost:0});refresh();}
+      else if(action==='manual-discount'){const d=syncForm(),type=$('edduDiscountType')?.value||'percent',value=Number(String($('edduDiscountValue')?.value||'').replace(',','.')),reason=String($('edduDiscountReason')?.value||'').trim();if(!Number.isFinite(value)||value<=0)throw new Error('Informe o desconto maior que zero.');if(type==='percent'&&value>100)throw new Error('Desconto percentual máximo: 100%.');if(!reason)throw new Error('Escreva o motivo do desconto.');d.manualDiscount={type,value,reason};d.coupon=null;d.couponCode='';d.existingDiscount=0;refresh();}
+      else if(action==='remove-manual-discount'){const d=syncForm();d.manualDiscount=null;refresh();}
+      else if(action==='remove-item'){const d=syncForm();d.items.splice(Number(b.dataset.itemIndex),1);refresh();}
       else if(action==='coupon')await applyCoupon();
-      else if(action==='remove-coupon'){const d=window.__EDDU_COMMAND_DRAFT;d.coupon=null;d.couponCode='';d.existingDiscount=0;refresh();}
+      else if(action==='remove-coupon'){const d=syncForm();d.coupon=null;d.couponCode='';d.existingDiscount=0;refresh();}
       else if(action==='save-and-pay'){
-        await saveDraft();
+        const savedCommand=await saveDraft();if(Number(window.__EDDU_LAST_COMMAND_SAVE?.total||0)<=0){const db=await api();await db.update('commands',savedCommand.id,{status:'closed'});window.toast?.('Comanda com desconto total finalizada — sem cobrança.');refresh();return;}
         const savedId=window.state?.activeCommandId||window.__EDDU_LAST_COMMAND_SAVE?.commandId;
         if(!savedId)throw new Error('A comanda foi salva, mas o Neon não confirmou o identificador para pagamento.');
         await window.EDDU_NEON_SYNC?.();
@@ -421,5 +430,5 @@
   window.addEventListener('eddu-neon-sync-complete',()=>{const shade=$('shade'),view=$('view');if(shade?.classList.contains('show')&&view?.querySelector('h2')?.textContent?.includes('Central de Comandas'))refresh();});
   window.addEventListener('eddu-neon-data-changed',e=>{if(!['clients','professionals','services','products','commands','command_items','coupons'].includes(e.detail?.entity))return;const shade=$('shade'),view=$('view');if(shade?.classList.contains('show')&&view?.querySelector('h2')?.textContent?.includes('Central de Comandas')&&window.__EDDU_COMMAND_MODE!=='form')refresh();});
   window.EDDU_COMMANDS_RUNTIME_READY=true;
-  window.EDDU_COMMAND_COUPON_STOCK={assertCouponUsable,productQuantities,couponLedger,totals};
+  window.EDDU_COMMAND_COUPON_STOCK={assertCouponUsable,productQuantities,couponLedger,totals,parseManualDiscount,discountLabel,friendlyCommand};
 })();
