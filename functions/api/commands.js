@@ -27,6 +27,7 @@ let customItemReady=null;
 async function ensureCustomServiceItem(sql){
  if(!customItemReady){
   customItemReady=(async()=>{
+   await sql`ALTER TABLE public.command_items ADD COLUMN IF NOT EXISTS size text`;
    const rows=await sql`SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint
      WHERE conname='command_items_check'
        AND conrelid='public.command_items'::regclass`;

@@ -4,6 +4,7 @@
 -- aplica esta correção de forma idempotente em runtime
 -- (ensureCustomServiceItem em functions/api/commands.js); este arquivo é o
 -- registro da migração. Produto continua exigindo product_id (estoque).
+ALTER TABLE public.command_items ADD COLUMN IF NOT EXISTS size text;
 ALTER TABLE public.command_items DROP CONSTRAINT IF EXISTS command_items_check;
 ALTER TABLE public.command_items ADD CONSTRAINT command_items_check
   CHECK (((item_type = 'service' AND product_id IS NULL)
