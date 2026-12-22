@@ -106,7 +106,7 @@ ok(reservations.indexOf("status = 'confirmed'") < reservations.indexOf('mirrorAp
   'confirma no Neon antes do espelho Google');
 ok(reservations.includes('needs_override') && reservations.includes('fora_expediente'), 'exceção domingo/7h registrada');
 const entity = await readFile(new URL('../functions/api/data/[entity].js', import.meta.url), 'utf8');
-ok(entity.includes('SLOT_CONFLICT') && entity.includes('assertNoDoubleBooking'), 'double-booking servidor agenda manual');
+ok(entity.includes('SIMULTANEAMENTE') && entity.includes('assertNoDoubleBooking'), 'simultâneo permitido no servidor (descanso só sugestão)');
 ok(entity.includes('emailVerified') && entity.includes('DELETE_PROTECTED') && entity.includes('next_offset'),
   'vínculo verificado, DELETE protegido, paginação backup');
 const settlement = await readFile(new URL('../functions/api/_lib/payment-settlement.js', import.meta.url), 'utf8');

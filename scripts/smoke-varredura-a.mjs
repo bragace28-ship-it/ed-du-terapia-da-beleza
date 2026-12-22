@@ -114,8 +114,10 @@ const base = {
 };
 ok(A.checkManualSlot({ ...base, start: '11:15', end: '12:00' }).ok, 'começar 15 min depois do anterior: ok');
 const rest = A.checkManualSlot({ ...base, start: '11:05', end: '12:00' });
-ok(!rest.ok && rest.reasons.join(' ').includes('Descanso de 15 min'), 'começar 5 min depois: bloqueia com motivo');
-ok(!A.checkManualSlot({ ...base, start: '08:45', end: '09:50' }).ok, 'terminar 10 min antes do próximo: descanso bloqueia');
+ok(rest.ok && rest.warnings.join(' ').includes('Sugestão de descanso'), 'começar 5 min depois: descanso é só sugestão, salva');
+ok(A.checkManualSlot({ ...base, start: '08:45', end: '09:50' }).ok, 'terminar 10 min antes do próximo: salva (descanso não bloqueia)');
+const simult = A.checkManualSlot({ ...base, start: '10:30', end: '11:30' });
+ok(simult.ok && simult.warnings.join(' ').includes('simultâneo'), 'mesmo profissional sobreposto: simultâneo permitido com aviso');
 ok(A.checkManualSlot({ ...base, start: '09:00', end: '09:45' }).ok, 'terminar 15 min antes: ok');
 const early = A.checkManualSlot({ ...base, start: '08:30', end: '09:30', appointments: [] });
 ok(!early.ok && early.reasons.join(' ').includes('expediente'), 'antes das 09:00: fora do expediente');
@@ -132,7 +134,7 @@ const future = new Date(Date.now() + 3600e3).toISOString();
 const reserva = A.checkManualSlot({ ...base, start: '15:30', end: '16:30',
   appointments: [{ id: 'a2', professional_id: 'prof-1', date: wed, start: '15:00', end: '16:00', status: 'requested',
     notes: '[whatsapp-ia:aguardando-aprovacao expira=' + future + ' descanso=15]' }] });
-ok(!reserva.ok && reserva.reasons.join(' ').includes('reserva da IA do WhatsApp aguardando aprovação'), 'reserva IA segura o horário no manual');
+ok(reserva.ok && reserva.warnings.join(' ').includes('reserva da IA do WhatsApp aguardando aprovação'), 'reserva IA vizinha vira aviso, manual salva (simultâneo)');
 const past = new Date(Date.now() - 3600e3).toISOString();
 ok(A.checkManualSlot({ ...base, start: '15:30', end: '16:30',
   appointments: [{ id: 'a3', professional_id: 'prof-1', date: wed, start: '15:00', end: '16:00', status: 'requested',
