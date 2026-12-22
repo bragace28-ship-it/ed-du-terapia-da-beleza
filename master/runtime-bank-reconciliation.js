@@ -482,9 +482,35 @@ function guessAccount(filename,text){
   if(hay.includes('picpay'))return 'PicPay';
   return 'Nubank';
 }
+/* Documento de FATURA nunca é extrato: item de fatura é compra no
+   cartão, jamais venda/recebimento. Defeito 21/12/2026: fatura lida
+   pelo parser genérico de extrato transformou compras positivas em
+   vendas (R$ 93.756,02 -> R$ 167.944,75) e datas antigas de parcela
+   recuaram o período. Fatura só entra como {card_name,total,due_at}
+   para casar com o pagamento no extrato. */
+function isInvoiceDocument(filename,text){
+  var raw=String(text||''),name=String(filename||'').toLowerCase();
+  if(/\.ofx$/i.test(name)||/<OFX>|<STMTTRN>/i.test(raw))return false;
+  if(isNubankStatementText(raw)||isPagBankStatementText(raw))return false;
+  if(/extrato da conta|movimenta[cç][oõ]es/i.test(raw)&&/total de entradas|saldo final do per[ií]odo/i.test(raw))return false;
+  var fatura=/fatura/i.test(name)||/fatura/i.test(raw.slice(0,3000));
+  var sinais=/(vencimento|total da fatura|total desta fatura|valor total da fatura|total a pagar|pagamento m[ií]nimo|limite de cr[eé]dito|cart[aã]o de cr[eé]dito|melhor dia de compra|fechamento da fatura)/i.test(raw);
+  return fatura&&sinais;
+}
+window.edduIsInvoiceDocument=isInvoiceDocument;
 function invoiceFromText(filename,text){
+  if(!isInvoiceDocument(filename,text))return null;
+  /* Leitor de fatura já provado nos layouts reais (Nubank, PicPay,
+     Sicredi, Digio...): total/vencimento certos, itens NÃO viram
+     movimentação aqui. */
+  if(typeof window.edduInvoiceOcrParse==='function'){
+    try{
+      var parsed=window.edduInvoiceOcrParse(text,filename);
+      if(parsed&&parsed.total>0&&parsed.due_at)
+        return {card_name:parsed.card_name||guessAccount(filename,text),total:parsed.total,due_at:parsed.due_at};
+    }catch(_){}
+  }
   var raw=String(text||'');
-  if(!/fatura/i.test(raw))return null;
   var totalMatch=raw.match(/(?:total da fatura|valor total|total a pagar)[^\d]{0,40}([\d.]+,\d{2})/i);
   var dueMatch=raw.match(/(?:vencimento|vence em)[^\d]{0,30}(\d{1,2}\/\d{1,2}\/\d{4})/i);
   if(!totalMatch||!dueMatch)return null;
@@ -504,20 +530,24 @@ window.edduHistStart=async function(){
     for(var i=0;i<files.length;i++){
       status('Lendo e conferindo '+(i+1)+' de '+files.length+': '+files[i].name);
       var text=await extractText(files[i],isPdfFile(files[i])?pdfPassword:'');
+      if(isInvoiceDocument(files[i].name,text)){
+        var invoice=invoiceFromText(files[i].name,text);
+        if(invoice&&invoice.total&&invoice.due_at){
+          var ikey=invoice.card_name+'|'+invoice.due_at+'|'+invoice.total;
+          if(!invoices.some(function(x){return x.card_name+'|'+x.due_at+'|'+x.total===ikey;}))invoices.push(invoice);
+        }else unread.push(files[i].name);
+        continue;
+      }
       var parsed=edduStatementParse(text,files[i].name);
       if(parsed.entries.length){
         var account=guessAccount(files[i].name,text);
-        payloadFiles.push({account:account,filename:files[i].name,entries:parsed.entries.map(function(e){
+        payloadFiles.push({account:account,filename:files[i].name,kind:'statement',entries:parsed.entries.map(function(e){
           return Object.assign({},e,{classification:suggestClassification(account,e)});
         })});
-      }else{
-        var invoice=invoiceFromText(files[i].name,text);
-        if(invoice&&invoice.total&&invoice.due_at)invoices.push(invoice);
-        else unread.push(files[i].name);
-      }
+      }else unread.push(files[i].name);
     }
     if(!payloadFiles.length)throw new Error('Nenhum extrato legível nos arquivos. Exporte em OFX/CSV ou PDF do banco.');
-    state.historicalFiles={files:payloadFiles,invoices:invoices};
+    state.historicalFiles={files:payloadFiles,invoices:invoices,unread:unread};
     var res=await api('/api/bank-reconciliation','POST',Object.assign({action:'historical_preview'},state.historicalFiles));
     state.historical=res.historical;
     if(typeof window.render==='function')window.render('bankReconciliation');

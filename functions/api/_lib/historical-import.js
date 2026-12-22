@@ -20,12 +20,18 @@ export function isInvoicePaymentDescription(description) {
    invoices: [{id?, card_name, total, due_at}] (faturas já no app ou
    lidas do PDF só para casamento — compra de fatura não entra aqui,
    para nunca duplicar despesa com o extrato). */
-export function consolidateHistory(files, invoices = []) {
-  const exceptions = [];
+export function consolidateHistory(files, invoices = [], unread = []) {
+  const exceptions = (Array.isArray(unread) && unread.length)
+    ? [{ kind: 'arquivo_ilegivel', message: 'Não consegui ler: ' + unread.map(clean).join(', ') + '. Se pedir senha, digite a senha do PDF e leia de novo.' }]
+    : [];
   const all = [];
   let received = 0, duplicatesInFiles = 0;
   const seenKeys = new Set();
   for (const file of Array.isArray(files) ? files : []) {
+    /* Defesa no servidor: arquivo de fatura NUNCA entra como
+       movimentação (item de fatura não é venda nem despesa aqui;
+       despesa de cartão entra uma vez, pelo pagamento no extrato). */
+    if (file?.kind === 'invoice' || file?.source === 'invoice') continue;
     let validated;
     try {
       validated = validateStatementImport(file);
@@ -48,31 +54,76 @@ export function consolidateHistory(files, invoices = []) {
      exceção para decisão — nunca some nem duplica em silêncio. */
   const invoiceList = (Array.isArray(invoices) ? invoices : []).map(inv => ({
     id: inv.id || null, card_name: clean(inv.card_name), total: round2(inv.total),
-    due_at: clean(inv.due_at).slice(0, 10), matched: false
+    due_at: clean(inv.due_at).slice(0, 10), matched: false, paid: 0
   })).filter(inv => inv.total > 0 && /^\d{4}-\d{2}-\d{2}$/.test(inv.due_at));
+  /* Dedupe de faturas repetidas (mesmo cartão/vencimento/total). */
+  const dedupedInvoices = [];
+  const seenInvoice = new Set();
+  for (const inv of invoiceList) {
+    const k = normalizeDescription(inv.card_name) + '|' + inv.due_at + '|' + inv.total;
+    if (seenInvoice.has(k)) continue;
+    seenInvoice.add(k); dedupedInvoices.push(inv);
+  }
+  invoiceList.length = 0; invoiceList.push(...dedupedInvoices);
+  const periodTo = all.length ? all[all.length - 1].date : null;
   let invoicePaymentsMatched = 0, invoicePaymentsTotal = 0;
+  const unmatchedPayments = [];
   for (const entry of all) {
-    entry.invoice_payment = entry.amount < 0 && isInvoicePaymentDescription(entry.description);
+    const d = normalizeDescription(entry.description);
+    const mentionsCard = invoiceList.some(inv => {
+      const card = normalizeDescription(inv.card_name).split(' ')[0];
+      return card && card.length >= 4 && d.includes(card);
+    });
+    entry.invoice_payment = entry.amount < 0
+      && (isInvoicePaymentDescription(entry.description) || (mentionsCard && /(pix|pagamento|pagto|transferencia|boleto)/.test(d)));
     if (!entry.invoice_payment) continue;
     const value = Math.abs(entry.amount);
-    const match = invoiceList.find(inv => !inv.matched
-      && Math.abs(inv.total - value) <= 0.01
-      && Math.abs(new Date(entry.date + 'T12:00:00Z') - new Date(inv.due_at + 'T12:00:00Z')) <= 15 * 86400000);
+    /* Casa exato ou parcial: pagamentos somam até o total da fatura,
+       na janela de 60 dias antes a 20 depois do vencimento, cartão
+       compatível quando a descrição nomeia o banco. */
+    const candidates = invoiceList.filter(inv => !inv.matched
+      && inv.paid + value <= inv.total + 0.01
+      && Math.abs(new Date(entry.date + 'T12:00:00Z') - new Date(inv.due_at + 'T12:00:00Z')) <= 60 * 86400000
+      && new Date(entry.date + 'T12:00:00Z') - new Date(inv.due_at + 'T12:00:00Z') <= 20 * 86400000);
+    const named = candidates.find(inv => {
+      const card = normalizeDescription(inv.card_name).split(' ')[0];
+      return card && d.includes(card);
+    });
+    const match = named || candidates.sort((a, b) =>
+      Math.abs(new Date(entry.date) - new Date(a.due_at)) - Math.abs(new Date(entry.date) - new Date(b.due_at)))[0];
     if (match) {
-      match.matched = true;
+      match.paid = round2(match.paid + value);
       entry.invoice_matched = match.card_name + ' · venc. ' + match.due_at;
-      invoicePaymentsMatched++;
+      if (match.paid >= match.total - 0.01) match.matched = true;
       invoicePaymentsTotal = round2(invoicePaymentsTotal + value);
     } else {
-      exceptions.push({
-        kind: 'fatura_sem_casamento',
-        message: 'Pagamento de fatura de ' + value.toFixed(2).replace('.', ',') + ' em ' + entry.date +
-          ' ("' + entry.description + '") não casou com nenhuma fatura importada. Suba a fatura desse mês ou confirme que é despesa.'
-      });
+      unmatchedPayments.push(entry);
     }
   }
+  invoicePaymentsMatched = invoiceList.filter(inv => inv.matched).length;
+  /* Exceção só real e agrupada: pagamento de fatura sem nenhuma
+     fatura importada compatível vira UM chamado, não um por linha. */
+  if (unmatchedPayments.length) {
+    const totalUnmatched = round2(unmatchedPayments.reduce((sum, e) => sum + Math.abs(e.amount), 0));
+    exceptions.push({
+      kind: 'fatura_sem_casamento',
+      message: unmatchedPayments.length + ' pagamento(s) de fatura somando ' +
+        totalUnmatched.toFixed(2).replace('.', ',') +
+        ' não casaram com as faturas importadas. Suba as faturas desses meses ou confirme que são despesa.'
+    });
+  }
   for (const inv of invoiceList) {
-    if (!inv.matched) {
+    if (inv.matched) continue;
+    if (periodTo && inv.due_at > periodTo && inv.paid === 0) continue; /* ainda não venceu no período */
+    if (inv.paid > 0) {
+      exceptions.push({
+        kind: 'fatura_parcial',
+        message: 'Fatura ' + inv.card_name + ' de ' + inv.total.toFixed(2).replace('.', ',') +
+          ' (venc. ' + inv.due_at + ') foi paga parcialmente nos extratos: ' +
+          inv.paid.toFixed(2).replace('.', ',') + '. Falta ' +
+          round2(inv.total - inv.paid).toFixed(2).replace('.', ',') + '.'
+      });
+    } else {
       exceptions.push({
         kind: 'fatura_sem_pagamento',
         message: 'Fatura ' + inv.card_name + ' de ' + inv.total.toFixed(2).replace('.', ',') +
@@ -88,10 +139,9 @@ export function consolidateHistory(files, invoices = []) {
     if (!months.has(month)) months.set(month, { month, in: 0, out: 0, net: 0, sales: 0, count: 0, by_category: {} });
     const m = months.get(month);
     m.count++;
-    const cat = entry.invoice_payment && entry.invoice_matched ? 'fatura_paga' : entry.classification;
+    const cat = entry.invoice_matched ? 'fatura_paga' : entry.classification;
     m.by_category[cat] = round2((m.by_category[cat] || 0) + entry.amount);
-    if (entry.classification === 'transferencia') { transfersTotal = round2(transfersTotal + entry.amount); continue; }
-    if (entry.invoice_payment && entry.invoice_matched) continue; /* liquidação, não despesa nova */
+    if (entry.classification === 'transferencia' && !entry.invoice_matched) { transfersTotal = round2(transfersTotal + entry.amount); continue; }
     if (entry.amount > 0) { m.in = round2(m.in + entry.amount); inTotal = round2(inTotal + entry.amount); }
     else { m.out = round2(m.out - entry.amount); outTotal = round2(outTotal - entry.amount); }
     if (entry.classification === 'venda' && entry.amount > 0) {
