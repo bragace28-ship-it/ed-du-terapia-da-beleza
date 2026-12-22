@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import {
   WHATSAPP_IA_INSTRUCTION, calendarConfigured, completeClientForApproval,
   eventHash, eventKey, extractClientData, fetchCalendarIcs,
-  importCalendarEvents, looksLikeSalonBooking, parseCalendarMarker,
+  importCalendarEvents, looksLikeSalonBooking, manualFieldsOf, parseCalendarMarker,
   parseICS, planImport, resetCalendarCacheForTest, setCalendarMarker, validCpf
 } from '../functions/api/_lib/calendar-import.js';
 import { epochToLocal, setMarker } from '../functions/api/_lib/agenda-availability.js';
@@ -168,6 +168,32 @@ check('dedupe por UID: reimportar igual não cria; recusado não volta', () => {
   assert.equal(planImport(events, rejected, { nowMs: NOW })[0].type, 'skip');
   const changed = [{ ...existing[0], hash: 'outro' }];
   assert.equal(planImport(events, changed, { nowMs: NOW })[0].type, 'update');
+});
+
+
+check('edição manual vence reimportação: hash igual não repara por cima, cancelamento Google vale', () => {
+  const events = parseICS(ICS_SIMPLES, { nowMs: NOW })
+    .filter(e => e.uid === 'evento-teste-1@google.com');
+  const notes = setCalendarMarker('Pedido', 'importado', {
+    chave: eventKey(events[0]), hash: eventHash(events[0]),
+    nome: 'Talita', servico: 'Avaliação Técnica para Orçamento',
+    profissional: 'Edu', manual: 'servico,profissional,horario,cliente'
+  });
+  const manual = manualFieldsOf(notes);
+  assert.ok(manual.has('servico') && manual.has('profissional') && manual.has('horario'));
+  const existing = [{
+    id: 'apt-talita', key: eventKey(events[0]), hash: eventHash(events[0]),
+    state: 'aguardando', startMs: events[0].startMs, manual, needsRepair: true
+  }];
+  const [action] = planImport(events, existing, { nowMs: NOW });
+  assert.equal(action.type, 'skip');
+  assert.equal(action.reason, 'editado-manualmente-no-app');
+  // Google mudou o evento: update acontece, mas a execução preserva os
+  // campos manuais (assert de fonte abaixo) e cancelamento continua.
+  const changed = [{ ...existing[0], hash: 'outro' }];
+  assert.equal(planImport(events, changed, { nowMs: NOW })[0].type, 'update');
+  const cancelled = { ...events[0], status: 'CANCELLED' };
+  assert.equal(planImport([cancelled], existing, { nowMs: NOW })[0].type, 'cancel-pending');
 });
 
 check('cancelado/alterado/apagado: pendente sai, aprovado só é sinalizado', () => {
@@ -428,5 +454,17 @@ check('instrução pronta: pede nome completo, CPF e e-mail na descrição', () 
   assert.ok(WHATSAPP_IA_INSTRUCTION.includes('E-mail: <e-mail da cliente>'));
   assert.ok(WHATSAPP_IA_INSTRUCTION.includes('NÃO diga que está confirmado'));
 });
+
+
+{
+  const { readFileSync } = await import('node:fs');
+  const importer = readFileSync(new URL('../functions/api/_lib/calendar-import.js', import.meta.url), 'utf8');
+  assert.ok(importer.includes("manual.has('horario') ? action.existing.row.starts_at"), 'horário manual preservado no update');
+  assert.ok(importer.includes("if (service && !manual.has('servico'))"), 'serviço manual não é trocado no update');
+  assert.ok(importer.includes("manual.has('profissional')"), 'profissional manual preservado no update');
+  const dataApi = readFileSync(new URL('../functions/api/data/[entity].js', import.meta.url), 'utf8');
+  assert.ok(dataApi.includes('stampManualEdit'), 'PATCH manual carimba marcador');
+  passed++; console.log('ok - execução do update preserva campos editados manualmente');
+}
 
 console.log(`smoke-calendario-importacao: ${passed}/${passed} PASS`);

@@ -240,6 +240,16 @@ export function parseCalendarMarker(notes) {
   }
   return { state: match[1], fields };
 }
+// Edição manual no app vence a reimportação do Google (Carlos 22/12:
+// editou Talita p/ DU + Avaliação Técnica, salvou, e o sync voltou
+// Escova progressiva sem profissional). Campos editados na mão vão no
+// marcador manual=servico,profissional,horario,cliente e o importador
+// nunca sobrescreve esses campos; só atualiza o resto e o cancelamento
+// vindo do Google continua valendo.
+export function manualFieldsOf(notes) {
+  const marker = parseCalendarMarker(notes);
+  return new Set(String(marker?.fields?.manual || '').split(',').map(v => v.trim()).filter(Boolean));
+}
 export function setCalendarMarker(notes, state, fields = {}) {
   const clean = String(notes || '')
     .replace(new RegExp(`\\s*\\[${CALENDAR_MARKER}:[^\\]]*\\]`, 'g'), '').trim();
@@ -521,7 +531,7 @@ export function planImport(events, existing, { nowMs = Date.now(), horizonDays =
       actions.push({ type: 'skip', event, key, reason: 'ja-recusado-ou-cancelado' });
       continue;
     }
-    if (found.hash === hash && !found.needsRepair) { actions.push({ type: 'skip', event, key, reason: 'sem-mudanca' }); continue; }
+    if (found.hash === hash && (!found.needsRepair || found.manual?.size)) { actions.push({ type: 'skip', event, key, reason: found.manual?.size ? 'editado-manualmente-no-app' : 'sem-mudanca' }); continue; }
     if (found.hash === hash && found.needsRepair && found.state !== 'aprovada') {
       // Mesmo evento, mas pedido antigo ficou sem vínculo de serviço/cliente
       // (ex.: "Progressiva franja yve" sem serviço do catálogo): repara na
@@ -755,6 +765,7 @@ async function importCalendarEventsOnce(sql, env = {}, { fetchImpl, force = fals
       key: marker?.fields?.chave || '',
       hash: marker?.fields?.hash || '',
       state: existingState(row, nowMs),
+      manual: manualFieldsOf(row.notes),
       needsRepair: String(row.status || '') === 'requested' && Number(row.service_links || 0) === 0,
       startMs: Date.parse(row.starts_at)
     };
@@ -811,16 +822,35 @@ async function importCalendarEventsOnce(sql, env = {}, { fetchImpl, force = fals
         const local = epochToLocal(event.startMs);
         createdLabels.push(`${extracted.name || event.summary || 'Cliente'} em ${local.date} às ${local.time}`);
       } else {
+        // Campo editado manualmente no app não é sobrescrito pelo Google:
+        // horário/profissional/cliente/serviço editados ficam; o resto
+        // (nome/cpf/email do evento, hash) atualiza normalmente.
+        const manual = action.existing.manual || new Set();
+        const oldMarker = parseCalendarMarker(action.existing.row?.notes);
+        let mergedNotes = notes;
+        if (manual.size) {
+          const marker = parseCalendarMarker(notes);
+          const fields = { ...(marker?.fields || {}), manual: [...manual].join(',') };
+          if (manual.has('servico') && oldMarker?.fields?.servico) fields.servico = oldMarker.fields.servico;
+          if (manual.has('profissional') && oldMarker?.fields?.profissional) fields.profissional = oldMarker.fields.profissional;
+          if (manual.has('cliente') && oldMarker?.fields?.nome) fields.nome = oldMarker.fields.nome;
+          mergedNotes = setCalendarMarker(notes, marker?.state || 'importado', fields);
+          mergedNotes = `Editado manualmente no app (${[...manual].join(', ')}) — a sincronização do Google não sobrescreve esses campos.\n${mergedNotes}`;
+        }
+        const keepStart = manual.has('horario') ? action.existing.row.starts_at : startIso;
+        const keepEnd = manual.has('horario') ? action.existing.row.ends_at : endIso;
         const updated = await sql`UPDATE public.appointments
-          SET starts_at = ${startIso}::timestamptz, ends_at = ${endIso}::timestamptz,
-              client_id = coalesce(client_id, ${client?.id || null}::uuid),
-              professional_id = coalesce(${professional?.id || null}::uuid, professional_id),
-              notes = ${notes}
+          SET starts_at = ${keepStart}::timestamptz, ends_at = ${keepEnd}::timestamptz,
+              client_id = CASE WHEN ${manual.has('cliente')}::boolean THEN client_id
+                ELSE coalesce(client_id, ${client?.id || null}::uuid) END,
+              professional_id = CASE WHEN ${manual.has('profissional')}::boolean THEN professional_id
+                ELSE coalesce(${professional?.id || null}::uuid, professional_id) END,
+              notes = ${mergedNotes}
           WHERE id = ${action.existing.id} AND status = 'requested'
           RETURNING id`;
         if (updated.length) {
           counts.updated++;
-          if (service) {
+          if (service && !manual.has('servico')) {
             await sql`DELETE FROM public.appointment_services WHERE appointment_id = ${action.existing.id}`;
             await sql`INSERT INTO public.appointment_services (appointment_id, service_id, price, duration_minutes)
               VALUES (${action.existing.id}, ${service.id},
