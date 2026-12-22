@@ -8,7 +8,7 @@
    saída para a cliente — o conteúdo (catálogo do Carlos) fica no
    runtime master/runtime-home-care.js. */
 
-export const DOCUMENT_KINDS = ['home_care_guide', 'responsibility_term', 'aura_questionnaire'];
+export const DOCUMENT_KINDS = ['home_care_guide', 'responsibility_term', 'aura_questionnaire', 'aura_v5_analysis'];
 
 const str = (v, max) => String(v == null ? '' : v).slice(0, max || 2000).trim();
 const httpsUrl = (v) => {
@@ -36,6 +36,9 @@ export function validateDocumentPayload(row, { partial = false } = {}) {
       if (item.image != null && item.image !== '' && !httpsUrl(item.image)) return 'GUIDE_ITEM_IMAGE_INVALID';
     }
     if (payload.sections != null && !Array.isArray(payload.sections)) return 'GUIDE_SECTIONS_INVALID';
+  }
+  if (payload.kind === 'aura_v5_analysis') {
+    if (!payload.result || typeof payload.result !== 'object') return 'AURA_V5_RESULT_REQUIRED';
   }
   if (payload.kind === 'aura_questionnaire') {
     if (!payload.answers || typeof payload.answers !== 'object' || Array.isArray(payload.answers)) return 'AURA_ANSWERS_REQUIRED';
@@ -83,6 +86,8 @@ export function clientSafeDocument(row) {
     })).filter((s) => s.title && s.body);
     safe.payload.notes = str(payload.notes, 2000);
     safe.payload.homeCareChecklist = sanitizeHomeCareChecklist(payload.homeCareChecklist);
+  } else if (kind === 'aura_v5_analysis') {
+    safe.payload.result = payload.result && typeof payload.result === 'object' ? payload.result : null;
   } else if (kind === 'aura_questionnaire') {
     safe.payload.answers = sanitizeAuraAnswers(payload.answers);
     safe.payload.professional = payload.professional && typeof payload.professional === 'object' ? payload.professional : {};
