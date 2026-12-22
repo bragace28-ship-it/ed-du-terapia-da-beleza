@@ -15,6 +15,7 @@ check('nova constraint: serviço personalizado sem vínculo passa',
   commands.includes("item_type = 'service' AND product_id IS NULL"));
 check('nova constraint: produto continua exigindo product_id',
   commands.includes("item_type = 'product' AND product_id IS NOT NULL AND service_id IS NULL"));
+check('ensure cria coluna size se faltar', commands.includes('ADD COLUMN IF NOT EXISTS size text'));
 check('ensure roda antes de gravar a comanda', commands.indexOf('await ensureCustomServiceItem(sql)') >
   commands.indexOf('const body=await request.json()') &&
   commands.indexOf('await ensureCustomServiceItem(sql)') < commands.indexOf("request.method==='POST'"));
