@@ -132,6 +132,14 @@ export function extractClientData({ summary = '', description = '' } = {}) {
     service: labeled(text, ['servico', 'serviço', 'procedimento']),
     professional: labeled(text, ['profissional', 'com'])
   };
+  if (!data.name || !data.service) {
+    const manual = extractManualSalonTitle(summary);
+    if (manual) {
+      if (!data.name) data.name = manual.name;
+      if (!data.service) data.service = manual.service;
+      data.manual = true;
+    }
+  }
   data.missing = [
     ...(data.name ? [] : ['nome']),
     ...(data.cpf ? [] : ['cpf']),
@@ -143,10 +151,64 @@ export function extractClientData({ summary = '', description = '' } = {}) {
 // Evento pessoal do Carlos (dentista, aniversário...) não entra na fila:
 // só entra o que parece agendamento do salão — dados rotulados da instrução
 // ou palavras do salão no título/descrição.
+const SALON_SERVICES = [
+  'coloracao raiz + corte','escova progressiva','progressiva franja','bio reconstrucao',
+  'bio nutricao','tratamento capilar','coloracao raiz','coloracao','descoloracao',
+  'mechas','progressiva','selagem','alisamento','escova','corte','franja','terapia',
+  'reconstrucao','nutricao','hidratacao','cauterizacao','luzes','balayage','ombre',
+  'retoque','raiz','lavagem','secagem','penteado','maquiagem','manicure','pedicure',
+  'sobrancelha','depilacao','barba'
+];
+const PERSONAL_WORDS = /aniversario|dentista|medico|consulta medica|faculdade|aula|reuniao|compromisso pessoal|folga|feriado|viagem|academia|terapia com|psicolog|exame|banco|cartorio|igreja|culto|almoco em familia|jantar em familia/;
+// Evento manual do Carlos no Google ("Liz selagem", "Progressiva Talita"):
+// serviço conhecido do salão + nome da cliente no título, em qualquer ordem.
+export function extractManualSalonTitle(summary = '') {
+  const title = String(summary || '').trim();
+  const norm = normalizeText(title);
+  if (!title || PERSONAL_WORDS.test(norm)) return null;
+  if (title.includes('|')) {
+    const [left, ...rest] = title.split('|').map(v => v.trim());
+    const right = rest.join(' | ');
+    const svc = extractManualSalonTitle(right.replace(/^agendamento de\s+/i, ''));
+    if (left && svc) return { name: left, service: svc.service };
+    if (left && /agendamento|atendimento/i.test(right)) return { name: left, service: right.replace(/^agendamento de\s+/i, '') };
+  }
+  for (const service of SALON_SERVICES) {
+    const idx = norm.indexOf(service);
+    if (idx < 0) continue;
+    // Recorta pelo título original usando contagem de palavras do trecho.
+    const before = norm.slice(0, idx).trim();
+    const after = norm.slice(idx + service.length).trim();
+    let name = '';
+    let serviceLabel = service;
+    if (after && !before) {
+      // "Progressiva franja yve" / "Selagem liz": nome é a última palavra
+      // quando o resto ainda é serviço; senão tudo depois é nome.
+      const words = after.split(' ');
+      if (words.length > 1 && SALON_SERVICES.some(sv => after.startsWith(sv))) {
+        name = words[words.length - 1];
+        serviceLabel = service + ' ' + words.slice(0, -1).join(' ');
+      } else name = after;
+    } else if (before && !after) name = before;
+    else if (before && after) {
+      // "Coloração Raiz + Corte Zulmira": serviço composto até o nome final.
+      const words = after.split(' ');
+      name = words[words.length - 1];
+      serviceLabel = (before + ' ' + service + ' ' + words.slice(0, -1).join(' ')).trim();
+    }
+    name = name.replace(/^[+\-–—|:]+|[+\-–—|:]+$/g, '').trim();
+    if (!name || name.length < 2 || SALON_SERVICES.includes(name)) continue;
+    const cap = (v) => v.replace(/\b\p{L}/gu, c => c.toUpperCase());
+    return { name: cap(name), service: cap(serviceLabel.replace(/\s+/g, ' ')) };
+  }
+  return null;
+}
 export function looksLikeSalonBooking(event, extracted) {
   if (extracted && (extracted.cpf || extracted.email || extracted.service || extracted.professional)) return true;
   const text = normalizeText(`${event?.summary || ''} ${event?.description || ''}`);
-  return /ed\s*&\s*du|terapia da beleza|agendamento|atendimento|salao|nome completo|cpf\s*[:\-]|cliente\s*[:\-]/.test(text);
+  if (PERSONAL_WORDS.test(text)) return false;
+  if (/ed\s*&\s*du|terapia da beleza|agendamento|atendimento|salao|nome completo|cpf\s*[:\-]|cliente\s*[:\-]/.test(text)) return true;
+  return Boolean(extractManualSalonTitle(event?.summary || ''));
 }
 
 // O espelho que o próprio app cria no Google (aprovação da rota antiga)
@@ -308,7 +370,7 @@ export function eventKey(event) {
 }
 
 export function eventHash(event) {
-  const raw = [event.summary, event.description, event.startMs, event.endMs, event.status].join('|');
+  const raw = ['manual-v2', event.summary, event.description, event.startMs, event.endMs, event.status].join('|');
   let hash = 5381;
   for (let i = 0; i < raw.length; i++) hash = ((hash << 5) + hash + raw.charCodeAt(i)) >>> 0;
   return hash.toString(36);
@@ -601,7 +663,7 @@ function importNotes(event, extracted, key, hash, config) {
     `CPF: ${extracted.cpf || (extracted.cpfInvalid ? 'informado, mas inválido — conferir' : 'não informado')}`,
     `E-mail: ${extracted.email || 'não informado'}`,
     extracted.service ? `Serviço: ${extracted.service}` : null,
-    extracted.professional ? `Profissional: ${extracted.professional}` : null,
+    extracted.professional ? `Profissional: ${extracted.professional}` : 'Profissional: a definir',
     extracted.missing.length
       ? `Pendência para completar na aprovação: ${extracted.missing.map(m => missingLabel[m]).join(', ')}.`
       : null
@@ -623,7 +685,7 @@ function importNotes(event, extracted, key, hash, config) {
     email: extracted.email || undefined,
     telefone: extracted.phone || undefined,
     servico: extracted.service || undefined,
-    profissional: extracted.professional || undefined,
+    profissional: extracted.professional || 'a definir',
     titulo: event.summary || undefined
   });
   return notes;
@@ -675,7 +737,7 @@ export async function importCalendarEvents(sql, env = {}, { fetchImpl, force = f
       const extracted = action.extracted;
       const text = `${event.summary}\n${event.description}`;
       const professional = matchByName(professionals, extracted.professional, text);
-      const service = matchByName(services, extracted.service, '');
+      const service = matchByName(services, extracted.service, '') || matchByName(services, null, text);
       const client = await findClient(sql, extracted);
       const notes = importNotes(event, extracted, key, action.hash, config);
       const startIso = new Date(event.startMs).toISOString();

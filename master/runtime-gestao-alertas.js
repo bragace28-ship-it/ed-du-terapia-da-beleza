@@ -80,7 +80,7 @@
 
   function paidSalesInMonth(d, monthKey) {
     return round2(arr(d.commands).filter(function (c) {
-      return String(c.status || '').toLowerCase() === 'paid' &&
+      return String(c.status || '').toLowerCase() === 'paid' && String(c.discount_reason || '').indexOf('historico') < 0 &&
         dayKey(c.closed_at || c.paid_at || c.updated_at || c.created_at).slice(0, 7) === monthKey;
     }).reduce(function (s, c) { return s + num(c.total != null ? c.total : c.net_amount); }, 0));
   }
@@ -92,8 +92,11 @@
     var prevMonth = addDays(month + '-01', -1).slice(0, 7);
     var inMonth = function (v) { return dayKey(v).slice(0, 7) === month; };
 
+    var isHistorical = function (p) { return (p.metadata && p.metadata.kind === 'historical_consolidated') || p.gateway === 'historico' || String(p.idempotency_key || '').indexOf('historical-command:') === 0; };
+    var historicalPaid = arr(d.payments).filter(function (p) { return isPaid(p.status) && isHistorical(p); });
+    var historicoTotal = round2(historicalPaid.reduce(function (s, p) { return s + num(p.amount); }, 0));
     var paymentsPaid = arr(d.payments).filter(function (p) {
-      return isPaid(p.status) && inMonth(p.paid_at || p.updated_at || p.created_at);
+      return isPaid(p.status) && !isHistorical(p) && inMonth(p.paid_at || p.updated_at || p.created_at);
     });
     var entrou = round2(paymentsPaid.reduce(function (s, p) {
       var settled = p.metadata && p.metadata.manualConfirmation && p.metadata.manualConfirmation.settledAmount;
@@ -112,6 +115,7 @@
 
     var commandsPaid = arr(d.commands).filter(function (c) {
       return String(c.status || '').toLowerCase() === 'paid' &&
+        String(c.discount_reason || '').indexOf('historico') < 0 &&
         inMonth(c.closed_at || c.paid_at || c.updated_at || c.created_at);
     });
     var vendas = round2(commandsPaid.reduce(function (s, c) { return s + num(c.total != null ? c.total : c.net_amount); }, 0));
@@ -159,7 +163,7 @@
       : { pct: 0, valor: 0, texto: 'Este mês ainda não sobrou para guardar. Primeiro passo: fechar o mês no positivo; a reserva nasce da sobra.' };
 
     return {
-      today: today, month: month, entrou: entrou, saiu: saiu, sobra: sobra,
+      today: today, month: month, entrou: entrou, saiu: saiu, sobra: sobra, historicoTotal: historicoTotal,
       vendas: vendas, descontos: descontos, atendimentosPagos: commandsPaid.length,
       custoProdutos: custoProdutos, comissoesPagas: comissoesPagas,
       custoAtendimento: round2(custoProdutos + comissoesPagas),
@@ -624,6 +628,7 @@
       row('Descontos dados', '− ' + money(g.descontos)) +
       row('Custo do atendimento (produtos ' + money(g.custoProdutos) + ' + comissões pagas ' + money(g.comissoesPagas) + ')', '− ' + money(g.custoAtendimento)) +
       row('Entrou no caixa', money(g.entrou)) +
+      (g.historicoTotal > 0 ? row('Histórico consolidado (fora do mês)', money(g.historicoTotal)) : '') +
       row('Saiu do caixa', '− ' + money(g.saiu)) +
       row(g.sobra >= 0 ? 'Sobrou' : 'Faltou', money(g.sobra)) +
       '<p class="note">Dinheiro entrando e saindo é o caixa real do mês; vendido é a comanda paga. Os dois juntos mostram se o salão vende e se o dinheiro realmente entra.</p></div>' +

@@ -80,7 +80,8 @@ export function departmentPrompt(department) {
 }
 
 function appointmentLine(a) {
-  return `- ${timeOf(a.starts_at)} · ${a.client_name || 'sem cliente'} · ${a.services || 'sem serviço'} · ${a.professional_name || 'sem profissional'} · ${a.status || ''} · anamnese: ${a.has_anamnesis ? 'sim' : 'não'} · termo: ${a.term_signed_at ? 'assinado' : (a.term_status || 'faltando')}`;
+  const st = String(a.status || '').toLowerCase() === 'requested' ? 'AGUARDANDO APROVAÇÃO (cliente na fila, conta como atendimento de hoje)' : a.status;
+  return `- ${timeOf(a.starts_at)} · ${a.client_name || 'sem cliente'} · ${a.services || 'sem serviço'} · ${a.professional_name || 'profissional a definir'} · ${st} · anamnese: ${a.has_anamnesis ? 'sim' : 'não'} · termo: ${a.term_signed_at ? 'assinado' : (a.term_status || 'faltando')}`;
 }
 
 // data: linhas já lidas do Neon (somente leitura). risk.rows só pode

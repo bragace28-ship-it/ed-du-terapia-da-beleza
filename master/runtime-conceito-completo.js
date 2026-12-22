@@ -476,7 +476,8 @@
   function dayMoney(input) {
     input = input || {}; var today = dayKey(new Date());
     var received = arr(input.payments).filter(function (pay) {
-      return isPaidStatus(pay.status) && dayKey(pay.paid_at || pay.updated_at || pay.created_at || pay.date) === today;
+      var hist = (pay.metadata && pay.metadata.kind === 'historical_consolidated') || pay.gateway === 'historico';
+      return isPaidStatus(pay.status) && !hist && dayKey(pay.paid_at || pay.updated_at || pay.created_at || pay.date) === today;
     }).reduce(function (sum, pay) { return sum + num(pay.amount != null ? pay.amount : pay.value); }, 0);
     var open = arr(input.commands).filter(isOpenCommand);
     var pending = open.reduce(function (sum, c) { return sum + num(c.total != null ? c.total : c.subtotal); }, 0);
@@ -487,7 +488,7 @@
   function paidInRange(d, fromDay, toDay) {
     var inRange = function (v) { var k = dayKey(v); return k && k >= fromDay && k <= toDay; };
     var tx = arr(d.financialTransactions).filter(function (x) {
-      return x.direction === 'in' && isPaidStatus(x.status) && inRange(x.paid_at || x.due_date || x.created_at);
+      return x.direction === 'in' && x.type !== 'bank_statement' && isPaidStatus(x.status) && inRange(x.paid_at || x.due_date || x.created_at);
     });
     if (tx.length) return tx.reduce(function (n, x) { return n + num(x.amount); }, 0);
     return arr(d.commands).filter(function (c) {
@@ -882,8 +883,9 @@
       if (['cancelled', 'canceled', 'cancelado', 'completed', 'concluido', 'no_show'].indexOf(st) >= 0) return false;
       if (isExpiredReservation(a, now)) return false;
       var start = new Date(a.starts_at || a.date);
-      var sameDay = start.toDateString() === new Date(now).toDateString();
-      return start >= now || sameDay || st === 'in_progress';
+      var end = a.ends_at ? new Date(a.ends_at) : new Date(start.getTime() + 60 * 60000);
+      if (st === 'in_progress') return end >= now && start <= now + 12 * 3600000 && start.toDateString() === new Date(now).toDateString();
+      return start >= now - 15 * 60000;
     }).sort(function (a, b) { return new Date(a.starts_at || a.date) - new Date(b.starts_at || b.date); })[0] || null;
   }
   function pendingTerm(bundle) {

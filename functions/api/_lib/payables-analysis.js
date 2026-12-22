@@ -6,7 +6,14 @@
 
 const round2 = value => Math.round(Number(value || 0) * 100) / 100;
 
-function monthKey(iso) { return String(iso || '').slice(0, 7); }
+function isoDay(v) {
+  if (!v) return '';
+  if (v instanceof Date) return isNaN(v) ? '' : v.toISOString().slice(0, 10);
+  const s = String(v);
+  if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+  const d = new Date(s); return isNaN(d) ? '' : d.toISOString().slice(0, 10);
+}
+function monthKey(iso) { return isoDay(iso).slice(0, 7); }
 function addMonthsToKey(key, months) {
   const [y, m] = key.split('-').map(Number);
   const d = new Date(Date.UTC(y, m - 1 + months, 1));
@@ -31,7 +38,7 @@ export function computePayablesAnalysis(rows, referenceIso) {
         supplier: String(r.supplier || ''),
         category: String(r.category || 'Outros'),
         amount, paid, remaining: Math.max(0, round2(amount - paid)),
-        due_at: String(r.due_at).slice(0, 10),
+        due_at: isoDay(r.due_at),
         card_invoice: r.card_invoice === true,
         card_name: metadata.card_name ? String(metadata.card_name) : null,
         projected: metadata.projected === true || metadata.kind === 'installment_projection'

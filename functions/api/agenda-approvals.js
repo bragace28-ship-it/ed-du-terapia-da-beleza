@@ -68,7 +68,7 @@ async function listQueue(sql, env, calendarImport = null) {
       email: calendar.fields.email || null,
       phone: calendar.fields.telefone || null,
       service: calendar.fields.servico || null,
-      professional: calendar.fields.profissional || null,
+      professional: calendar.fields.profissional || 'a definir',
       title: calendar.fields.titulo || null,
       missing: [
         ...(calendar.fields.nome ? [] : ['nome']),
