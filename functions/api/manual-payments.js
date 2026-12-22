@@ -3,6 +3,7 @@ import { getNeonAuthUser } from './_lib/neon-jwt.js';
 import { MANUAL_KINDS, isManualLinkKind, isManualBankKind, manualMoney, parseManualAmountInput, validateManualLink, manualConfirmOutcome } from './_lib/manual-payment.js';
 import { manualBankRanking } from './_lib/gateway-rates.js';
 import { onCommandPaid, runChainSafely } from './_lib/automation-chains.js';
+import { clientAppStatus } from './_lib/client-app-area.js';
 
 // Bancos manuais — SÓ PagBank maquininha física, Nubank link/Tap,
 // PicPay link/Tap e dinheiro (balcão). Nada além na cobrança.
@@ -102,18 +103,19 @@ async function createManual({sql,auth,user,body,request}){
   await sql`UPDATE public.commands SET status='payment_pending',payment_gateway=${spec.gateway},payment_installments=${installments},payment_estimated_fee=COALESCE(${feeEstimate.fee_amount},0),payment_estimated_net=COALESCE(${feeEstimate.net_amount},0),payment_link=${checkoutUrl},updated_at=now() WHERE id=${commandId}`;
   // Reenvio/correção de link RENOTIFICA a cliente no app (antes o replay
   // atualizava o link em silêncio e a cliente ficava com o aviso velho).
-  // Sem conta vinculada (clients.user_id nulo) nada é entregue — e a
-  // resposta diz isso, para a tela não afirmar entrega que não houve.
+  // A área da cliente já existe desde a ficha: sem login vinculado o aviso
+  // fica guardado (pending_activation) e aparece quando ela ativar —
+  // não é erro nem "não entregue".
   let notifiedApp=false;
-  if(isManualLinkKind(kind)&&channels.includes('app')&&command.client_user_id){
+  if(isManualLinkKind(kind)&&channels.includes('app')){
    const note=await sql`INSERT INTO public.notifications(user_id,type,title,message,metadata)
-    VALUES(${command.client_user_id},'payment_request','Nova comanda para pagamento',
+    VALUES(${command.client_user_id||null},'payment_request','Nova comanda para pagamento',
      ('Uma comanda foi enviada para pagamento no aplicativo ED & DU.'+(installmentsMode==='max'?' Cartão em até '+installments+'x — você escolhe as parcelas no link.':'')),
-     ${JSON.stringify({command_id:String(commandId),payment_id:String(existing.id),gateway:spec.gateway,checkout_url:checkoutUrl,manual:true,kind,installments,installmentsMode,installmentsLabel:metadata.installmentsLabel,resent:true,resent_at:new Date().toISOString()})}::jsonb)
+     ${JSON.stringify({command_id:String(commandId),payment_id:String(existing.id),client_id:command.client_id?String(command.client_id):null,gateway:spec.gateway,checkout_url:checkoutUrl,manual:true,kind,installments,installmentsMode,installmentsLabel:metadata.installmentsLabel,resent:true,resent_at:new Date().toISOString(),pending_activation:!command.client_user_id,app_status:clientAppStatus(command.client_user_id)})}::jsonb)
     RETURNING id`;
    notifiedApp=note.length>0;
   }
-  return json({ok:true,replayed:true,payment:updated,checkoutUrl,linkWarning,notifiedApp,clientHasAppAccount:!!command.client_user_id});
+  return json({ok:true,replayed:true,payment:updated,checkoutUrl,linkWarning,notifiedApp,clientHasAppAccount:!!command.client_user_id,clientAppStatus:clientAppStatus(command.client_user_id),appDelivery:!(isManualLinkKind(kind)&&channels.includes('app'))?'not_requested':(command.client_user_id?'delivered':'pending_activation')});
  }
  const idem=clean(request.headers.get('Idempotency-Key')||'EDDU-MANUAL-'+commandId+'-'+kind+'-'+crypto.randomUUID());
  if(idem.length>200)return json({ok:false,error:'IDEMPOTENCY_KEY_INVALID'},400);
@@ -136,15 +138,15 @@ async function createManual({sql,auth,user,body,request}){
   INSERT INTO public.notifications(user_id,type,title,message,metadata)
   SELECT cl.user_id,'payment_request','Nova comanda para pagamento',
    'Uma comanda foi enviada para pagamento no aplicativo ED & DU.',
-   jsonb_build_object('command_id',i.command_id::text,'payment_id',i.id::text,'gateway',i.gateway,'checkout_url',i.metadata->>'checkoutUrl','manual',true,'kind',$12::text)
+   jsonb_build_object('command_id',i.command_id::text,'payment_id',i.id::text,'client_id',i.client_id::text,'gateway',i.gateway,'checkout_url',i.metadata->>'checkoutUrl','manual',true,'kind',$12::text,'pending_activation',cl.user_id IS NULL,'app_status',CASE WHEN cl.user_id IS NULL THEN 'pending_activation' ELSE 'active' END)
   FROM ins i JOIN public.clients cl ON cl.id=i.client_id
-  WHERE $14::boolean AND cl.user_id IS NOT NULL
-    AND NOT EXISTS(SELECT 1 FROM public.notifications n WHERE n.user_id=cl.user_id AND n.metadata->>'payment_id'=i.id::text)
+  WHERE $14::boolean
+    AND NOT EXISTS(SELECT 1 FROM public.notifications n WHERE n.metadata->>'payment_id'=i.id::text AND n.metadata->>'client_id'=i.client_id::text)
   RETURNING id
  ) SELECT ins.*, (SELECT count(*) FROM notify)::int AS notified_app FROM ins`,[commandId,command.client_id,amount,spec.method,spec.gateway,installments,idem,JSON.stringify(metadata),feeEstimate.fee_amount,feeEstimate.net_amount,checkoutUrl,kind,auth.id,isManualLinkKind(kind)&&channels.includes('app')]);
- if(!rows.length){const [replay]=await sql`SELECT * FROM public.payments WHERE idempotency_key=${idem} LIMIT 1`;if(replay)return json({ok:true,replayed:true,payment:replay,checkoutUrl:replay.metadata?.checkoutUrl||null,notifiedApp:false,clientHasAppAccount:!!command.client_user_id});return json({ok:false,error:'IDEMPOTENCY_CONFLICT'},409);}
+ if(!rows.length){const [replay]=await sql`SELECT * FROM public.payments WHERE idempotency_key=${idem} LIMIT 1`;if(replay)return json({ok:true,replayed:true,payment:replay,checkoutUrl:replay.metadata?.checkoutUrl||null,notifiedApp:false,clientHasAppAccount:!!command.client_user_id,clientAppStatus:clientAppStatus(command.client_user_id),appDelivery:command.client_user_id?'delivered':'pending_activation'});return json({ok:false,error:'IDEMPOTENCY_CONFLICT'},409);}
  const {notified_app:notifiedAppCount,...paymentRow}=rows[0];
- return json({ok:true,payment:paymentRow,checkoutUrl,linkWarning,notifiedApp:Number(notifiedAppCount)>0,clientHasAppAccount:!!command.client_user_id},201);
+ return json({ok:true,payment:paymentRow,checkoutUrl,linkWarning,notifiedApp:Number(notifiedAppCount)>0,clientHasAppAccount:!!command.client_user_id,clientAppStatus:clientAppStatus(command.client_user_id),appDelivery:!(isManualLinkKind(kind)&&channels.includes('app'))?'not_requested':(command.client_user_id?'delivered':'pending_activation')},201);
 }
 
 async function recordDivergence({sql,payment,outcome,actor,note}){
@@ -280,9 +282,8 @@ async function confirmManual({sql,auth,user,body,env}){
   INSERT INTO public.notifications(user_id,type,title,message,metadata)
   SELECT cl.user_id,'payment_confirmed','Pagamento confirmado',
    'O salão confirmou o recebimento do pagamento da sua comanda. Obrigado!',
-   jsonb_build_object('command_id',p.command_id::text,'payment_id',p.id::text,'gateway',p.gateway,'manual',true)
+   jsonb_build_object('command_id',p.command_id::text,'payment_id',p.id::text,'client_id',p.client_id::text,'gateway',p.gateway,'manual',true,'pending_activation',cl.user_id IS NULL,'app_status',CASE WHEN cl.user_id IS NULL THEN 'pending_activation' ELSE 'active' END)
   FROM pay p JOIN public.clients cl ON cl.id=p.client_id
-  WHERE cl.user_id IS NOT NULL
   RETURNING id
  )
  SELECT (SELECT count(*) FROM pay)::int AS settled,

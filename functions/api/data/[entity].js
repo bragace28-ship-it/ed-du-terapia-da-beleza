@@ -3,6 +3,11 @@ import { getNeonAuthUser } from '../_lib/neon-jwt.js';
 import { cleanEntityPayload, parsePagination, deletePolicy } from '../_lib/entity-validation.js';
 import { validateDocumentPayload } from '../_lib/home-care.js';
 import { onAppointmentCompleted, onDocumentSaved, lowStockAlerts, runChainSafely } from '../_lib/automation-chains.js';
+import { clientAppStatus, clientAppStatusLabel } from '../_lib/client-app-area.js';
+// Ficha cadastrada já gera a área da cliente: sem login, pendente de ativação.
+const decorateClient = row => row && typeof row === 'object'
+  ? { ...row, app_status: clientAppStatus(row.user_id), app_status_label: clientAppStatusLabel(row.user_id) }
+  : row;
 
 const TABLES = {
   clients: ['name','email','phone','cpf','birth_date','notes','loyalty_points','active'],
@@ -159,7 +164,8 @@ async function handler({ request, env, params }) {
         ? await sql.query(`SELECT * FROM public.${table} WHERE id = $1 LIMIT 1`, [id])
         : await sql.query(`SELECT * FROM public.${table} ORDER BY ${order} LIMIT ${limit + 1} OFFSET ${offset}`, []);
       const truncated = !id && rows.length > limit;
-      return json({ ok:true, entity:table, data:truncated ? rows.slice(0, limit) : rows,
+      const pageRows = truncated ? rows.slice(0, limit) : rows;
+      return json({ ok:true, entity:table, data:table === 'clients' ? pageRows.map(decorateClient) : pageRows,
         count:Math.min(rows.length, limit), limit, offset, truncated, has_more:truncated,
         next_offset:truncated ? offset + limit : null });
     }
@@ -207,7 +213,7 @@ async function handler({ request, env, params }) {
           () => onDocumentSaved(sql, { clientId: rows[0].client_id, kind, documentId: rows[0].id }));
       }
       if (table === 'appointment_services') await stampAppointmentServiceManual(sql, rows[0]?.appointment_id).catch(() => {});
-      return json({ ok:true, entity:table, data:rows[0], automation }, 201);
+      return json({ ok:true, entity:table, data:table === 'clients' ? decorateClient(rows[0]) : rows[0], automation }, 201);
     }
     if (method === 'PATCH') {
       if (!body.id) return json({ ok:false, error:'ID_REQUIRED' }, 400);

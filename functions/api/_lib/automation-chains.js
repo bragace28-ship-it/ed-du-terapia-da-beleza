@@ -74,17 +74,28 @@ export async function runChainSafely(label, fn) {
 }
 
 export async function notifyClientOnce(sql, { clientId, type, title, message, dedupeKey, metadata = {} }) {
-  if (!clientId || !dedupeKey) return { notified: 0 };
+  if (!clientId || !dedupeKey) return { notified: 0, pending_activation: 0 };
+  // Área da cliente já nasce na ficha: sem login vinculado o aviso fica
+  // guardado (user_id NULL, pending_activation) e é entregue quando ela
+  // ativar — nunca é descartado nem tratado como erro de entrega.
   const rows = await sql`
     INSERT INTO public.notifications (user_id, type, title, message, metadata)
     SELECT cl.user_id, ${type}, ${title}, ${message},
-      ${JSON.stringify({ ...metadata, dedupe_key: dedupeKey })}::jsonb
+      ${JSON.stringify({ ...metadata, dedupe_key: dedupeKey, client_id: String(clientId) })}::jsonb
+        || jsonb_build_object(
+             'pending_activation', cl.user_id IS NULL,
+             'app_status', CASE WHEN cl.user_id IS NULL THEN 'pending_activation' ELSE 'active' END)
     FROM public.clients cl
-    WHERE cl.id = ${clientId} AND cl.user_id IS NOT NULL
+    WHERE cl.id = ${clientId}
       AND NOT EXISTS (SELECT 1 FROM public.notifications n
-        WHERE n.user_id = cl.user_id AND n.metadata->>'dedupe_key' = ${dedupeKey})
-    RETURNING id`;
-  return { notified: rows.length };
+        WHERE n.metadata->>'dedupe_key' = ${dedupeKey}
+          AND (n.metadata->>'client_id' = ${String(clientId)}
+               OR (cl.user_id IS NOT NULL AND n.user_id = cl.user_id)))
+    RETURNING id, user_id`;
+  return {
+    notified: rows.length,
+    pending_activation: rows.filter(r => !r.user_id).length
+  };
 }
 
 export async function notifyAdminsOnce(sql, { type, title, message, dedupeKey, metadata = {}, unreadOnly = false }) {

@@ -1,5 +1,6 @@
 import { neon } from '@neondatabase/serverless';
 import { getNeonAuthUser } from '../_lib/neon-jwt.js';
+import { claimPendingClientNotifications } from '../_lib/client-app-area.js';
 
 const json=(data,status=200)=>Response.json(data,{status,headers:{
   'Cache-Control':'no-store, private',
@@ -51,7 +52,8 @@ export async function onRequestGet({request,env}){
       await sql`UPDATE public.app_users SET auth_user_id=${auth.id},status='Ativo',updated_at=now() WHERE id=${users[0].id} AND (auth_user_id IS NULL OR auth_user_id=${auth.id})`;
     }else return json({ok:false,error:'STAFF_ACCOUNT_CANNOT_BE_LINKED_AS_CLIENT'},409);
 
-    return json({ok:true,role:'client',clientLinked:true,clientId:client.id,emailVerified:true});
+    const claimed=await claimPendingClientNotifications(sql,client.id,auth.id).catch(()=>({claimed:0}));
+    return json({ok:true,role:'client',clientLinked:true,clientId:client.id,emailVerified:true,clientAppStatus:'active',pendingNotificationsDelivered:claimed.claimed});
   }catch(error){
     console.error('EDDU_PROFILE_SESSION_LOOKUP_FAILED',String(error?.code||error?.name||'DATABASE_ERROR'));
     return json({ok:false,error:'PROFILE_LOOKUP_FAILED'},503);

@@ -10,7 +10,7 @@ const gateways=['PagBank','Nubank','PicPay']; // SÓ: PagBank maquininha, Nubank
 function currentCommand(){try{const active=window.state?.commands?.find(x=>x.id===window.state?.activeCommandId);const c=[active,window.state?.currentCommand,window.state?.selectedCommand,window.data?.currentCommand,window.currentCommand,window.selectedCommand,window.state?.command].find(Boolean);if(c)return c;for(const k of ['eddu_current_command_v46','eddu_current_command','eddu_command_draft']){const v=JSON.parse(localStorage.getItem(k)||'null');if(v)return v}}catch(_){}return null}
 function amountOf(c){return Number(c?.total??c?.amount??c?.valor??c?.grandTotal??c?.finalTotal??c?.net_amount??c?.netAmount??0)||0}
 function commandId(c){return c?.id||c?.commandId||c?.number||c?.codigo||'CMD-'+Date.now()}
-function clientOf(c){const x=c?.client||c?.customer||c?.cliente||{};return typeof x==='string'?{id:c?.client_id||c?.clientId||null,name:x,email:c?.clientEmail||c?.client_email||'',phone:c?.clientPhone||c?.client_phone||'',document:c?.clientCpf||c?.cpf||''}:{id:x?.id||c?.client_id||c?.clientId,name:x?.name||x?.nome||c?.clientName||c?.client_name,email:x?.email||c?.clientEmail||c?.client_email,phone:x?.phone||x?.telefone||c?.clientPhone||c?.client_phone,document:x?.cpf||x?.document||c?.clientCpf||c?.cpf}}
+function clientOf(c){const x=c?.client||c?.customer||c?.cliente||{};return typeof x==='string'?{id:c?.client_id||c?.clientId||null,name:x,email:c?.clientEmail||c?.client_email||'',phone:c?.clientPhone||c?.client_phone||c?.whatsapp||c?.telefone||c?.celular||'',document:c?.clientCpf||c?.cpf||''}:{id:x?.id||c?.client_id||c?.clientId,name:x?.name||x?.nome||c?.clientName||c?.client_name,email:x?.email||c?.clientEmail||c?.client_email,phone:x?.phone||x?.whatsapp||x?.telefone||x?.celular||c?.clientPhone||c?.client_phone||c?.whatsapp,document:x?.cpf||x?.document||c?.clientCpf||c?.cpf}}
 function open(route){return typeof window.openSheet==='function'?window.openSheet(route):typeof window.__masterOpenSheet==='function'?window.__masterOpenSheet(route):false}
 function persist(p){try{localStorage.setItem('eddu_gateway_checkout_pending',JSON.stringify(p))}catch(_){}}
 function providerLabel(g){return g}
@@ -26,12 +26,19 @@ const CHECKOUT_CHANNELS=['whatsapp','app','ambos'];
 function normalizeChannel(v){const c=String(v||'').trim().toLowerCase();return CHECKOUT_CHANNELS.includes(c)?c:'ambos'}
 function channelIncludes(channel,part){const c=normalizeChannel(channel);return c==='ambos'||c===part}
 function channelLabel(channel){return {whatsapp:'WhatsApp',app:'App do cliente',ambos:'WhatsApp + app do cliente'}[normalizeChannel(channel)]}
-function waDigits(phone){const d=String(phone||'').replace(/\D/g,'');if(!d)return '';if(d.length>=12&&d.startsWith('55'))return d;if(d.length>=10)return '55'+d.replace(/^55/,'');return ''}
+function waDigits(phone){let d=String(phone||'').replace(/\D/g,'');if(d.startsWith('00'))d=d.slice(2);if(d.startsWith('0')&&(d.length===11||d.length===12))d=d.slice(1);if(d.length===10||d.length===11)d='55'+d;if(!(d.length===12||d.length===13)||!d.startsWith('55'))return '';const ddd=Number(d.slice(2,4)),sub=d.slice(4);return ddd>=11&&ddd<=99&&((sub.length===9&&sub[0]==='9')||sub.length===8)?d:''}
+function phoneOfRow(row){for(const k of ['phone','whatsapp','telefone','celular','mobile','client_phone','clientPhone','whatsapp_phone']){const d=waDigits(row?.[k]);if(d)return d}return ''}
+function normClientName(v){return String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase().replace(/\s+/g,' ')}
 function clientPhoneOf(p){
- const direct=String(p?.client?.phone||'').trim();if(direct)return direct;
- const list=Array.isArray(window.data?.clients)?window.data.clients:[];
- const row=list.find(x=>(p?.client?.id&&x.id===p.client.id)||(p?.client?.name&&String(x.name||'').trim().toLowerCase()===String(p.client.name).trim().toLowerCase()));
- return String(row?.phone||'').trim();
+ const direct=[p?.client,p?.command].map(phoneOfRow).find(Boolean);if(direct)return direct;
+ const rows=[window.data?.clients,window.state?.clients,window.clients].filter(Array.isArray).flat();
+ const id=p?.client?.id||p?.command?.client_id||p?.command?.clientId;
+ const byId=rows.find(x=>id&&x.id===id&&phoneOfRow(x));if(byId)return phoneOfRow(byId);
+ const name=normClientName(p?.client?.name||p?.command?.client_name||p?.command?.clientName||(typeof p?.command?.client==='string'?p.command.client:''));
+ if(!name)return '';
+ const exact=rows.find(x=>normClientName(x.name||x.nome)===name&&phoneOfRow(x));if(exact)return phoneOfRow(exact);
+ const candidates=[...new Set(rows.filter(x=>{const n=normClientName(x.name||x.nome);return phoneOfRow(x)&&n&&(n===name||n.startsWith(name+' ')||name.startsWith(n+' '))}).map(phoneOfRow))];
+ return candidates.length===1?candidates[0]:'';
 }
 function checkoutServices(p){
  const items=Array.isArray(p?.command?.items)?p.command.items:(Array.isArray(p?.command?.services)?p.command.services:[]);
@@ -65,7 +72,7 @@ function checkoutValidationIssues(command,channel){
  if(!(amountOf(c)>0))issues.push('Comanda sem valor total — confira os serviços e produtos lançados.');
  if(['paid','closed','cancelled','refunded'].includes(String(c.status||'').toLowerCase()))issues.push('Esta comanda já foi encerrada e não pode ser cobrada novamente.');
  if(channel&&channelIncludes(channel,'whatsapp')){
-  const phone=client.phone||clientRow?.phone||'';
+  const phone=clientPhoneOf({client,command:c})||phoneOfRow(clientRow);
   if(!waDigits(phone))issues.push('WhatsApp do cliente não cadastrado — cadastre o WhatsApp de '+(client.name||clientRow?.name||'cliente')+' na ficha, ou escolha o canal "App do cliente".');
  }
  return issues;

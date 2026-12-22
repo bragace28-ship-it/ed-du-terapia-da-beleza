@@ -16,6 +16,30 @@ function permitted(user){
  return !!(p&&typeof p==='object'&&(p['*']===true||p.commands===true||p['commands.create']===true||p['commands.update']===true));
 }
 function validUuid(v){return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(v||''));}
+/* Causa real 22/12/2026 (comanda da Yve): command_items_check em produção
+   exigia service_id NOT NULL para item 'service' — o serviço personalizado
+   (nome+preço, sem vínculo de catálogo) violava a constraint e a comanda
+   inteira não salvava. Correção idempotente da constraint (uma vez por
+   isolate, mesmo padrão do histórico financeiro): serviço pode ser
+   personalizado (service_id NULL, product_id NULL); produto continua
+   exigindo product_id. Sem apagar dado. */
+let customItemReady=null;
+async function ensureCustomServiceItem(sql){
+ if(!customItemReady){
+  customItemReady=(async()=>{
+   const rows=await sql`SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint
+     WHERE conname='command_items_check'
+       AND conrelid='public.command_items'::regclass`;
+   if(rows.length && /service_id IS NOT NULL/i.test(String(rows[0].def))){
+    await sql`ALTER TABLE public.command_items DROP CONSTRAINT command_items_check`;
+    await sql`ALTER TABLE public.command_items ADD CONSTRAINT command_items_check
+      CHECK (((item_type = 'service' AND product_id IS NULL)
+           OR (item_type = 'product' AND product_id IS NOT NULL AND service_id IS NULL)))`;
+   }
+  })().catch(e=>{customItemReady=null;throw e;});
+ }
+ return customItemReady;
+}
 function validate(body){
  if(!validUuid(body.client_id)||!validUuid(body.professional_id))throw new Error('Selecione um cliente e um profissional válidos.');
  if(body.appointment_id&&!validUuid(body.appointment_id))throw new Error('Agendamento inválido.');
@@ -31,9 +55,14 @@ function validate(body){
   if(!Number.isFinite(quantity)||quantity<=0||!Number.isFinite(unit_price)||unit_price<0||!Number.isFinite(total)||total<0||(reportedTotal!==null&&(!Number.isFinite(reportedTotal)||reportedTotal<0||Math.abs(reportedTotal-total)>0.01)))throw new Error('Confira quantidades, preços e totais dos itens.');
   if(x.service_id&&!validUuid(x.service_id))throw new Error('Serviço inválido.');
   if(x.product_id&&!validUuid(x.product_id))throw new Error('Produto inválido.');
+  // Serviço personalizado: sem service_id, só nome+preço. Produto sempre
+  // vinculado ao cadastro (estoque/baixa dependem disso).
+  if(x.item_type==='product'&&!x.product_id)throw new Error('Produto da comanda precisa ser do cadastro. Selecione o produto na lista.');
+  if(x.item_type==='service'&&x.product_id)throw new Error('Item de serviço não pode ter produto vinculado.');
+  if(x.item_type==='product'&&x.service_id)throw new Error('Item de produto não pode ter serviço vinculado.');
   const unit_cost=Number(x.unit_cost||0),commission_percent=Number(x.commission_percent||0);
   if(!Number.isFinite(unit_cost)||unit_cost<0||!Number.isFinite(commission_percent)||commission_percent<0||commission_percent>100)throw new Error('Confira custo e comissão dos itens (nunca negativos).');
-  return {item_type:x.item_type,service_id:x.service_id||null,product_id:x.product_id||null,description:String(x.description).trim(),quantity,unit_price,total,professional_id:body.professional_id,unit_cost,commission_percent};
+  return {item_type:x.item_type,service_id:x.service_id||null,product_id:x.product_id||null,size:['base','longo'].includes(x.size)?x.size:null,description:String(x.description).trim(),quantity,unit_price,total,professional_id:body.professional_id,unit_cost,commission_percent};
  });
  const subtotal=items.reduce((n,x)=>n+x.total,0),discount=Math.min(subtotal,Math.max(0,Number(body.discount||0))),total=subtotal-discount;
  if(!Number.isFinite(subtotal)||subtotal<=0||Math.abs(Number(body.subtotal)-subtotal)>0.01||Math.abs(Number(body.total)-total)>0.01)throw new Error('Os totais da comanda não conferem. Atualize os itens e tente novamente.');
@@ -49,6 +78,7 @@ export async function onRequest({request,env}){
   const sql=neon(env.NEON_DATABASE_URL),user=await appUser(sql,auth);
   if(!user)return json({ok:false,error:'APPLICATION_USER_NOT_ACTIVE'},403);if(!permitted(user))return json({ok:false,error:'FORBIDDEN'},403);
   const body=await request.json(),v=validate(body);
+  await ensureCustomServiceItem(sql);
   // Produto vendido precisa existir e ter estoque; a baixa acontece na
   // confirmação do pagamento (manual/gateway), uma vez só por comanda.
   const productItems=v.items.filter(x=>x.item_type==='product'&&x.product_id);
@@ -68,9 +98,9 @@ export async function onRequest({request,env}){
      VALUES(${body.client_id},${body.professional_id},${body.appointment_id||null},'open',${v.subtotal},${v.discount},${v.discount_reason},${v.total},${auth.id})
      RETURNING *
     ), new_items AS (
-     INSERT INTO public.command_items(command_id,item_type,service_id,product_id,description,quantity,unit_price,professional_id,unit_cost,commission_percent)
-     SELECT c.id,x.item_type,x.service_id,x.product_id,x.description,x.quantity,x.unit_price,x.professional_id,x.unit_cost,x.commission_percent
-     FROM new_command c CROSS JOIN jsonb_to_recordset(${JSON.stringify(v.items)}::jsonb) AS x(item_type text,service_id uuid,product_id uuid,description text,quantity numeric,unit_price numeric,professional_id uuid,unit_cost numeric,commission_percent numeric)
+     INSERT INTO public.command_items(command_id,item_type,service_id,product_id,size,description,quantity,unit_price,professional_id,unit_cost,commission_percent)
+     SELECT c.id,x.item_type,x.service_id,x.product_id,x.size,x.description,x.quantity,x.unit_price,x.professional_id,x.unit_cost,x.commission_percent
+     FROM new_command c CROSS JOIN jsonb_to_recordset(${JSON.stringify(v.items)}::jsonb) AS x(item_type text,service_id uuid,product_id uuid,size text,description text,quantity numeric,unit_price numeric,professional_id uuid,unit_cost numeric,commission_percent numeric)
      RETURNING *
     )
     SELECT row_to_json(c) AS command,COALESCE((SELECT json_agg(i ORDER BY i.created_at) FROM new_items i),'[]'::json) AS items FROM new_command c
@@ -86,14 +116,14 @@ export async function onRequest({request,env}){
    ), deleted_items AS (
     DELETE FROM public.command_items WHERE command_id IN (SELECT id FROM changed_command) RETURNING id
    ), new_items AS (
-    INSERT INTO public.command_items(command_id,item_type,service_id,product_id,description,quantity,unit_price,professional_id,unit_cost,commission_percent)
-    SELECT c.id,x.item_type,x.service_id,x.product_id,x.description,x.quantity,x.unit_price,x.professional_id,x.unit_cost,x.commission_percent
-    FROM changed_command c CROSS JOIN (SELECT count(*) FROM deleted_items) gone CROSS JOIN jsonb_to_recordset(${JSON.stringify(v.items)}::jsonb) AS x(item_type text,service_id uuid,product_id uuid,description text,quantity numeric,unit_price numeric,professional_id uuid,unit_cost numeric,commission_percent numeric)
+    INSERT INTO public.command_items(command_id,item_type,service_id,product_id,size,description,quantity,unit_price,professional_id,unit_cost,commission_percent)
+    SELECT c.id,x.item_type,x.service_id,x.product_id,x.size,x.description,x.quantity,x.unit_price,x.professional_id,x.unit_cost,x.commission_percent
+    FROM changed_command c CROSS JOIN (SELECT count(*) FROM deleted_items) gone CROSS JOIN jsonb_to_recordset(${JSON.stringify(v.items)}::jsonb) AS x(item_type text,service_id uuid,product_id uuid,size text,description text,quantity numeric,unit_price numeric,professional_id uuid,unit_cost numeric,commission_percent numeric)
     RETURNING *
    )
    SELECT row_to_json(c) AS command,COALESCE((SELECT json_agg(i ORDER BY i.created_at) FROM new_items i),'[]'::json) AS items FROM changed_command c
   `;
   if(rows.length!==1||!rows[0].command)return json({ok:false,error:'COMMAND_NOT_FOUND_OR_NOT_OPEN'},409);
   return json({ok:true,command:rows[0].command,items:rows[0].items});
- }catch(error){const message=String(error?.message||error);console.error('EDDU_COMMAND_TRANSACTION_FAILED',message);return json({ok:false,error:message.startsWith('Selecione')||message.startsWith('Adicione')||message.startsWith('Limite')||message.startsWith('Tipo')||message.startsWith('Descrição')||message.startsWith('Confira')||message.startsWith('Serviço')||message.startsWith('Os totais')||message.startsWith('Estoque')||message.startsWith('Produto')||message.startsWith('Confira custo')?'VALIDATION_FAILED':'COMMAND_TRANSACTION_FAILED',message},400);}
+ }catch(error){const message=String(error?.message||error);console.error('EDDU_COMMAND_TRANSACTION_FAILED',message);return json({ok:false,error:message.startsWith('Selecione')||message.startsWith('Adicione')||message.startsWith('Limite')||message.startsWith('Tipo')||message.startsWith('Descrição')||message.startsWith('Confira')||message.startsWith('Serviço')||message.startsWith('Os totais')||message.startsWith('Estoque')||message.startsWith('Produto')||message.startsWith('Item de')||message.startsWith('Confira custo')?'VALIDATION_FAILED':'COMMAND_TRANSACTION_FAILED',message},400);}
 }

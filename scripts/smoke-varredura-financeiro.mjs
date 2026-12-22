@@ -134,8 +134,9 @@ check('bancos: baixa divergente lança recebido (settledAmount)',
 check('bancos: comissão por item no SQL da baixa manual',
   manualApi.includes('Comissão por item') && !manualApi.includes('max(ci.commission_percent)'));
 const pdvRuntime = await read('master/runtime-pdv-manual.js');
-check('bancos UI: só afirma entrega no app com confirmação do servidor',
-  pdvRuntime.includes('delivery.notifiedApp') && pdvRuntime.includes('não foi entregue no app'));
+check('bancos UI: área pendente guarda link, sem erro de não entregue',
+  pdvRuntime.includes('delivery.notifiedApp') && pdvRuntime.includes('pendente de ativação') &&
+  !pdvRuntime.includes('não foi entregue no app'));
 
 /* ---------- Runtime financeiro real (D2/D10/D3/D4/catálogo/PIN) ---------- */
 const finSource = await read('master/runtime-varredura-financeiro.js');
