@@ -337,5 +337,62 @@ check('picpay: crédito saldoparc e estorno compondo', picpay.purchases.some(p =
 check('picpay: limite de saque fora', !picpay.purchases.some(p => eq(p.amount, 2728)));
 check('picpay: compras positivas', picpay.purchases.filter(p => p.kind === 'compra').every(p => p.amount > 0));
 
+
+/* Layouts reais 09-12/2026 (fixtures sintéticas, valores inventados):
+   Nubank TRANSAÇÕES DE + subtotal titular + pagamento em data;
+   PicPay saldo anterior não pago + subtotal fundido na linha;
+   Sicredi total fatura de mês + encargos do resumo;
+   Digio demonstrativo + Digio Cash em sub-linhas. */
+assertBank('nubank-real', parse([
+  'Nubank','Esta é a sua fatura de','janeiro, no valor de','R$ 300,00',
+  'Data de vencimento: 13 JAN 2027',
+  'Total a pagar R$ 406,76 R$ 459,86',
+  'TRANSAÇÕES DE 06 DEZ A 06 JAN',
+  'Titular Teste R$ 200,00',
+  '07 DEZ •••• 1234 LOJA TESTE - Parcela 1/12 R$ 120,00',
+  '15 DEZ •••• 1234 MERCADO TESTE R$ 80,00',
+  'Pagamentos e Financiamentos R$ 100,00',
+  '13 DEZ Pagamento em 13 DEZ −R$ 50,00',
+  '06 DEZ SERVICO TESTE - Parcela 2/2 R$ 100,00',
+  'Total a pagar: R$ 210,00 (valor da transação de R$ 200,00 + juros)'
+].join('\n'), 'Nubank_teste.pdf'),
+  { bank: 'Nubank', due: '2027-01-13', total: 300, count: 3, parcel: [1, 12], forbidden: [406.76, 459.86, 50] });
+assertBank('picpay-saldo', parse([
+  'PicPay Mastercard BLACK','Vencimento: 20/01/2027 | Fechamento: 14/01/2027',
+  'Fatura anterior 1.000,00 Limite total 5.000,00',
+  'Pagamento recebido -600,00 Limite disponível 4.000,00',
+  'Despesas do mês 800,00','Total da fatura R$ 1.200,00',
+  'Transações Nacionais','Data Estabelecimento Valor (R$)',
+  '10/01 LOJA TESTE 500,00 Subtotal dos lançamentos 500,00',
+  'Subtotal dos lançamentos 500,00 11/01 MERCADO TESTE 300,00'
+].join('\n'), 'PicPay_teste.pdf'),
+  { bank: 'PicPay', due: '2027-01-20', total: 1200, count: 3 });
+assertBank('sicredi-real', parse([
+  'Total fatura de janeiro R$ 1.010,00 Total de parcelas em próximas faturas R$ 200,00',
+  'Vencimento 18/jan','Resumo da fatura Valor (R$)',
+  'Total da fatura anterior 2.000,00','Pagamentos | Créditos -2.000,00',
+  'Encargos rotativos 8,00','IOF 2,00','Total desta Fatura 1"010,00',
+  'Titular Vencimento 18/01/2027','Visa Gold final 4321 Total fatura de janeiro R$ 1.010,00',
+  'Transações','Cartão Titular (final 4321)',
+  'Data e hora Cidade Compra Descrição Parcela Valor em reais',
+  '02/ jan 10:00 Cidade Online LOJA TESTE R$ 600,00',
+  '03/ jan 11:00 Cidade Presencial MERCADO TESTE 01/02 R$ 400,00',
+  'Total cartão (final 4321) R$ 1.000,00',
+  'sicredi.com.br'
+].join('\n'), 'Fatura_teste.pdf'),
+  { bank: 'Sicredi', due: '2027-01-18', total: 1010, count: 4, parcel: [1, 2] });
+assertBank('digio-real', parse([
+  'Nome: Titular Valor da fatura: R$ 200,00','Vencimento: 20 JAN',
+  'Transações nacionais R$ 150,00','Parcelamento',
+  'Demonstrativo - 14/12/26 a 15/01/27','Digio virtual Final 4321 - Titular Gold',
+  'Data Descrição Parcela Valor (R$)',
+  '02/01/2027 Inclusao Pgto fatura QRCode -50,00',
+  '10/01/2027 LOJA TESTE 2/10 100,00',
+  '11/01/2027 Digio Cash 1/2','Principal Parcelado 40,00','Juros Parcelado 5,00',
+  'Principal IOF Financiado 3,00','Juros IOF Financiado 2,00',
+  '15/01/2027 Anuidade Basica 50,00','Encargos'
+].join('\n'), 'Fatura_digio_teste.pdf'),
+  { bank: 'Digio', due: '2027-01-20', total: 200, count: 6, parcel: [2, 10] });
+
 console.log('\nsmoke-fatura-bancos: ' + passed + ' PASS, ' + failed + ' FAIL');
 process.exit(failed ? 1 : 0);
