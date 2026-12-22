@@ -906,8 +906,9 @@ export async function completeClientForApproval(sql, { appointmentId, overrides 
   const clean = (v) => String(v ?? '').trim();
   const name = clean(overrides.name) || marker.fields.nome || '';
   const cpfRaw = clean(overrides.cpf) || marker.fields.cpf || '';
-  const cpfDigits = cpfRaw.replace(/\D/g, '');
-  const email = (clean(overrides.email) || marker.fields.email || '').toLowerCase();
+  let cpfDigits = cpfRaw.replace(/\D/g, '');
+  let email = (clean(overrides.email) || marker.fields.email || '').toLowerCase();
+  const warnings = [];
   const phone = (clean(overrides.phone) || marker.fields.telefone || '').replace(/\D/g, '');
 
   if (!name) {
@@ -916,30 +917,27 @@ export async function completeClientForApproval(sql, { appointmentId, overrides 
       message: 'Falta o nome completo da cliente neste pedido do calendário. Complete o nome no cartão e aprove de novo — nada foi confirmado ainda.'
     };
   }
+  // CPF/e-mail só são exigidos quando a cliente baixar o app e se
+  // cadastrar (regra do Carlos, 22/12, cliente na cadeira): faltando ou
+  // inválido aqui vira aviso e NÃO bloqueia aprovar/abrir atendimento.
+  // Dado inválido não é gravado.
   if (cpfDigits && !validCpf(cpfDigits)) {
-    return {
-      ok: false, error: 'CLIENT_CPF_INVALID', calendar: true,
-      message: 'O CPF informado não passa na conferência (dígito verificador). Corrija o CPF no cartão e aprove de novo — nada foi confirmado ainda.'
-    };
+    warnings.push('o CPF informado não passou na conferência e não foi gravado — complete quando a cliente se cadastrar no app');
+    cpfDigits = '';
   }
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    return {
-      ok: false, error: 'CLIENT_EMAIL_INVALID', calendar: true,
-      message: 'O e-mail informado não parece válido. Corrija o e-mail no cartão e aprove de novo — nada foi confirmado ainda.'
-    };
+    warnings.push('o e-mail informado não parece válido e não foi gravado — complete quando a cliente se cadastrar no app');
+    email = '';
   }
 
   let client = await findClient(sql, {
     cpf: cpfDigits || null, email: email || null, name
   });
-  const warnings = [];
   if (client) {
     const storedCpf = String(client.cpf || '').replace(/\D/g, '');
     if (cpfDigits && storedCpf && storedCpf !== cpfDigits) {
-      return {
-        ok: false, error: 'CLIENT_CPF_DIVERGES', calendar: true,
-        message: `A cliente encontrada (${client.name}) já tem outro CPF cadastrado. Confira os dados na ficha antes de aprovar — nada foi confirmado ainda.`
-      };
+      warnings.push(`o CPF do pedido difere do CPF já cadastrado de ${client.name} — mantive o cadastrado, confira na ficha depois`);
+      cpfDigits = '';
     }
     // Completa só campo vazio do cadastro; nunca sobrescreve dado existente.
     await sql`UPDATE public.clients SET

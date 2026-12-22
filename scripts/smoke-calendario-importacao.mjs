@@ -244,6 +244,7 @@ function fakeSql(state) {
     if (q.includes('FROM public.appointments a') && q.includes('LEFT JOIN public.clients')) {
       return state.decideRows || [];
     }
+    if (q.includes('FROM public.appointments a WHERE a.id')) return state.decideRows || state.appointmentRows || [];
     if (q.includes('FROM public.appointments') && q.includes('starts_at <')) return state.busyRows || [];
     if (q.includes('FROM public.agenda_blocks')) return [];
     if (q.includes('FROM public.appointment_services aps')) return [];
@@ -305,7 +306,7 @@ await checkAsync('importação de novo com o mesmo evento: dedupe, zero duplicad
 });
 
 function calendarAppointment(overrides = {}) {
-  const startMs = Date.parse('2026-12-16T17:00:00Z'); // quarta 14:00 local
+  const startMs = Date.parse('2027-01-06T17:00:00Z'); // quarta 14:00 local (futuro: não expira)
   let notes = setMarker('Pedido pelo WhatsApp, agendado pela IA no Google Agenda',
     'whatsapp-ia', 'aguardando-aprovacao',
     { expira: new Date(startMs).toISOString(), descanso: 15, origem: 'calendario' });
@@ -340,7 +341,7 @@ await checkAsync('aprovação com conflito: erro claro, não aprova por cima', a
 });
 
 await checkAsync('aprovação fora do expediente (domingo): erro claro', async () => {
-  const sunday = Date.parse('2026-12-20T17:00:00Z'); // domingo 14:00 local
+  const sunday = Date.parse('2027-01-10T17:00:00Z'); // domingo 14:00 local
   const apt = calendarAppointment({
     starts_at: new Date(sunday).toISOString(),
     ends_at: new Date(sunday + 3600_000).toISOString()
@@ -373,18 +374,54 @@ await checkAsync('completar cliente na aprovação: cadastra pelo CPF/e-mail/nom
   assert.ok(link, 'vincula a cliente ao agendamento');
 });
 
-await checkAsync('completar cliente: sem nome bloqueia, CPF inválido bloqueia', async () => {
+await checkAsync('completar cliente: sem nome bloqueia; CPF inválido vira aviso, não bloqueia', async () => {
   const semNome = calendarAppointment();
   semNome.notes = setCalendarMarker(semNome.notes, 'importado', { chave: 'x@google.com', hash: 'abc' });
   const sql1 = fakeSql({ appointmentRows: [semNome] });
   const r1 = await completeClientForApproval(sql1, { appointmentId: 'apt-1', overrides: {} });
   assert.equal(r1.ok, false);
   assert.equal(r1.error, 'CLIENT_NAME_REQUIRED');
-  const sql2 = fakeSql({ appointmentRows: [calendarAppointment()] });
+  const sql2 = fakeSql({ appointmentRows: [calendarAppointment()], clientRows: [] });
   const r2 = await completeClientForApproval(sql2,
-    { appointmentId: 'apt-1', overrides: { cpf: '123.456.789-00' } });
-  assert.equal(r2.ok, false);
-  assert.equal(r2.error, 'CLIENT_CPF_INVALID');
+    { appointmentId: 'apt-1', overrides: { cpf: '123.456.789-00', email: 'invalido' } });
+  assert.equal(r2.ok, true, 'CPF/e-mail inválidos não travam o atendimento');
+  assert.ok(r2.warnings.length >= 2);
+  assert.deepEqual(r2.missing, ['cpf', 'email']);
+});
+
+await checkAsync('aprovar só com nome, sem CPF/e-mail e profissional a definir (caso Liz 22/12)', async () => {
+  const apt = calendarAppointment({ professional_id: null });
+  apt.notes = setCalendarMarker(apt.notes, 'importado', {
+    chave: 'liz@google.com', hash: 'abc', nome: 'Liz', servico: 'Selagem 3d', profissional: 'a definir'
+  });
+  const sql = fakeSql({ appointmentRows: [apt], clientRows: [] });
+  const result = await completeClientForApproval(sql, { appointmentId: 'apt-1', overrides: { name: 'Liz' } });
+  assert.equal(result.ok, true);
+  assert.equal(result.client.name, 'Liz');
+  assert.deepEqual(result.missing, ['cpf', 'email']);
+  const insert = sql.calls.find(c => c.q.includes('INSERT INTO public.clients'));
+  assert.equal(insert.values[1], null, 'CPF nulo, nada inventado');
+  assert.equal(insert.values[2], null, 'e-mail nulo, nada inventado');
+});
+
+await checkAsync('aprovação não é bloqueada por outro pedido pendente na fila', async () => {
+  const apt = calendarAppointment({ professional_id: null });
+  const sql = fakeSql({
+    decideRows: [apt],
+    busyRows: [{
+      id: 'talita-16h', client_id: null, professional_id: null,
+      starts_at: new Date(Date.parse(apt.ends_at)).toISOString(),
+      ends_at: new Date(Date.parse(apt.ends_at) + 3600_000).toISOString(),
+      status: 'requested', notes: apt.notes
+    }],
+    professionals: [
+      { id: 'prof-edgard', name: 'Edgard', active: true },
+      { id: 'prof-edu', name: 'Edu', active: true }
+    ]
+  });
+  const result = await decideReservation(sql, {}, { appointmentId: 'apt-1', decision: 'approve', decidedBy: 'Carlos' });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(result.decision, 'approved');
 });
 
 check('instrução pronta: pede nome completo, CPF e e-mail na descrição', () => {

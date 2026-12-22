@@ -79,20 +79,24 @@
     var wa = phone ? '<a class="btn" target="_blank" rel="noopener" href="https://wa.me/' + (phone.indexOf('55') === 0 ? phone : '55' + phone) + '">WhatsApp da cliente</a>' : '';
     var fromCalendar = item.origin === 'calendario';
     var cal = item.calendar || {};
-    var missing = (cal.missing || []).map(function (m) {
-      return { nome: 'nome completo', cpf: 'CPF', email: 'e-mail' }[m] || m;
+    var missing = (cal.missing || []).filter(function (m) { return m === 'nome'; }).map(function (m) {
+      return { nome: 'nome da cliente' }[m] || m;
     });
+    var optionalMissing = (cal.missing || []).filter(function (m) { return m === 'cpf' || m === 'email'; });
     var calendarBlock = '';
     if (fromCalendar && !expired) {
       calendarBlock =
         '<p class="sub" style="margin:6px 0">📅 Veio do seu Google Agenda (a IA do WhatsApp agendou lá). ' +
-        'Confira os dados lidos do evento e complete o que faltar antes de aprovar — aprovar cadastra/vincula a cliente e confirma no app, sem duplicar o evento no Google.</p>' +
+        'Confira os dados lidos do evento. Pode aprovar só com o nome — aprovar cadastra/vincula a cliente, confirma no app e abre a comanda, sem duplicar o evento no Google.</p>' +
         (missing.length
-          ? '<p role="alert" style="color:#b42318;font-weight:600;margin:6px 0">Pendência: falta ' + esc(missing.join(', ')) + ' neste pedido.</p>'
+          ? '<p role="alert" style="color:#b42318;font-weight:600;margin:6px 0">Falta ' + esc(missing.join(', ')) + ' para aprovar.</p>'
           : '') +
-        field('Nome completo da cliente', 'eddu-cal-nome-' + item.id, cal.name || (item.client_name !== 'Cliente' ? item.client_name : ''), 'Nome completo') +
-        field('CPF', 'eddu-cal-cpf-' + item.id, cal.cpf || '', '000.000.000-00', 'tel') +
-        field('E-mail', 'eddu-cal-email-' + item.id, cal.email || '', 'cliente@email.com', 'email') +
+        (optionalMissing.length
+          ? '<p role="status" style="color:#8a6d00;font-weight:600;margin:6px 0">CPF/e-mail são opcionais agora — só quando a cliente baixar o app e se cadastrar. Pode aprovar sem eles.</p>'
+          : '') +
+        field('Nome da cliente', 'eddu-cal-nome-' + item.id, cal.name || (item.client_name !== 'Cliente' ? item.client_name : ''), 'Nome completo') +
+        field('CPF (opcional agora)', 'eddu-cal-cpf-' + item.id, cal.cpf || '', '000.000.000-00', 'tel') +
+        field('E-mail (opcional agora)', 'eddu-cal-email-' + item.id, cal.email || '', 'cliente@email.com', 'email') +
         (item.has_professional ? '' : selectField('Profissional (não veio no evento)', 'eddu-cal-prof-' + item.id, state.professionals, 'Escolher depois')) +
         (item.has_service ? '' : selectField('Serviço (não veio no evento)', 'eddu-cal-serv-' + item.id, state.services, 'Escolher depois'));
     } else if (fromCalendar) {
