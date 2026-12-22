@@ -229,6 +229,8 @@ function suggestClassification(account,entry){
   var others=ACCOUNTS.filter(function(a){return normalizeDescription(a)!==normalizeDescription(account);})
     .map(normalizeDescription);
   var mentionsOther=others.some(function(a){return d.includes(a);});
+  if(/carlos eduardo braga|58 902 726|58902726|ed du terapia/.test(d)&&/(transferencia|pix|ted|doc|enviado|recebido|deposito)/.test(d))return 'transferencia';
+  if(entry.amount<0&&/(picpay|nubank|pagbank) instituicao/.test(d))return 'despesa';
   if(mentionsOther&&/(transferencia|pix|ted|doc|enviado|recebido)/.test(d))return 'transferencia';
   if(/^vendas - disponivel/.test(d))return 'venda';
   if(normalizeDescription(account)==='pagbank'&&/^pix enviado/.test(d))return 'transferencia';
@@ -469,6 +471,7 @@ function historicalSection(){
       +(h.exceptions&&h.exceptions.length?'<h3>⚠ Só isto precisa da sua decisão</h3>'+h.exceptions.map(function(e){
         return '<div class="eddu-bank-row warn"><span>'+esc(e.message)+'</span></div>';
       }).join(''):'')
+       +fixedBillsSection(h)
       +'<div id="edduHistError"></div>'
       +'<button class="btn primary full" onclick="edduHistConfirm()">✓ Sim, guardar o histórico conferido</button>'
       +(h.period?'<button class="btn full" onclick="edduHistCommand()">🧾 Gerar comanda histórica única ('+money(h.totals.sales)+')</button>'
@@ -476,6 +479,42 @@ function historicalSection(){
   }
   return html+'</section>';
 }
+
+function fixedBillsSection(h){
+  var bills=(h&&h.fixed_bills)||[];
+  if(!bills.length)return '';
+  return '<h3>📌 Contas fixas detectadas — confirme/ajuste</h3>'
+   +'<p class="sub">O sistema achou estas contas recorrentes nos seus arquivos. Nada é cadastrado sem o seu sim. Conta única de casa + salão: informe o % do salão (sem chutar proporção).</p>'
+   +bills.map(function(b,i){
+     return '<div class="eddu-bank-row"><span><label><input type="checkbox" id="edduFixedInc'+i+'" checked> <b>'+esc(b.name)+'</b></label>'
+      +'<br><small>'+b.months_seen+' mês(es) visto(s) · histórico: '
+      +(b.history||[]).map(function(x){return esc(x.month)+' '+money(x.total)+(x.note?' ('+esc(x.note)+')':'');}).join(' · ')
+      +'</small></span><span><label>Valor esperado<input id="edduFixedAmt'+i+'" type="number" step="0.01" min="0" value="'+Number(b.expected_amount||0).toFixed(2)+'"></label>'
+      +'<label>Vence dia<input id="edduFixedDay'+i+'" type="number" min="1" max="28" value="'+(b.due_day||10)+'"></label>'
+      +(b.shared?'<label>% do salão<input id="edduFixedShare'+i+'" type="number" min="0" max="100" placeholder="ex.: 50"></label>':'')
+      +'</span></div>';
+   }).join('')
+   +'<button class="btn full" onclick="edduFixedBillsConfirm()">📌 Cadastrar contas fixas confirmadas</button>'
+   +'<div id="edduFixedStatus" class="sub" role="status"></div>';
+}
+window.edduFixedBillsConfirm=async function(){
+  var bills=((state.historical||{}).fixed_bills)||[];var chosen=[];
+  for(var i=0;i<bills.length;i++){
+    if(!($('edduFixedInc'+i)||{}).checked)continue;
+    var shareEl=$('edduFixedShare'+i);
+    chosen.push(Object.assign({},bills[i],{
+      expected_amount:Number(($('edduFixedAmt'+i)||{}).value),
+      due_day:Number(($('edduFixedDay'+i)||{}).value),
+      salon_share_pct:shareEl&&shareEl.value!==''?Number(shareEl.value):null}));
+  }
+  if(!chosen.length){toast('Selecione ao menos uma conta fixa.');return;}
+  try{
+    var res=await api('/api/bank-reconciliation','POST',{action:'fixed_bills_confirm',confirm:true,bills:chosen});
+    var msg='Contas fixas cadastradas: '+res.fixed_bills.created.length+' nova(s), '+res.fixed_bills.existing.length+' já existia(m) — sem duplicar. Alertas de vencimento/variação na central.';
+    var el=$('edduFixedStatus');if(el)el.textContent=msg;toast(msg);
+  }catch(error){toast('Não foi possível cadastrar: '+String(error?.message||error));}
+};
+
 function guessAccount(filename,text){
   var hay=normalizeDescription(filename+' '+String(text||'').slice(0,2000));
   if(hay.includes('pagbank'))return 'PagBank';

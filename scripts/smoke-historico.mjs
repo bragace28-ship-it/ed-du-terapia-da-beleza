@@ -89,5 +89,31 @@ check('bug: pagamento parcial casado, despesa uma vez', eq(bug.totals.out, 3038.
 check('bug: exceção só real (parcial), futura sem exceção',
   bug.exceptions.length === 1 && bug.exceptions[0].kind === 'fatura_parcial', JSON.stringify(bug.exceptions));
 
+
+/* Contas fixas: aluguel Suely com desconto, Vivo/luz/água conta única,
+   condomínio e faculdade detectados; confirmação exige sim e rateio. */
+const { detectFixedBills, validateFixedBillConfirm } = await import('../functions/api/_lib/fixed-bills.js');
+const fixas = detectFixedBills([
+  {date:'2026-01-28',description:'Pix enviado Suely Aparecida Lugli',amount:-1850},
+  {date:'2026-07-01',description:'Pix enviado Suely Aparecida Lugli',amount:-1440},
+  {date:'2026-09-04',description:'Pix enviado Suely Aparecida Lugli',amount:-1200},
+  {date:'2026-09-10',description:'VIVO FIBRA',amount:-129.9},
+  {date:'2026-10-10',description:'VIVO FIBRA',amount:-129.9},
+  {date:'2026-09-05',description:'ENEL DISTRIBUICAO',amount:-213.58},
+  {date:'2026-09-15',description:'SABESP SAO PAULO',amount:-168.17},
+  {date:'2026-02-09',description:'CONDOMINIO EDIFICIO ADA',amount:-314.16},
+  {date:'2026-06-10',description:'CONDOMINIO EDIFICIO ADA',amount:-314.16},
+  {date:'2026-09-08',description:'FACULDADE ANHANGUERA',amount:-499},
+  {date:'2026-10-08',description:'FACULDADE ANHANGUERA',amount:-499},
+]);
+const aluguel = fixas.find(b=>b.key==='aluguel-suely');
+check('fixas: aluguel esperado cheio 1850', !!aluguel && eq(aluguel.expected_amount,1850));
+check('fixas: desconto/benfeitoria sinalizado', aluguel.history.some(h=>h.total===1440&&/benfeitoria/.test(h.note)));
+check('fixas: vivo/luz/agua conta unica pede rateio', ['internet-vivo','luz-enel','agua-sabesp'].every(k=>fixas.find(b=>b.key===k)?.needs_split_confirmation));
+check('fixas: condominio e faculdade', !!fixas.find(b=>b.key==='condominio') && !!fixas.find(b=>b.key==='faculdade'));
+let threwFix=false; try{ validateFixedBillConfirm({bills:[{key:'x',expected_amount:10}]}); }catch{ threwFix=true; }
+check('fixas: sem confirmacao nao cadastra', threwFix);
+check('fixas: rateio configuravel validado', validateFixedBillConfirm({confirm:true,bills:[{key:'internet-vivo',expected_amount:129.9,due_day:10,salon_share_pct:60}]})[0].salon_share_pct===60);
+
 console.log(`\nsmoke-historico: ${passed} PASS, ${failed} FAIL`);
 process.exit(failed ? 1 : 0);
