@@ -59,12 +59,24 @@ async function context(request, env) {
   return { sql, auth, user };
 }
 
+/* Neon devolve timestamptz/date como Date em alguns caminhos:
+   String(Date) vira "Mon Dec 22..." e o mês nunca casa — histórico
+   guardado aparecia R$ 0/nada em nov/dez (22/12/2026). Normaliza. */
+function isoDate(value) {
+  if (!value) return '';
+  if (value instanceof Date) return isNaN(value) ? '' : value.toISOString().slice(0, 10);
+  const s = String(value);
+  const m = s.match(/^(\d{4}-\d{2}-\d{2})/);
+  if (m) return m[1];
+  const d = new Date(s);
+  return isNaN(d) ? '' : d.toISOString().slice(0, 10);
+}
 function rowToEntry(row) {
   const meta = row.metadata || {};
   return {
     id: row.id,
     account: meta.account || '',
-    date: String(row.paid_at || row.due_date || '').slice(0, 10),
+    date: isoDate(row.paid_at || row.due_date),
     description: row.description,
     amount: Number(meta.signed_amount ?? (row.direction === 'out' ? -row.amount : row.amount)),
     balance: meta.balance === null || meta.balance === undefined ? null : Number(meta.balance),
@@ -111,12 +123,12 @@ async function loadAppRecords(sql) {
     ORDER BY pp.paid_at ASC LIMIT 5000`;
   return [
     ...payments.map(p => ({
-      kind: 'payment', id: p.id, date: String(p.paid_at).slice(0, 10),
+      kind: 'payment', id: p.id, date: isoDate(p.paid_at),
       amount: Number(p.amount), gateway: p.gateway || null, method: p.method || null,
       description: ['Pagamento', p.gateway || p.method || '', p.client_name].filter(Boolean).join(' · ')
     })),
     ...payablePayments.map(p => ({
-      kind: 'payable_payment', id: p.id, date: String(p.paid_at).slice(0, 10),
+      kind: 'payable_payment', id: p.id, date: isoDate(p.paid_at),
       amount: Number(p.amount), method: p.method || null,
       description: 'Conta paga · ' + (p.payable_description || '')
     }))
@@ -246,7 +258,7 @@ async function loadInvoices(sql) {
   try {
     const rows = await sql`SELECT id,card_name,amount,due_at FROM public.card_invoices
       WHERE status<>'Cancelada' ORDER BY due_at ASC LIMIT 200`;
-    return rows.map(r => ({ id: r.id, card_name: r.card_name, total: Number(r.amount), due_at: String(r.due_at).slice(0, 10) }));
+    return rows.map(r => ({ id: r.id, card_name: r.card_name, total: Number(r.amount), due_at: isoDate(r.due_at) }));
   } catch { return []; }
 }
 async function historicalConsolidation(sql, body) {
@@ -312,13 +324,13 @@ async function historicalCommand(sql, auth, body) {
       WHERE discount_reason=${marker} LIMIT 1
     ), cmd AS (
       INSERT INTO public.commands(client_id,professional_id,appointment_id,status,subtotal,discount,discount_reason,total,created_by)
-      SELECT NULL,NULL,NULL,'closed',${v.total},0,${marker},${v.total},${auth.id}
+      SELECT NULL,NULL,NULL,'closed',${v.total}::numeric,0,${marker}::text,${v.total}::numeric,${auth.id}
       WHERE NOT EXISTS (SELECT 1 FROM existing)
       RETURNING id,total,created_at
     ), payment AS (
       INSERT INTO public.payments(command_id,client_id,amount,method,gateway,status,paid_at,metadata,idempotency_key)
-      SELECT id,NULL,${v.total},'Histórico consolidado','historico','PAID',(${v.to}::date + INTERVAL '12 hours'),
-        jsonb_build_object('kind','historical_consolidated','marker',${marker},'from',${v.from},'to',${v.to},'sales_count',${v.count}),${'historical-command:'+marker}
+      SELECT id,NULL,${v.total}::numeric,'Histórico consolidado','historico','PAID',(${v.to}::date + INTERVAL '12 hours'),
+        jsonb_build_object('kind','historical_consolidated','marker',${marker}::text,'from',${v.from}::text,'to',${v.to}::text,'sales_count',${v.count}::int),${'historical-command:'+marker}
       FROM cmd RETURNING id
     )
     SELECT (SELECT row_to_json(e) FROM existing e) AS existing,
