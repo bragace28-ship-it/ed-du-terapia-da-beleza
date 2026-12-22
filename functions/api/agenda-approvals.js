@@ -233,7 +233,7 @@ export async function onRequest({ request, env }) {
       if (!result.ok) return json({ ok: false, error: result.error, message: result.message, needs_override: !!result.needs_override }, 409);
       const missingLabel = { cpf: 'CPF', email: 'e-mail' };
       const pendingNote = completion?.missing?.length
-        ? ` Pendência registrada: falta ${completion.missing.map(m => missingLabel[m]).join(' e ')} da cliente — complete na ficha quando ela mandar.`
+        ? ` ${completion.missing.map(m => missingLabel[m]).join(' e ')} fica para quando a cliente baixar o app e se cadastrar — não bloqueou o atendimento.`
         : '';
       const warningNote = completion?.warnings?.length
         ? ' Atenção: ' + completion.warnings.join('; ') + '.'

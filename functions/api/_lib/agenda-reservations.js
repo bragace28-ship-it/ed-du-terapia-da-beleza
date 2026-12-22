@@ -255,11 +255,27 @@ export async function checkReservationApproval(sql, env, { appointmentId, overri
     professionalId: effectiveProfessional,
     fromMs: startMs - 12 * 3600_000, toMs: endMs + 12 * 3600_000
   });
-  const busy = busyIntervals({ appointments, blocks, restMinutes: config.restMinutes, excludeAppointmentId: appointmentId });
+  // Aprovar é a decisão do Carlos: outro pedido ainda 'requested' na fila
+  // não bloqueia (senão Liz 15h nunca aprova por causa da Talita 16h
+  // pendente + descanso). Conflito de verdade é atendimento confirmado/
+  // em andamento/concluído ou bloqueio. Profissional 'a definir' só
+  // bloqueia se TODOS os profissionais estiverem ocupados no horário.
+  const confirmed = appointments.filter(a =>
+    ['confirmed', 'rescheduled', 'in_progress', 'completed'].includes(String(a.status || '').toLowerCase()));
+  let busy = busyIntervals({ appointments: confirmed, blocks, restMinutes: config.restMinutes, excludeAppointmentId: appointmentId });
+  let capacity = 1;
+  if (!effectiveProfessional) {
+    const pros = await loadProfessionals(sql).catch(() => []);
+    capacity = Math.max(1, pros.length);
+    const overlapping = busy.filter(b => startMs < b.end && b.start < endMs + config.restMinutes * 60_000);
+    // Bloqueios globais continuam valendo; atendimentos só contam lotação.
+    const blockBusy = busyIntervals({ appointments: [], blocks, restMinutes: config.restMinutes });
+    busy = overlapping.length >= capacity ? busy : blockBusy;
+  }
   if (!fitsAt({ startMs, durationMinutes, busy, dayWindow: outsideHours ? null : window, restMinutes: config.restMinutes })) {
     return { ok: false, error: 'SLOT_CONFLICT', message: 'O horário entrou em conflito com outro compromisso (ou com o descanso entre clientes), então não aprovei por cima. Recuse e peça outro horário à cliente, ou ajuste o evento no Google Agenda.' };
   }
-  return { ok: true, appointment, fromCalendar, outsideHours, overrideReason: outsideHours ? reason : null, config, startMs, endMs };
+  return { ok: true, appointment, fromCalendar, outsideHours, overrideReason: outsideHours ? reason : null, config, startMs, endMs, capacity };
 }
 
 export async function decideReservation(sql, env, { appointmentId, decision, decidedBy, override = false, overrideReason = '' }) {
@@ -317,15 +333,15 @@ export async function decideReservation(sql, env, { appointmentId, decision, dec
   const updated = await sql`
     WITH lock AS (SELECT pg_advisory_xact_lock(hashtext(${lockKey}))),
     conflict AS (
-      SELECT 1 FROM public.appointments a, lock
-      WHERE a.id <> ${appointmentId}::uuid
-        AND a.professional_id IS NOT DISTINCT FROM ${appointment.professional_id}::uuid
-        AND (a.status IN ('confirmed','rescheduled','in_progress','completed')
-          OR (a.status = 'requested' AND a.notes NOT LIKE '%[whatsapp-ia:recusada]%'
-              AND NOT (a.notes LIKE '%[whatsapp-ia:aguardando-aprovacao%'
-                AND coalesce((regexp_match(a.notes, 'expira=([0-9T:.Z+-]+)'))[1]::timestamptz, 'infinity'::timestamptz) <= now())))
-        AND ${appointment.starts_at}::timestamptz < a.ends_at + ${restInterval}::interval
-        AND a.starts_at < ${appointment.ends_at}::timestamptz + ${restInterval}::interval
+      SELECT 1 FROM lock
+      WHERE (SELECT count(*) FROM public.appointments a
+        WHERE a.id <> ${appointmentId}::uuid
+          AND (${appointment.professional_id}::uuid IS NULL
+               OR a.professional_id IS NOT DISTINCT FROM ${appointment.professional_id}::uuid)
+          AND a.status IN ('confirmed','rescheduled','in_progress','completed')
+          AND ${appointment.starts_at}::timestamptz < a.ends_at + ${restInterval}::interval
+          AND a.starts_at < ${appointment.ends_at}::timestamptz + ${restInterval}::interval
+      ) >= ${check.capacity || 1}::int
       UNION ALL
       SELECT 1 FROM public.agenda_blocks b, lock
       WHERE (b.professional_id IS NULL OR b.professional_id IS NOT DISTINCT FROM ${appointment.professional_id}::uuid)
