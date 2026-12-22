@@ -154,12 +154,28 @@ export function extractClientData({ summary = '', description = '' } = {}) {
 const SALON_SERVICES = [
   'coloracao raiz + corte','escova progressiva','progressiva franja','bio reconstrucao',
   'bio nutricao','tratamento capilar','coloracao raiz','coloracao','descoloracao',
-  'mechas','progressiva','selagem','alisamento','escova','corte','franja','terapia',
+  'mechas','progressiva','selagem','alisamento','escova','corte','franja','combo terapia','avaliacao tecnica',
   'reconstrucao','nutricao','hidratacao','cauterizacao','luzes','balayage','ombre',
   'retoque','raiz','lavagem','secagem','penteado','maquiagem','manicure','pedicure',
   'sobrancelha','depilacao','barba'
 ];
-const PERSONAL_WORDS = /aniversario|dentista|medico|consulta medica|faculdade|aula|reuniao|compromisso pessoal|folga|feriado|viagem|academia|terapia com|psicolog|exame|banco|cartorio|igreja|culto|almoco em familia|jantar em familia/;
+const PERSONAL_WORDS = /aniversario|dentista|medico|consulta medica|consulta com|faculdade|aula|reuniao|compromisso pessoal|folga|feriado|viagem|academia|psicolog|psicoterapia|sessao de terapia|terapia com william|william[^a-z]{0,20}terapia|terapia[^a-z]{0,20}william|exame|banco|cartorio|igreja|culto|almoco em familia|jantar em familia/;
+// Serviço do salão de verdade no texto ("terapia" sozinha NÃO conta: é a
+// terapia pessoal do Carlos com o William, não o Combo Terapia do salão).
+export function salonServiceIn(text) {
+  const norm = normalizeText(text);
+  return SALON_SERVICES.some(service => norm.includes(service));
+}
+// Evento pessoal vence qualquer sinal genérico ("agendamento", e-mail na
+// descrição): só um serviço do salão explícito salva homônimo — cliente
+// William/Jô com selagem/corte entra; William da terapia e Jô pessoal, não.
+export function isPersonalEvent(event, extracted = null) {
+  const text = normalizeText(`${event?.summary || ''} ${event?.description || ''} ${event?.location || ''}`);
+  if (salonServiceIn(`${event?.summary || ''} ${extracted?.service || ''}`)) return false;
+  if (PERSONAL_WORDS.test(text)) return true;
+  if (/\bwilliam\b/.test(text)) return true; // terapeuta do Carlos, sem serviço do salão
+  return false;
+}
 // Evento manual do Carlos no Google ("Liz selagem", "Progressiva Talita"):
 // serviço conhecido do salão + nome da cliente no título, em qualquer ordem.
 export function extractManualSalonTitle(summary = '') {
@@ -204,11 +220,17 @@ export function extractManualSalonTitle(summary = '') {
   return null;
 }
 export function looksLikeSalonBooking(event, extracted) {
-  if (extracted && (extracted.cpf || extracted.email || extracted.service || extracted.professional)) return true;
+  if (isPersonalEvent(event, extracted)) return false;
   const text = normalizeText(`${event?.summary || ''} ${event?.description || ''}`);
-  if (PERSONAL_WORDS.test(text)) return false;
-  if (/ed\s*&\s*du|terapia da beleza|agendamento|atendimento|salao|nome completo|cpf\s*[:\-]|cliente\s*[:\-]/.test(text)) return true;
-  return Boolean(extractManualSalonTitle(event?.summary || ''));
+  if (extracted && (extracted.cpf || extracted.email)) return true;
+  if (extracted?.service && salonServiceIn(extracted.service)) return true;
+  if (extractManualSalonTitle(event?.summary || '')) return true;
+  // Padrão da IA do WhatsApp: marca do salão ou dados rotulados da cliente.
+  // "Agendamento" sozinho ou só um nome (Jô, William) NÃO basta — é assim
+  // que a agenda pessoal vazava para a fila.
+  if (/ed\s*&\s*du|terapia da beleza/.test(text)) return true;
+  if (/nome completo\s*[:\-]/.test(text) && /agendamento|atendimento|cliente\s*[:\-]/.test(text)) return true;
+  return false;
 }
 
 // O espelho que o próprio app cria no Google (aprovação da rota antiga)
@@ -497,13 +519,25 @@ export function planImport(events, existing, { nowMs = Date.now(), horizonDays =
   for (const event of events) {
     const key = eventKey(event);
     presentKeys.add(key);
+    const foundEarly = byKey.get(key) || null;
     if (event.allDay || isMirrorEvent(event)) {
-      actions.push({ type: 'ignore', event, key, reason: event.allDay ? 'dia-inteiro' : 'espelho-do-app' });
+      // Dia inteiro pessoal já importado como pendente sai da fila.
+      if (event.allDay && foundEarly && (foundEarly.state === 'aguardando' || foundEarly.state === 'expirada')) {
+        actions.push({ type: 'cancel-pending', event, key, existing: foundEarly, reason: 'evento-pessoal-fora-do-salao' });
+      } else {
+        actions.push({ type: 'ignore', event, key, reason: event.allDay ? 'dia-inteiro' : 'espelho-do-app' });
+      }
       continue;
     }
     const extracted = extractClientData(event);
     if (!looksLikeSalonBooking(event, extracted)) {
-      actions.push({ type: 'ignore', event, key, reason: 'nao-parece-agendamento-do-salao' });
+      // Pessoal já importado antes do filtro reforçado: pendente sai da
+      // fila/agenda/IA (histórico mantido); aprovado/real não é tocado.
+      if (foundEarly && (foundEarly.state === 'aguardando' || foundEarly.state === 'expirada')) {
+        actions.push({ type: 'cancel-pending', event, key, existing: foundEarly, reason: 'evento-pessoal-fora-do-salao' });
+      } else {
+        actions.push({ type: 'ignore', event, key, reason: 'nao-parece-agendamento-do-salao' });
+      }
       continue;
     }
     const found = byKey.get(key) || null;
@@ -554,6 +588,10 @@ export function planImport(events, existing, { nowMs = Date.now(), horizonDays =
     for (const item of existing) {
       if (presentKeys.has(item.key)) continue;
       if (item.state !== 'aguardando' && item.state !== 'expirada') continue;
+      if (item.personalTitle) {
+        actions.push({ type: 'cancel-pending', event: null, key: item.key, existing: item, reason: 'evento-pessoal-fora-do-salao' });
+        continue;
+      }
       if (item.startMs < nowMs || item.startMs > horizonMs) continue;
       actions.push({ type: 'cancel-pending', event: null, key: item.key, existing: item, reason: 'apagado-no-calendario' });
     }
@@ -767,6 +805,7 @@ async function importCalendarEventsOnce(sql, env = {}, { fetchImpl, force = fals
       state: existingState(row, nowMs),
       manual: manualFieldsOf(row.notes),
       needsRepair: String(row.status || '') === 'requested' && Number(row.service_links || 0) === 0,
+      personalTitle: isPersonalEvent({ summary: marker?.fields?.titulo || '' }),
       startMs: Date.parse(row.starts_at)
     };
   }).filter(item => item.key);
@@ -869,7 +908,9 @@ async function importCalendarEventsOnce(sql, env = {}, { fetchImpl, force = fals
         em: new Date(nowMs).toISOString(), por: 'calendario', motivo: action.reason
       });
       notes = setCalendarMarker(notes, 'cancelado', { ...(marker?.fields || {}), motivo: action.reason });
-      const reasonLine = action.reason === 'apagado-no-calendario'
+      const reasonLine = action.reason === 'evento-pessoal-fora-do-salao'
+        ? 'Evento pessoal do Carlos (fora do salão): retirado da fila de aprovações e da agenda do salão (histórico mantido).'
+        : action.reason === 'apagado-no-calendario'
         ? 'Evento apagado no Google Agenda: saiu da fila de aprovações (histórico mantido).'
         : 'Evento cancelado no Google Agenda: saiu da fila de aprovações (histórico mantido).';
       notes = `${reasonLine}\n${notes}`;
