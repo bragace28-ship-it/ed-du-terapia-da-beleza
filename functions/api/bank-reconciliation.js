@@ -15,6 +15,7 @@ import {
   matchEntries, entryState, computeHistoryAnalysis
 } from './_lib/bank-reconciliation.js';
 import { consolidateHistory, validateHistoricalCommand } from './_lib/historical-import.js';
+import { validateFixedBillConfirm, nextDueDate } from './_lib/fixed-bills.js';
 
 const json = (body, status = 200) => Response.json(body, { status, headers: { 'Cache-Control': 'no-store, private', 'Vary': 'Cookie, Authorization', 'X-Content-Type-Options': 'nosniff' } });
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -305,6 +306,27 @@ async function historicalCommand(sql, auth, body) {
   return { duplicate: false, command: result.created, ...v };
 }
 
+
+async function fixedBillsConfirm(sql, auth, body) {
+  const bills = validateFixedBillConfirm(body);
+  const created = [], existing = [];
+  for (const b of bills) {
+    const due = nextDueDate(b.due_day);
+    const metadata = { kind:'fixed_bill', fixed_key:b.key, expected_amount:b.expected_amount,
+      due_day:b.due_day, salon_share_pct:b.salon_share_pct, history:b.history, created_by:auth.id };
+    const rows = await sql`
+      INSERT INTO public.payables(description,supplier,amount,due_at,status,category,card_invoice,metadata,classification,paid_amount)
+      SELECT ${b.name},${b.name},${b.expected_amount},${due}::date,'Aberta',${b.category},false,
+        ${JSON.stringify(metadata)}::jsonb,'despesa',0
+      WHERE NOT EXISTS (SELECT 1 FROM public.payables
+        WHERE metadata->>'kind'='fixed_bill' AND metadata->>'fixed_key'=${b.key}
+          AND due_at=${due}::date AND status<>'Cancelada')
+      RETURNING id,description,amount,due_at`;
+    (rows.length ? created : existing).push({ key:b.key, name:b.name, due_at:due, amount:b.expected_amount });
+  }
+  return { created, existing };
+}
+
 export async function onRequest({ request, env }) {
   const method = request.method.toUpperCase();
   if (!['GET', 'POST'].includes(method)) return json({ ok: false, error: 'METHOD_NOT_ALLOWED' }, 405);
@@ -323,6 +345,7 @@ export async function onRequest({ request, env }) {
       return json({ ok: true, historical: summary });
     }
     if (body.action === 'historical_import') return json({ ok: true, historical: await historicalImport(sql, auth, body) }, 201);
+    if (body.action === 'fixed_bills_confirm') return json({ ok: true, fixed_bills: await fixedBillsConfirm(sql, auth, body) }, 201);
     if (body.action === 'historical_command') return json({ ok: true, historical_command: await historicalCommand(sql, auth, body) }, 201);
     return json({ ok: false, error: 'Ação desconhecida.' }, 400);
   } catch (error) {

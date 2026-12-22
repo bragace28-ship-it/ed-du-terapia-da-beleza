@@ -129,6 +129,7 @@
         num(p.amount) - num(p.paid_amount) > 0.005;
     }).map(function (p) {
       return { id: p.id, description: p.description || p.desc || 'Conta', due: dayKey(p.due_at || p.due),
+        amount: num(p.amount), metadata: p.metadata || {},
         open: round2(num(p.amount) - num(p.paid_amount)) };
     }).sort(function (a, b) { return String(a.due).localeCompare(String(b.due)); });
     var vencidas = payablesOpen.filter(function (p) { return p.due && p.due < today; });
@@ -294,6 +295,18 @@
         prioridade: daysBetween(today, p.due) <= 2 ? 1 : 2, tipo: 'conta',
         titulo: 'Conta vencendo: ' + p.description,
         texto: p.due === today ? 'Vence hoje.' : 'Vence em ' + fmtDay(p.due) + '.',
+        rota: 'payables', acao: 'Ver contas a pagar' });
+    });
+
+    /* Conta fixa variou do esperado (ex.: aluguel sem desconto,
+       luz/água/Vivo mais caro): alerta para decisão do Carlos. */
+    g.payablesOpen.filter(function (p) {
+      var exp = p.metadata && num(p.metadata.expected_amount);
+      return p.metadata && p.metadata.kind === 'fixed_bill' && exp > 0 && Math.abs(p.amount - exp) > Math.max(1, exp * 0.02);
+    }).forEach(function (p) {
+      push({ id: 'fixa-variou-' + p.id + '-' + p.amount, prioridade: 2, tipo: 'conta-fixa',
+        titulo: 'Conta fixa variou: ' + p.description,
+        texto: 'Esperado ' + money(num(p.metadata.expected_amount)) + ', veio ' + money(p.amount) + '. Confira se é desconto/benfeitoria, reajuste ou erro antes de pagar.',
         rota: 'payables', acao: 'Ver contas a pagar' });
     });
     g.comandasAguardando.forEach(function (c) {
