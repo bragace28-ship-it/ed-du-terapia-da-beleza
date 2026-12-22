@@ -1264,6 +1264,7 @@
     fillPhotos();
     var agendaRows = todays.length ? todays.map(function (a) {
       var client = clientOf(a.client_id);
+      var displayName = (client && client.name) || a.client || a.client_name || 'Cliente';
       var photo = photoImg(client && (client.photo_url || client.avatar_url || client.profile_photo_url || client.photo), '', '');
       var confirmed = /confirm|conclu|done|in_progress|rescheduled/i.test(String(a.status || ''));
       var optimized = !!(a.ia_optimized || a.optimized || (a.metadata && (a.metadata.ia_optimized || a.metadata.optimized)));
@@ -1272,11 +1273,11 @@
       var meta = [serviceNamesOf(a).join(', ') || 'Atendimento',
         professionalNameOf(a) ? 'com ' + professionalNameOf(a) : '',
         mins ? mins + ' min' + (end ? ' · até ' + fmtTime(end) : '') : ''].filter(Boolean).join(' · ');
-      return '<button type="button" class="cc-agenda-row" data-eddu-agenda-action="file" data-appointment-id="' + esc(a.id) + '" aria-label="Abrir atendimento de ' + esc(client ? client.name : 'cliente') + ' às ' + esc(fmtTime(a.starts_at || a.date)) + '">' +
+      return '<button type="button" class="cc-agenda-row" data-eddu-agenda-action="file" data-appointment-id="' + esc(a.id) + '" aria-label="Abrir atendimento de ' + esc(displayName) + ' às ' + esc(fmtTime(a.starts_at || a.date)) + '">' +
         '<span class="cc-time-col">' + esc(fmtTime(a.starts_at || a.date)) + '</span>' +
         (photo ? photo.replace('<img ', '<img style="width:33px;height:33px;border-radius:50%;object-fit:cover;border:1.5px solid #c9a227;flex:none" ')
-               : '<span class="cc-mini-avatar" style="color:#7a5c14;font-weight:800;font-size:11px">' + esc(initialsOf(client && client.name)) + '</span>') +
-        '<span style="min-width:0;flex:1"><b style="color:#fff">' + esc(client ? client.name : (a.client || 'Cliente')) + '</b><br><small style="color:#c9b8e6">' + esc(meta) + '</small></span>' +
+               : '<span class="cc-mini-avatar" style="color:#7a5c14;font-weight:800;font-size:11px">' + esc(initialsOf(displayName)) + '</span>') +
+        '<span style="min-width:0;flex:1"><b style="color:#fff">' + esc(displayName) + '</b><br><small style="color:#c9b8e6">' + esc(meta) + '</small></span>' +
         '<span class="cc-chip' + (confirmed ? '' : ' ia') + '">' + esc(chip) + '</span></button>';
     }).join('') : '<p style="color:#c9b8e6">Nenhum atendimento hoje. Quando houver agenda, ela aparece aqui com fotos, horários e status.</p>';
     var orbit =
@@ -2081,6 +2082,10 @@
         : (session && (session.session && session.session.token || session.token || session.access_token));
       if (!token) { lastSyncAttemptAt = 0; return; } // sem login: sem erro falso
       var res = await fetch('/api/agenda-approvals', { headers: { 'Authorization': 'Bearer ' + token }, credentials: 'same-origin' });
+      if (res.status >= 500) { // abertura concorrente/Neon acordando: uma nova tentativa antes de mostrar erro
+        await new Promise(function (r) { setTimeout(r, 2000); });
+        res = await fetch('/api/agenda-approvals', { headers: { 'Authorization': 'Bearer ' + token }, credentials: 'same-origin' });
+      }
       var out = await res.json().catch(function () { return {}; });
       if (!res.ok || out.ok === false) throw new Error(out.message || out.error || ('Falha (' + res.status + ')'));
       lastSyncAt = Date.now();

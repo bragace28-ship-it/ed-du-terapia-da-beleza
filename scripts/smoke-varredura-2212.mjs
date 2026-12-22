@@ -1,6 +1,6 @@
 import assert from 'node:assert';
 import fs from 'node:fs';
-import { extractClientData, looksLikeSalonBooking, planImport } from '../functions/api/_lib/calendar-import.js';
+import { extractClientData, looksLikeSalonBooking, planImport, matchByName } from '../functions/api/_lib/calendar-import.js';
 import { simulationOptions } from '../functions/api/_lib/gateway-rates.js';
 import { computePayablesAnalysis } from '../functions/api/_lib/payables-analysis.js';
 import { formatContext } from '../functions/api/_lib/assistant-core.js';
@@ -28,4 +28,13 @@ ok(read('master/runtime-payables-dashboard.js').includes('Contas fixas cadastrad
 ok(read('master/runtime-varredura-financeiro.js').includes('min-width:96px'),'catálogo editar/preço sem quebrar');
 ok(read('master/runtime-command-operations.js').includes("agenda:'+a.id")&&read('master/runtime-command-operations.js').includes("startsWith('agenda:')"),'nova comanda clientes da agenda');
 ok(read('master/runtime-conceito-completo.js').includes("st === 'in_progress') return end >= now"),'próxima consulta não é ontem');
+// Ressalvas 22/12: nomes reais home/agenda, Yve serviço, sync 500
+const catalog=[{id:'1',name:'Escova progressiva'},{id:'2',name:'Selagem 3d'},{id:'3',name:'Coloração Avulso'},{id:'4',name:'Bio Nutrição'}];
+ok(matchByName(catalog,'Progressiva Franja')?.name==='Escova progressiva','Yve Progressiva Franja casa Escova progressiva');
+const repairPlan=planImport([ev[2]], [{key:plan[2].key,state:'aguardando',hash:plan[2].hash,startMs:ev[2].startMs,needsRepair:true}], {nowMs:now});
+ok(repairPlan[0].type==='update'&&repairPlan[0].repair,'pedido sem vínculo repara no sync');
+ok(read('master/runtime-agenda-sync.js').includes("markerField(row.notes, 'nome')"),'agenda hidrata nome do marcador');
+ok(read('master/runtime-conceito-completo.js').includes('displayName'),'home usa nome real, não Cliente genérico');
+ok(read('functions/api/agenda-approvals.js').includes('service_linked'),'aprovações serviço em texto conta como veio');
+ok(read('functions/api/_lib/calendar-import.js').includes('importInFlight'),'importação concorrente deduplicada');
 console.log('smoke-varredura-2212',n+' PASS');

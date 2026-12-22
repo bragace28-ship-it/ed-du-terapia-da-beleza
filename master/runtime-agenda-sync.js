@@ -29,8 +29,19 @@
     if (!Number.isFinite(d.getTime())) return '';
     return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');
   };
+  function markerField(notes, key) {
+    const m = new RegExp('\\b' + key + '=([^\\s\\]]+)').exec(String(notes || ''));
+    if (!m) return '';
+    try { return decodeURIComponent(m[1]); } catch (_) { return m[1]; }
+  }
   function hydrateAppointment(row) {
     const client = rows('clients').find(x => x.id === row.client_id);
+    // Pedido do calendário aguardando aprovação ainda não tem client_id:
+    // nome/serviço vivem no marcador das notas (mesma fonte das aprovações).
+    // Sem ler daqui, agenda/home mostravam "Cliente" genérico (22/12).
+    const markerName = markerField(row.notes, 'nome');
+    const markerService = markerField(row.notes, 'servico');
+    const markerProfessional = markerField(row.notes, 'profissional');
     const professional = rows('professionals').find(x => x.id === row.professional_id);
     const serviceLinks = rows('appointmentServices').filter(x => x.appointment_id === row.id);
     const linkedServices = serviceLinks.map(link => rows('services').find(x => x.id === link.service_id)).filter(Boolean);
@@ -41,11 +52,12 @@
       date: row.date || localDate(row.starts_at),
       start: row.start || localTime(row.starts_at),
       end: row.end || localTime(row.ends_at),
-      client: row.client || client?.name || '',
-      professional: row.professional || professional?.name || '',
-      service: serviceNames.join(' + ') || row.service || service?.name || '',
-      service_name: serviceNames.join(' + ') || row.service_name || service?.name || '',
-      service_names: serviceNames.length ? serviceNames : (service?.name ? [service.name] : []),
+      client: row.client || client?.name || markerName || '',
+      client_name: row.client_name || client?.name || markerName || '',
+      professional: row.professional || professional?.name || (markerProfessional && markerProfessional !== 'a definir' ? markerProfessional : ''),
+      service: serviceNames.join(' + ') || row.service || service?.name || markerService || '',
+      service_name: serviceNames.join(' + ') || row.service_name || service?.name || markerService || '',
+      service_names: serviceNames.length ? serviceNames : (service?.name ? [service.name] : (markerService ? [markerService] : [])),
       service_ids: serviceLinks.map(x => x.service_id),
       service_id: serviceLinks[0]?.service_id || service?.id || null,
       status: row.status || 'Confirmado'
