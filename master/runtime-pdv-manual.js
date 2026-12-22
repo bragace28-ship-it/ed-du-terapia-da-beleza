@@ -86,7 +86,10 @@ function validateLinkClient(raw,kind){
 }
 function methodLabelOf(state){
  if(state.kind==='cash')return 'Dinheiro';
- return state.method==='card'?('Cartão de crédito em '+(state.installments||1)+'x'):'Pix';
+ if(state.method!=='card')return 'Pix';
+ const n=Number(state.installments||1);
+ // Link (Nubank/PicPay): Carlos escolhe o TETO — cliente decide 1x..Nx.
+ return isLinkKind(state.kind)?('Cartão de crédito em até '+n+'x'):('Cartão de crédito em '+n+'x');
 }
 
 window.__edduOpenPdvManual=function(kind,opts){
@@ -118,7 +121,7 @@ function headerCard(p,state){
    ?'Cobrança manual pelo '+esc(spec.bank)+', sem gateway automático: abra o app do banco, gere o link de pagamento, volte e cole aqui. O ED & DU envia ao cliente (WhatsApp e/ou área do cliente) e você confirma na mão quando o valor cair.'
    :isPresentialKind(state.kind)?'Cobrança presencial pelo '+esc(spec.bank)+' ('+(state.kind==='pagbank_maquininha'?'maquininha física':'Tap por aproximação')+'), sem link: cobre a cliente na hora e confirme o recebimento abaixo.'
    :'Pagamento em espécie no balcão, com confirmação manual registrada. Sem taxa.')+'</p>'+pixZero+
-  '<div class="card"><div class="row"><span>Comanda</span><b>'+esc('Comanda #'+String(p.commandId).replace(/-/g,'').slice(-4).toUpperCase())+'</b></div>'+
+  '<div class="card"><div class="row"><span>Comanda</span><b>'+esc(String(p.commandId).slice(0,8))+'</b></div>'+
   '<div class="row"><span>Cliente</span><b>'+esc(p.client?.name||'Cliente')+'</b></div>'+
   '<div class="row"><span>Total cobrado</span><b>'+money(p.amount)+'</b></div>'+
   '<div class="row"><span>Forma</span><b>'+esc(methodLabelOf(state))+'</b></div>'+feeRow+
@@ -183,7 +186,7 @@ function bankForm(p,state){
  return '<div class="card"><h3>'+(pending?'Link enviado — reenviar ou corrigir':'2 · Cole o link do '+esc(spec.bank))+'</h3>'+
   '<input id="pdvLink" type="url" inputmode="url" placeholder="Cole aqui o link gerado no app do '+esc(spec.bank)+'" value="'+esc(pay?.metadata?.checkoutUrl||'')+'" style="width:100%;margin:8px 0">'+
   (state.method==='card'
-   ?'<label class="sub">Parcelas combinadas com o cliente</label><select id="pdvInstallments" style="width:100%;margin:6px 0 10px">'+Array.from({length:12},(_,i)=>'<option value="'+(i+1)+'"'+(installments===i+1?' selected':'')+'>'+(i+1)+'x</option>').join('')+'</select>'
+   ? '<label class="sub">Cliente pode pagar em até quantas parcelas?</label><select id="pdvInstallments" style="width:100%;margin:6px 0 10px">'+Array.from({length:12},(_,i)=>'<option value="'+(i+1)+'"'+(installments===i+1?' selected':'')+'>'+(i===0?'1x (à vista)':'Até '+(i+1)+'x')+'</option>').join('')+'</select><p class="sub">Gere o link no banco com o mesmo teto: a cliente escolhe de 1x até esse número. A taxa estimada usa o teto escolhido.</p>'
    :'<input type="hidden" id="pdvInstallments" value="1">')+
   '<label style="display:block;margin:6px 0"><input type="checkbox" id="pdvChannelWhatsapp" '+(channels.includes('whatsapp')?'checked':'')+'> Enviar pelo WhatsApp</label>'+
   '<label style="display:block;margin:6px 0"><input type="checkbox" id="pdvChannelApp" '+(channels.includes('app')?'checked':'')+'> Enviar para o app do cliente</label>'+
@@ -303,6 +306,7 @@ function bind(p,state){
   changeEl.textContent=diff>1?'Troco: '+money(diff/100):diff>=-1?'Valor exato, sem troco.':'Faltam '+money(-diff/100)+' — confirmar assim registra divergência e não baixa a comanda.';
  };
  receivedEl?.addEventListener('input',updateChange);updateChange();
+ document.getElementById('pdvInstallments')?.addEventListener('change',e=>{state.installments=Number(e.target.value||1)});
  document.getElementById('pdvSend')?.addEventListener('click',async()=>{
   try{
    const link=document.getElementById('pdvLink')?.value||'';
@@ -313,7 +317,7 @@ function bind(p,state){
    if(document.getElementById('pdvChannelWhatsapp')?.checked)channels.push('whatsapp');
    if(document.getElementById('pdvChannelApp')?.checked)channels.push('app');
    // Reenvio/correção de link passa pelo create, que atualiza o pendente.
-   const d=await api('/api/manual-payments',{method:'POST',body:JSON.stringify({action:'create',commandId:p.commandId,kind:state.kind,amount:p.amount,method:state.method,checkoutUrl:check.url,installments:Number(document.getElementById('pdvInstallments')?.value||1),channels})});
+   state.installments=Number(document.getElementById('pdvInstallments')?.value||1);const d=await api('/api/manual-payments',{method:'POST',body:JSON.stringify({action:'create',commandId:p.commandId,kind:state.kind,amount:p.amount,method:state.method,checkoutUrl:check.url,installments:state.installments,installmentsMode:'max',channels})});
    state.payment=d.payment;state.error='';state.notice='Link do '+(BANKS[state.kind].bank||'banco')+' registrado. Comanda aguardando confirmação manual.'+(channels.includes('app')&&d.clientHasAppAccount===false?' Atenção: cliente sem conta vinculada no app — o link não chegou no app dela.':'');state.warning=d.linkWarning||state.warning||'';
    const localCommand=window.state?.commands?.find(x=>x.id===p.commandId);
    if(localCommand){localCommand.status='payment_pending';localCommand.payment_link=d.checkoutUrl||null;}

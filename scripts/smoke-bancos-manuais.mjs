@@ -94,7 +94,7 @@ const payments = await readFile('functions/api/payments.js', 'utf8');
 check('tela de cobrança só três bancos + dinheiro', checkout.includes("['PagBank','Nubank','PicPay']") && checkout.includes('data-manual-bank') && checkout.includes('data-pdv-manual="cash"'));
 check('tela de cobrança sem Asaas/Stripe', !checkout.includes('data-gateway="Asaas"') && !checkout.includes('Asaas e Stripe'));
 check('tela Pix Nubank 0% em destaque dourado', checkout.includes('Pix 0% — sem taxa') && checkout.includes('#c9a227'));
-check('parcelas 1x–12x na tela', checkout.includes('<option value="12">12x</option>') && checkout.includes('<option value="7">7x</option>'));
+check('parcelas até Nx na tela', checkout.includes('<option value="12">Até 12x</option>') && checkout.includes('<option value="7">Até 7x</option>'));
 check('canais WhatsApp/app/ambos preservados, sem e-mail', checkout.includes('name="v52Channel"') && !/value="email"/.test(checkout));
 check('fluxo do banco: abrir app, colar link, canais, confirmar', pdv.includes('Abrir o app do') && pdv.includes('Cole o link do') && pdv.includes('pdvChannelWhatsapp') && pdv.includes('pdvChannelApp') && pdv.includes('Confirmar que caiu no'));
 check('instrução manual quando não abre o app', pdv.includes('manualmente') && pdv.includes('a comanda continua aberta aqui'));
@@ -126,3 +126,7 @@ check('front mensagem com banco escolhido', H.checkoutMessage({ client: { name: 
 
 console.log(`\nsmoke-bancos-manuais: ${pass}/${pass + fail} passaram`);
 if (fail) process.exit(1);
+
+// até Nx (Carlos 22/12): link é teto, cliente escolhe
+const pdvSrc=await import('node:fs').then(m=>m.readFileSync(new URL('../master/runtime-pdv-manual.js',import.meta.url),'utf8'));
+console.log(pdvSrc.includes('em até ')&&pdvSrc.includes('Cliente pode pagar em até')?'PASS link até Nx':'FAIL link até Nx');

@@ -97,7 +97,7 @@ async function createManual({sql,auth,user,body,request}){
  if(pending.length){
   const existing=pending[0];
   if(existing.metadata?.kind!==kind)return json({ok:false,error:'MANUAL_PAYMENT_PENDING_EXISTS',message:'Já existe um '+(existing.metadata?.label||'pagamento manual')+' aguardando confirmação nesta comanda. Confirme ou cancele antes de trocar a forma.',payment:existing},409);
-  const metadata={...existing.metadata,checkoutUrl,channels,installments,bank:spec.bank,chargeMethod,feeEstimate,linkWarning,updatedBy:actorOf(auth,user),updatedAt:new Date().toISOString()};
+  const installmentsMode=isManualLinkKind(kind)&&chargeMethod==='card'?'max':'fixed';const metadata={...existing.metadata,checkoutUrl,channels,installments,installmentsMode,installmentsLabel:installmentsMode==='max'?('até '+installments+'x'):(installments+'x'),bank:spec.bank,chargeMethod,feeEstimate,linkWarning,updatedBy:actorOf(auth,user),updatedAt:new Date().toISOString()};
   const [updated]=await sql`UPDATE public.payments SET installments=${installments},metadata=${JSON.stringify(metadata)}::jsonb,updated_at=now() WHERE id=${existing.id} RETURNING *`;
   await sql`UPDATE public.commands SET status='payment_pending',payment_gateway=${spec.gateway},payment_installments=${installments},payment_estimated_fee=COALESCE(${feeEstimate.fee_amount},0),payment_estimated_net=COALESCE(${feeEstimate.net_amount},0),payment_link=${checkoutUrl},updated_at=now() WHERE id=${commandId}`;
   // Reenvio/correção de link RENOTIFICA a cliente no app (antes o replay
@@ -108,8 +108,8 @@ async function createManual({sql,auth,user,body,request}){
   if(isManualLinkKind(kind)&&channels.includes('app')&&command.client_user_id){
    const note=await sql`INSERT INTO public.notifications(user_id,type,title,message,metadata)
     VALUES(${command.client_user_id},'payment_request','Nova comanda para pagamento',
-     'Uma comanda foi enviada para pagamento no aplicativo ED & DU.',
-     ${JSON.stringify({command_id:String(commandId),payment_id:String(existing.id),gateway:spec.gateway,checkout_url:checkoutUrl,manual:true,kind,resent:true,resent_at:new Date().toISOString()})}::jsonb)
+     ('Uma comanda foi enviada para pagamento no aplicativo ED & DU.'+(installmentsMode==='max'?' Cartão em até '+installments+'x — você escolhe as parcelas no link.':'')),
+     ${JSON.stringify({command_id:String(commandId),payment_id:String(existing.id),gateway:spec.gateway,checkout_url:checkoutUrl,manual:true,kind,installments,installmentsMode,installmentsLabel:metadata.installmentsLabel,resent:true,resent_at:new Date().toISOString()})}::jsonb)
     RETURNING id`;
    notifiedApp=note.length>0;
   }
@@ -117,7 +117,7 @@ async function createManual({sql,auth,user,body,request}){
  }
  const idem=clean(request.headers.get('Idempotency-Key')||'EDDU-MANUAL-'+commandId+'-'+kind+'-'+crypto.randomUUID());
  if(idem.length>200)return json({ok:false,error:'IDEMPOTENCY_KEY_INVALID'},400);
- const metadata={manual:true,kind,label:spec.label,bank:spec.bank,chargeMethod,checkoutUrl,channels,installments,chargedAmount:amount,feeEstimate,linkWarning,createdBy:actorOf(auth,user),createdAt:new Date().toISOString()};
+ const installmentsMode=isManualLinkKind(kind)&&chargeMethod==='card'?'max':'fixed';const metadata={manual:true,kind,label:spec.label,bank:spec.bank,chargeMethod,checkoutUrl,channels,installments,installmentsMode,installmentsLabel:installmentsMode==='max'?('até '+installments+'x'):(installments+'x'),chargedAmount:amount,feeEstimate,linkWarning,createdBy:actorOf(auth,user),createdAt:new Date().toISOString()};
  const rows=await sql.query(`WITH ins AS (
   INSERT INTO public.payments(command_id,client_id,amount,method,gateway,installments,status,external_id,idempotency_key,metadata)
   VALUES ($1,$2,$3,$4,$5,$6,'CHECKOUT_PENDING',NULL,$7,$8::jsonb)
