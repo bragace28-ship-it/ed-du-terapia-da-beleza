@@ -107,6 +107,9 @@ check('ranking da API é o dos bancos manuais', payments.includes('manualBankRan
 check('Asaas/Stripe bloqueados na criação automática com erro em PT', payments.includes("está fora da cobrança por enquanto") && payments.includes("provider==='Asaas'||provider==='Stripe'"));
 check('código automático antigo não apagado (histórico)', payments.includes('createAsaas') && payments.includes('createStripe') && payments.includes('createPagBank'));
 
+check('casts explícitos nos parâmetros jsonb (erro $12 Zulmira 22/12)', api.includes("'kind',$12::text") && api.includes("'idempotency_key',$7::text") && api.includes('COALESCE($9::numeric,0)') && api.includes('$14::boolean') && payments.includes("'idempotency_key',$8::text"));
+check('nenhum parâmetro sem cast dentro de jsonb_build_object', !/jsonb_build_object\([^)]*,\$\d+[,)]/.test(api) && !/jsonb_build_object\([^)]*,\$\d+[,)]/.test(payments));
+
 // ---------- Front do banco manual em VM (helpers reais) ----------
 const sandbox = { console, Intl, URL, setTimeout, clearTimeout, navigator: { userAgent: androidUA } };
 sandbox.window = { views: {} };

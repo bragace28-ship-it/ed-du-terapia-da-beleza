@@ -124,21 +124,21 @@ async function createManual({sql,auth,user,body,request}){
   ON CONFLICT(idempotency_key) DO NOTHING RETURNING *
  ), cmd AS (
   UPDATE public.commands c SET status='payment_pending',payment_gateway=$5,payment_installments=$6,
-   payment_estimated_fee=COALESCE($9,0),payment_estimated_net=COALESCE($10,0),payment_link=$11,updated_at=now()
+   payment_estimated_fee=COALESCE($9::numeric,0),payment_estimated_net=COALESCE($10::numeric,0),payment_link=$11::text,updated_at=now()
   FROM ins WHERE c.id=ins.command_id RETURNING c.id
  ), fin AS (
   INSERT INTO public.financial_transactions(type,direction,command_id,client_id,description,amount,status,category,metadata,created_by)
   SELECT 'receivable','in',i.command_id,i.client_id,'Cobrança manual '||i.gateway||' — comanda '||i.command_id,
-   i.amount,'pending','service_payment',jsonb_build_object('payment_id',i.id,'idempotency_key',$7,'gateway',i.gateway,'manual',true,'kind',$12),$13
+   i.amount,'pending','service_payment',jsonb_build_object('payment_id',i.id,'idempotency_key',$7::text,'gateway',i.gateway,'manual',true,'kind',$12::text),$13::uuid
   FROM ins i WHERE NOT EXISTS(SELECT 1 FROM public.financial_transactions f WHERE f.metadata->>'payment_id'=i.id::text AND f.status<>'divergence')
   RETURNING id
 ), notify AS (
   INSERT INTO public.notifications(user_id,type,title,message,metadata)
   SELECT cl.user_id,'payment_request','Nova comanda para pagamento',
    'Uma comanda foi enviada para pagamento no aplicativo ED & DU.',
-   jsonb_build_object('command_id',i.command_id::text,'payment_id',i.id::text,'gateway',i.gateway,'checkout_url',i.metadata->>'checkoutUrl','manual',true,'kind',$12)
+   jsonb_build_object('command_id',i.command_id::text,'payment_id',i.id::text,'gateway',i.gateway,'checkout_url',i.metadata->>'checkoutUrl','manual',true,'kind',$12::text)
   FROM ins i JOIN public.clients cl ON cl.id=i.client_id
-  WHERE $14 AND cl.user_id IS NOT NULL
+  WHERE $14::boolean AND cl.user_id IS NOT NULL
     AND NOT EXISTS(SELECT 1 FROM public.notifications n WHERE n.user_id=cl.user_id AND n.metadata->>'payment_id'=i.id::text)
   RETURNING id
  ) SELECT ins.*, (SELECT count(*) FROM notify)::int AS notified_app FROM ins`,[commandId,command.client_id,amount,spec.method,spec.gateway,installments,idem,JSON.stringify(metadata),feeEstimate.fee_amount,feeEstimate.net_amount,checkoutUrl,kind,auth.id,isManualLinkKind(kind)&&channels.includes('app')]);
@@ -213,13 +213,13 @@ async function confirmManual({sql,auth,user,body,env}){
   RETURNING p.id,p.command_id,p.client_id,p.amount,p.gateway
  ), fin_upd AS (
   UPDATE public.financial_transactions f SET status='paid',amount=$4,
-   metadata=COALESCE(f.metadata,'{}'::jsonb)||jsonb_build_object('settled_amount',$4,'charged_amount',p.amount),
+   metadata=COALESCE(f.metadata,'{}'::jsonb)||jsonb_build_object('settled_amount',$4::numeric,'charged_amount',p.amount),
    paid_at=COALESCE(f.paid_at,now()),updated_at=now()
   FROM pay p WHERE f.metadata->>'payment_id'=p.id::text AND f.status='pending' RETURNING f.id
  ), fin_ins AS (
   INSERT INTO public.financial_transactions(type,direction,command_id,client_id,description,amount,status,category,paid_at,metadata)
   SELECT 'receivable','in',p.command_id,p.client_id,'Pagamento manual ' || p.gateway || ' — ' || p.id::text,$4,
-   'paid','service_payment',now(),jsonb_build_object('payment_id',p.id,'gateway',p.gateway,'manual',true,'settled_amount',$4,'charged_amount',p.amount)
+   'paid','service_payment',now(),jsonb_build_object('payment_id',p.id,'gateway',p.gateway,'manual',true,'settled_amount',$4::numeric,'charged_amount',p.amount)
   FROM pay p WHERE NOT EXISTS(SELECT 1 FROM public.financial_transactions f WHERE f.metadata->>'payment_id'=p.id::text AND f.status<>'divergence')
   RETURNING id
  ), cmd AS (
