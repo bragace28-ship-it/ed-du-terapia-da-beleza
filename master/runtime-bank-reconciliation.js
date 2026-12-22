@@ -465,6 +465,11 @@ function historicalSection(){
       +'<div><small>Resultado</small><b>'+money(h.totals.net)+'</b><span>faturas pagas casadas: '+h.totals.invoice_payments_matched+' ('+money(h.totals.invoice_payments_total)+')</span></div>'
       +'<div><small>Duplicidades evitadas</small><b>'+((h.duplicates_in_files||0)+(h.already_stored||0))+'</b><span>períodos sobrepostos não duplicam</span></div>'
       +'</div>'
+      +(h.by_scope?'<h3>Despesas: salão × pessoal</h3>'+Object.keys(h.by_scope).map(function(k){
+        return '<div class="eddu-bank-row"><span>'+esc((h.scope_labels||{})[k]||k)+'</span><b>'+money(h.by_scope[k])+'</b></div>';
+      }).join('')+(h.by_expense_category?Object.keys(h.by_expense_category).sort(function(a,b){return h.by_expense_category[b]-h.by_expense_category[a];}).slice(0,12).map(function(k){
+        return '<div class="eddu-bank-row"><span>'+esc(k)+'</span><b>'+money(h.by_expense_category[k])+'</b></div>';
+      }).join(''):''):'')
       +(h.by_month&&h.by_month.length?'<h3>Mês a mês</h3>'+h.by_month.map(function(m){
         return '<div class="eddu-bank-row"><span>'+esc(monthLabel(m.month))+' · vendas '+money(m.sales)+'</span><b>'+signedMoney(m.net)+'</b></div>';
       }).join(''):'')

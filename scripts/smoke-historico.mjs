@@ -115,5 +115,33 @@ let threwFix=false; try{ validateFixedBillConfirm({bills:[{key:'x',expected_amou
 check('fixas: sem confirmacao nao cadastra', threwFix);
 check('fixas: rateio configuravel validado', validateFixedBillConfirm({confirm:true,bills:[{key:'internet-vivo',expected_amount:129.9,due_day:10,salon_share_pct:60}]})[0].salon_share_pct===60);
 
+/* Regressão 21/12/2026 noite: transferência própria não é venda/despesa.
+   Tela deu vendas R$125.466,15; conferência provada R$93.756,02. */
+const proprio = consolidateHistory([
+  { account:'Nubank', filename:'nu.pdf', entries:[
+    {date:'2026-12-10',description:'Transferência recebida pelo Pix Cliente Maria',amount:1000,classification:'venda'},
+    {date:'2026-12-10',description:'Transferência recebida pelo Pix 58.902.726 CARLOS EDUARDO BRAGA',amount:500,classification:'venda'},
+    {date:'2026-12-11',description:'Transferência Recebida Carlos Eduardo Braga',amount:300,classification:'venda'},
+    {date:'2026-12-11',description:'Transferência enviada pelo Pix Carlos Eduardo Braga - PICPAY',amount:-700,classification:'despesa'},
+    {date:'2026-12-12',description:'Transferência enviada pelo Pix PICPAY INSTITUICAO DE PAGAMENTO S A',amount:-400,classification:'transferencia'},
+    {date:'2026-12-12',description:'Transferência enviada pelo Pix William Panfilli',amount:-360},
+    {date:'2026-12-13',description:'PETLOVE SEGURO SAUDE PET',amount:-120},
+    {date:'2026-12-13',description:'PETZ COMERCIO DE ARTIGOS PET',amount:-200},
+    {date:'2026-12-14',description:'SMART FIT ACADEMIA',amount:-100}
+  ]},
+  { account:'PagBank', filename:'pag.pdf', entries:[
+    {date:'2026-12-09',description:'Vendas - Disponivel CREDITO VISA',amount:500},
+    {date:'2026-12-10',description:'Pix enviado - Carlos Eduardo Braga',amount:-500}
+  ]}
+],[{card_name:'PicPay',total:1000,due_at:'2026-12-20'}]);
+check('próprio: venda só cliente/maquininha', eq(proprio.totals.sales,1500)&&proprio.totals.sales_count===2,JSON.stringify(proprio.totals));
+check('próprio: saída própria fora da despesa, fatura PicPay uma vez', eq(proprio.totals.out,1180),JSON.stringify(proprio.totals));
+check('próprio: parcial PicPay exceção real', proprio.exceptions.some(e=>e.kind==='fatura_parcial'));
+check('taxonomia pessoal: terapia/academia/pet', eq(proprio.by_scope.pessoal,780)&&eq(proprio.by_expense_category['Terapia — William Panfigli'],360)
+  &&eq(proprio.by_expense_category['Seguro saúde pet — Petlove'],120)
+  &&eq(proprio.by_expense_category['Ração e medicamentos pet'],200)
+  &&eq(proprio.by_expense_category['Academia'],100),JSON.stringify(proprio.by_expense_category));
+
 console.log(`\nsmoke-historico: ${passed} PASS, ${failed} FAIL`);
 process.exit(failed ? 1 : 0);
+

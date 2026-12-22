@@ -12,6 +12,10 @@ const RULES=[
  {key:'agua-sabesp',name:'Água — Sabesp (casa + salão)',category:'Água',shared:true,test:d=>d.includes('sabesp')},
  {key:'condominio',name:'Condomínio',category:'Condomínio',shared:true,test:d=>d.includes('condominio')},
  {key:'faculdade',name:'Faculdade',category:'Faculdade',shared:false,test:d=>/faculdade|universidade|anhanguera|unip|estacio|cruzeiro do sul|uninove|mackenzie|puc |fmu|unicsul|sumare/.test(d)},
+ {key:'terapia-william',name:'Terapia — William Panfigli',category:'Terapia (pessoal)',shared:false,test:d=>/william panf/.test(d)},
+ {key:'academia',name:'Academia',category:'Academia (pessoal)',shared:false,test:d=>/academia|totalpass|smart fit|smartfit|bluefit|gympass|wellhub/.test(d)},
+ {key:'petlove-seguro',name:'Seguro saúde pet — Petlove',category:'Seguro pet (pessoal)',shared:false,test:d=>/petlove/.test(d)&&/(seguro|saude|plano)/.test(d)},
+ {key:'pet-racao',name:'Ração e medicamentos pet',category:'Pet (pessoal)',shared:false,test:d=>/petlove|petz|cobasi|pet shop|petshop|casa de racao|racao/.test(d)},
  {key:'das-simples',name:'DAS — Simples Nacional',category:'Imposto',shared:false,test:d=>d.includes('das simples')||d.includes('simples nacional')},
  {key:'seguro-carteira',name:'Seguro carteira',category:'Seguro',shared:false,test:d=>d.includes('segurocarteir')||d.includes('seguro carteira')},
 ];
