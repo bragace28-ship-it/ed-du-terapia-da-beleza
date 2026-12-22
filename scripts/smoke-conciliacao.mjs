@@ -186,7 +186,7 @@ check('nubank-pdf: sinais entrada/saída/crédito', eq(parsedNu.entries[0].amoun
 check('nubank-pdf: datas do cabeçalho do dia', parsedNu.entries[0].date === '2026-10-23' && parsedNu.entries[2].date === '2026-10-24');
 check('nubank-pdf: detectado pelo detectAndParse', detectAndParseStatement(nubankPdf, 'extrato.pdf').format === 'nubank-pdf');
 check('nubank-pdf: front em paridade', windowStub.edduStatementParse(nubankPdf, 'extrato.pdf').entries.length === 3);
-check('nubank-pdf: saída p/ PicPay é transferência', suggestClassification('Nubank', parsedNu.entries[1]) === 'transferencia');
+check('nubank-pdf: pagamento à instituição PicPay é despesa de fatura', suggestClassification('Nubank', parsedNu.entries[1]) === 'despesa');
 
 /* Extrato PDF PagBank SINTÉTICO */
 const pagbankPdf = [

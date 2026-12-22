@@ -4,7 +4,9 @@
    extrato casando com a fatura importada (sem duplicar despesa) e
    consolidação por mês/categoria. Carlos só dá o sim final nos
    totais; exceção real (divergência) é o único chamado. Lógica pura. */
-import { validateStatementImport, normalizeDescription, CLASSIFICATION_LABELS } from './bank-reconciliation.js';
+import { validateStatementImport, normalizeDescription, CLASSIFICATION_LABELS, isOwnHolderDescription } from './bank-reconciliation.js';
+import { detectFixedBills } from './fixed-bills.js';
+import { categorizeExpense, SCOPE_LABELS } from './expense-categories.js';
 
 const round2 = v => Math.round(Number(v || 0) * 100) / 100;
 const clean = v => String(v ?? '').replace(/\s+/g, ' ').trim();
@@ -48,6 +50,40 @@ export function consolidateHistory(files, invoices = [], unread = []) {
   }
   all.sort((a, b) => String(a.date).localeCompare(String(b.date)));
 
+  /* Classificação conferida pelo sistema (a tela pode mandar errado):
+     transferência em nome próprio é dinheiro mudando de conta, fora
+     de venda e de despesa dos dois lados. Pagamento à instituição
+     do cartão é fatura (despesa uma vez), não transferência. */
+  for (const entry of all) {
+    const d = normalizeDescription(entry.description);
+    if (entry.amount < 0 && /(picpay|nubank|pagbank) instituicao/.test(d)) {
+      entry.classification = 'despesa';
+    } else if (isOwnHolderDescription(entry.description)
+      && /(transferencia|pix|ted|doc|enviado|recebido|deposito)/.test(d)) {
+      entry.classification = 'transferencia';
+    }
+  }
+  /* Par entre contas próprias: saída numa conta e entrada de mesmo
+     valor em outra, em até 3 dias, com sinal de transferência num
+     dos lados — os dois lados saem de venda/despesa. */
+  const paired = new Set();
+  for (const entry of all) {
+    if (paired.has(entry) || entry.amount >= 0) continue;
+    const d = normalizeDescription(entry.description);
+    const transferish = entry.classification === 'transferencia'
+      || /(transferencia|pix|ted|doc)/.test(d);
+    if (!transferish) continue;
+    const counterpart = all.find(other => other !== entry && !paired.has(other)
+      && other.account !== entry.account
+      && Math.abs(other.amount + entry.amount) < 0.005
+      && Math.abs(new Date(other.date + 'T12:00:00Z') - new Date(entry.date + 'T12:00:00Z')) <= 3 * 86400000);
+    if (counterpart) {
+      entry.classification = 'transferencia';
+      counterpart.classification = 'transferencia';
+      paired.add(entry); paired.add(counterpart);
+    }
+  }
+
   /* Fatura paga no extrato × fatura importada: valor exato e data
      perto do vencimento. Casou = liquidação, fora da despesa (a
      despesa já está nas compras da fatura). Sem casamento, vira
@@ -74,8 +110,10 @@ export function consolidateHistory(files, invoices = [], unread = []) {
       const card = normalizeDescription(inv.card_name).split(' ')[0];
       return card && card.length >= 4 && d.includes(card);
     });
-    entry.invoice_payment = entry.amount < 0
-      && (isInvoicePaymentDescription(entry.description) || (mentionsCard && /(pix|pagamento|pagto|transferencia|boleto)/.test(d)));
+    entry.invoice_payment = entry.amount < 0 && !isOwnHolderDescription(entry.description)
+      && (isInvoicePaymentDescription(entry.description)
+        || /(picpay|nubank|pagbank) instituicao/.test(d)
+        || (mentionsCard && /(pix|pagamento|pagto|transferencia|boleto)/.test(d)));
     if (!entry.invoice_payment) continue;
     const value = Math.abs(entry.amount);
     /* Casa exato ou parcial: pagamentos somam até o total da fatura,
@@ -133,6 +171,7 @@ export function consolidateHistory(files, invoices = [], unread = []) {
   }
 
   const months = new Map();
+  const byScope = {}, byExpenseCategory = {};
   let salesTotal = 0, salesCount = 0, inTotal = 0, outTotal = 0, transfersTotal = 0;
   for (const entry of all) {
     const month = entry.date.slice(0, 7);
@@ -141,9 +180,15 @@ export function consolidateHistory(files, invoices = [], unread = []) {
     m.count++;
     const cat = entry.invoice_matched ? 'fatura_paga' : entry.classification;
     m.by_category[cat] = round2((m.by_category[cat] || 0) + entry.amount);
-    if (entry.classification === 'transferencia' && !entry.invoice_matched) { transfersTotal = round2(transfersTotal + entry.amount); continue; }
+    if (entry.classification === 'transferencia' && !entry.invoice_payment) { transfersTotal = round2(transfersTotal + entry.amount); continue; }
     if (entry.amount > 0) { m.in = round2(m.in + entry.amount); inTotal = round2(inTotal + entry.amount); }
-    else { m.out = round2(m.out - entry.amount); outTotal = round2(outTotal - entry.amount); }
+    else {
+      m.out = round2(m.out - entry.amount); outTotal = round2(outTotal - entry.amount);
+      const c = categorizeExpense(entry.description);
+      entry.expense_category = c.category; entry.expense_scope = c.scope;
+      byScope[c.scope] = round2((byScope[c.scope] || 0) - entry.amount);
+      byExpenseCategory[c.category] = round2((byExpenseCategory[c.category] || 0) - entry.amount);
+    }
     if (entry.classification === 'venda' && entry.amount > 0) {
       m.sales = round2(m.sales + entry.amount);
       salesTotal = round2(salesTotal + entry.amount);
@@ -166,8 +211,10 @@ export function consolidateHistory(files, invoices = [], unread = []) {
       invoice_payments_total: invoicePaymentsTotal
     },
     by_month: byMonth,
+    by_scope: byScope, scope_labels: SCOPE_LABELS, by_expense_category: byExpenseCategory,
     category_labels: { ...CLASSIFICATION_LABELS, fatura_paga: 'Fatura paga (liquidação)' },
     invoices: invoiceList,
+    fixed_bills: detectFixedBills(all),
     exceptions,
     /* Selo: conferido pelo sistema; exceção real é o único chamado. */
     checked: exceptions.length === 0,
