@@ -1,5 +1,6 @@
 import { neon } from '@neondatabase/serverless';
 import { getNeonAuthUser } from '../_lib/neon-jwt.js';
+import { claimPendingClientNotifications } from '../_lib/client-app-area.js';
 const json=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store, private','Vary':'Cookie, Authorization'}});
 export async function onRequestPost({request,env}){
  if(!env.NEON_DATABASE_URL)return json({ok:false,error:'DATABASE_NOT_CONFIGURED'},503);
@@ -31,6 +32,8 @@ export async function onRequestPost({request,env}){
      VALUES(${auth.id},${client.name},${auth.email},'client','Ativo','[]'::jsonb)
      ON CONFLICT(email) DO UPDATE SET auth_user_id=EXCLUDED.auth_user_id,role='client',status='Ativo',updated_at=now()
      WHERE public.app_users.role IN ('client','cliente') OR public.app_users.role IS NULL`;
-   return json({ok:true,role:'client',client:{id:client.id,name:client.name,email:client.email,phone:client.phone}});
+   // Ativação da área gerada na ficha: avisos guardados aparecem agora.
+   const claimed=await claimPendingClientNotifications(sql,client.id,auth.id).catch(()=>({claimed:0}));
+   return json({ok:true,role:'client',clientAppStatus:'active',pendingNotificationsDelivered:claimed.claimed,client:{id:client.id,name:client.name,email:client.email,phone:client.phone}});
  }catch(error){console.error('EDDU_CLIENT_LINK_FAILED',String(error?.message||error));return json({ok:false,error:String(error?.message||error)},400);}
 }

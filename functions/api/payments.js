@@ -165,10 +165,9 @@ export async function onRequestPost({request,env}){
   INSERT INTO public.notifications(user_id,type,title,message,metadata)
   SELECT cl.user_id,'payment_request','Nova comanda para pagamento',
    'Uma comanda foi enviada para pagamento no aplicativo ED & DU.',
-   jsonb_build_object('command_id',i.command_id::text,'payment_id',i.id::text,'gateway',i.gateway,'checkout_url',i.metadata->>'checkoutUrl')
+   jsonb_build_object('command_id',i.command_id::text,'payment_id',i.id::text,'client_id',i.client_id::text,'gateway',i.gateway,'checkout_url',i.metadata->>'checkoutUrl','pending_activation',cl.user_id IS NULL,'app_status',CASE WHEN cl.user_id IS NULL THEN 'pending_activation' ELSE 'active' END)
   FROM ins i JOIN public.clients cl ON cl.id=i.client_id
-  WHERE cl.user_id IS NOT NULL
-    AND NOT EXISTS(SELECT 1 FROM public.notifications n WHERE n.user_id=cl.user_id AND n.metadata->>'payment_id'=i.id::text)
+  WHERE NOT EXISTS(SELECT 1 FROM public.notifications n WHERE n.metadata->>'payment_id'=i.id::text AND n.metadata->>'client_id'=i.client_id::text)
   RETURNING id
  ) SELECT * FROM ins`,[commandId,command.client_id,amount,method==='pix'?'PIX':method==='debit_card'?'DEBIT_CARD':'CREDIT_CARD',provider,installments,result.externalId||null,idem,JSON.stringify(metadata),est.fee_amount,est.net_amount,result.checkoutUrl||null,auth.id]);
  if(!rows.length){const [replay]=await sql`SELECT * FROM public.payments WHERE idempotency_key=${idem} LIMIT 1`;if(replay)return json({ok:true,replayed:true,payment:replay,checkoutUrl:replay.metadata?.checkoutUrl||null,qrCode:replay.metadata?.qrCode||null});return json({ok:false,error:'IDEMPOTENCY_CONFLICT'},409);}

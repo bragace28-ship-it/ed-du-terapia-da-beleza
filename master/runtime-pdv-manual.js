@@ -46,8 +46,25 @@ function amountInputValue(v){return (Number(v)||0).toFixed(2).replace('.',',')}
 function whatsappDigits(raw){
  let d=String(raw??'').replace(/\D/g,'');
  if(d.startsWith('00'))d=d.slice(2);
+ if(d.startsWith('0')&&(d.length===11||d.length===12))d=d.slice(1);
  if(d.length===10||d.length===11)d='55'+d;
- return d.length>=12&&d.length<=13?d:'';
+ if(!(d.length===12||d.length===13)||!d.startsWith('55'))return '';
+ const ddd=Number(d.slice(2,4)),sub=d.slice(4);
+ return ddd>=11&&ddd<=99&&((sub.length===9&&sub[0]==='9')||sub.length===8)?d:'';
+}
+function phoneOfRow(row){for(const k of ['phone','whatsapp','telefone','celular','mobile','client_phone','clientPhone','whatsapp_phone']) {const d=whatsappDigits(row?.[k]);if(d)return d}return ''}
+function normName(v){return String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase().replace(/\s+/g,' ')}
+function clientWhatsappDigits(p){
+ const direct=[p?.client,p?.command].map(phoneOfRow).find(Boolean);if(direct)return direct;
+ const lists=[window.data?.clients,window.state?.clients,window.clients].filter(Array.isArray);
+ const rows=lists.flat();const id=p?.client?.id||p?.command?.client_id||p?.command?.clientId;
+ const byId=rows.find(x=>id&&x.id===id&&phoneOfRow(x));if(byId)return phoneOfRow(byId);
+ const name=normName(p?.client?.name||p?.command?.client_name||p?.command?.clientName||(typeof p?.command?.client==='string'?p.command.client:''));
+ if(!name)return '';
+ const exact=rows.find(x=>normName(x.name||x.nome)===name&&phoneOfRow(x));if(exact)return phoneOfRow(exact);
+ // Duplicada agenda só primeiro nome × ficha completa: mesmo primeiro nome e um nome contido no outro, só aceita se houver um único telefone válido.
+ const candidates=[...new Set(rows.filter(x=>{const n=normName(x.name||x.nome);return phoneOfRow(x)&&n&&(n===name||n.startsWith(name+' ')||name.startsWith(n+' '))}).map(phoneOfRow))];
+ return candidates.length===1?candidates[0]:'';
 }
 const BANKS={
  pagbank_maquininha:{bank:'PagBank',bankKey:'pagbank',mode:'presential',label:'PagBank — maquininha física',androidPackage:null,knownHosts:[],instruction:'Cobre na maquininha física do PagBank com o valor da comanda (Pix ou cartão, nas parcelas combinadas). Quando aprovar na maquininha, confirme o recebimento abaixo.'},
@@ -236,13 +253,14 @@ function checkoutMessage(p,link,state){
 }
 function sendActions(p,state,link,channels,delivery){
  const box=document.getElementById('pdvSendActions');if(!box)return;
- const digits=whatsappDigits(p.client?.phone);
+ const digits=clientWhatsappDigits(p);
  let html='';
- // Só afirma entrega no app quando o servidor confirmou a notificação.
- // Cliente sem conta vinculada (sem user_id) não recebe nada no app.
+ // Área da cliente nasce na ficha: sem login vinculado o link fica
+ // guardado na área dela (pendente de ativação) e aparece quando ela
+ // entrar — não é erro. WhatsApp segue como canal imediato.
  if(channels.includes('app')){
-  if(delivery&&delivery.notifiedApp)html+='<p class="sub">✅ Link enviado para o app do cliente (Pagamentos) — notificação registrada.</p>';
-  else if(delivery&&delivery.clientHasAppAccount===false)html+='<p class="sub">⚠️ A cliente ainda não tem conta vinculada no app, então o link <b>não foi entregue no app</b>. Envie pelo WhatsApp abaixo.</p>';
+  if(delivery&&(delivery.appDelivery==='pending_activation'||delivery.clientAppStatus==='pending_activation'||delivery.clientHasAppAccount===false))html+='<p class="sub">✅ Link guardado na área da cliente — <b>pendente de ativação</b>. Quando ela baixar o app e entrar, o link estará lá. Por agora, envie pelo WhatsApp abaixo.</p>';
+  else if(delivery&&delivery.notifiedApp)html+='<p class="sub">✅ Link enviado para o app do cliente (Pagamentos) — notificação registrada.</p>';
   else html+='<p class="sub">⚠️ Não foi possível confirmar a entrega no app do cliente. Confira pelo WhatsApp abaixo para não deixar a cliente sem o link.</p>';
  }
  if(channels.includes('whatsapp')){
@@ -318,11 +336,11 @@ function bind(p,state){
    if(document.getElementById('pdvChannelApp')?.checked)channels.push('app');
    // Reenvio/correção de link passa pelo create, que atualiza o pendente.
    state.installments=Number(document.getElementById('pdvInstallments')?.value||1);const d=await api('/api/manual-payments',{method:'POST',body:JSON.stringify({action:'create',commandId:p.commandId,kind:state.kind,amount:p.amount,method:state.method,checkoutUrl:check.url,installments:state.installments,installmentsMode:'max',channels})});
-   state.payment=d.payment;state.error='';state.notice='Link do '+(BANKS[state.kind].bank||'banco')+' registrado. Comanda aguardando confirmação manual.'+(channels.includes('app')&&d.clientHasAppAccount===false?' Atenção: cliente sem conta vinculada no app — o link não chegou no app dela.':'');state.warning=d.linkWarning||state.warning||'';
+   state.payment=d.payment;state.error='';state.notice='Link do '+(BANKS[state.kind].bank||'banco')+' registrado. Comanda aguardando confirmação manual.'+(channels.includes('app')&&d.appDelivery==='pending_activation'?' Link guardado na área da cliente, pendente de ativação — aparece quando ela entrar no app.':'');state.warning=d.linkWarning||state.warning||'';
    const localCommand=window.state?.commands?.find(x=>x.id===p.commandId);
    if(localCommand){localCommand.status='payment_pending';localCommand.payment_link=d.checkoutUrl||null;}
    refresh(p,state);
-   setTimeout(()=>sendActions(p,state,d.checkoutUrl||check.url,channels,{notifiedApp:d.notifiedApp===true,clientHasAppAccount:d.clientHasAppAccount}),60);
+   setTimeout(()=>sendActions(p,state,d.checkoutUrl||check.url,channels,{notifiedApp:d.notifiedApp===true,clientHasAppAccount:d.clientHasAppAccount,clientAppStatus:d.clientAppStatus,appDelivery:d.appDelivery}),60);
    toast('Link do '+(BANKS[state.kind].bank||'banco')+' registrado para o cliente.');
   }catch(error){setError(p,state,String(error?.message||error))}
  });

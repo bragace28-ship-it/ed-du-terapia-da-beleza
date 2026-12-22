@@ -633,7 +633,12 @@
       return { marked: 0, failed: 0, skipped: true };
     }
     var role = window.__EDDU_USER_ROLE === 'client' ? 'client' : 'staff';
-    var unread = rows('notifications').filter(function (n) { return n && n.id && !n.read_at; });
+    /* Aviso guardado na área pendente da cliente não é da equipe:
+       nunca marcar como lido antes de ela ativar e ver. */
+    var unread = rows('notifications').filter(function (n) {
+      return n && n.id && !n.read_at &&
+        !(role !== 'client' && n.metadata && n.metadata.pending_activation === true);
+    });
     if (!unread.length) return { marked: 0, failed: 0 };
     markingRead = true;
     var marked = 0, failed = 0;

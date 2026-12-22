@@ -2,6 +2,7 @@ import { neon } from '@neondatabase/serverless';
 import { getNeonAuthUser } from '../_lib/neon-jwt.js';
 import { clientSafeAnamnesis, clientSafeGalleryRow } from '../_lib/anamnesis-media.js';
 import { clientSafeDocument, validateTermSignature, sanitizeAuraAnswers, sanitizeHomeCareChecklist } from '../_lib/home-care.js';
+import { claimPendingClientNotifications } from '../_lib/client-app-area.js';
 const json=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store, private','Vary':'Cookie, Authorization'}});
 async function isLinkedClient(sql,user){
  const rows=await sql`SELECT id FROM public.app_users
@@ -40,6 +41,8 @@ export async function onRequestGet({request,env}){
   FROM public.commands c WHERE c.client_id=${client.id}
   ORDER BY c.created_at DESC LIMIT 50
  `;
+ // Área pendente ativada: entrega avisos guardados antes de listar.
+ await claimPendingClientNotifications(sql,client.id,user.id).catch(()=>({claimed:0}));
  const notifications=await sql`SELECT id,type,title,message,metadata,read_at,created_at
    FROM public.notifications WHERE user_id=${user.id} ORDER BY created_at DESC LIMIT 50`;
  const loyalty=await sql`SELECT points_balance FROM public.loyalty_accounts WHERE client_id=${client.id} LIMIT 1`;

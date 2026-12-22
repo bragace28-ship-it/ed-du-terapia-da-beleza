@@ -82,6 +82,8 @@ check('tela troco ao vivo', runtime.includes('pdvChange') && runtime.includes('T
 check('tela canais whatsapp/app', runtime.includes('pdvChannelWhatsapp') && runtime.includes('pdvChannelApp'));
 check('ranking oferece os três bancos manuais + dinheiro', checkout.includes('data-manual-bank') && checkout.includes("['PagBank','Nubank','PicPay']") && checkout.includes('data-pdv-manual="cash"'));
 check('stub antigo do PDV removido', !checkout.includes("toast('Fluxo PDV selecionado."));
+check('cobrança resolve WhatsApp na ficha/duplicada', runtime.includes('clientWhatsappDigits(p)') && runtime.includes("n.startsWith(name+' ')") && checkout.includes('clientPhoneOf({client,command:c})'));
+check('campos alternativos de WhatsApp', runtime.includes("'whatsapp','telefone','celular'") && checkout.includes("'whatsapp','telefone','celular'"));
 
 console.log(`\nsmoke-pdv-manual: ${passed}/${passed + failed} passaram`);
 if (failed) process.exit(1);
