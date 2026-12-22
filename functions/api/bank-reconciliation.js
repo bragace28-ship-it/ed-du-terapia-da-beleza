@@ -234,7 +234,7 @@ async function historicalConsolidation(sql, body) {
   const bodyInvoices = Array.isArray(body?.invoices) ? body.invoices.slice(0, 60) : [];
   const seen = new Set(dbInvoices.map(i => i.card_name + '|' + i.due_at + '|' + i.total));
   const invoices = [...dbInvoices, ...bodyInvoices.filter(i => !seen.has(String(i.card_name) + '|' + String(i.due_at).slice(0, 10) + '|' + Number(i.total)))];
-  const result = consolidateHistory(files, invoices);
+  const result = consolidateHistory(files, invoices, Array.isArray(body?.unread) ? body.unread.slice(0, 40) : []);
   /* Quantas já existem no histórico guardado (período sobreposto). */
   const keys = result.entries.map(e => e.dedupe_key);
   let alreadyStored = 0;
