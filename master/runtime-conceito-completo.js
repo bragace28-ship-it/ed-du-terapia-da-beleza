@@ -788,7 +788,7 @@
     if (aura.forming) return '<div class="cc-card"><div class="cc-eyebrow">Aura Capilar</div>' + (isPreview() ? '<p class="cc-preview-note">Pré-visualização do salão — leitura da Aura dela.</p>' : '') + '<div class="cc-aura-flex">' +
       '<div class="cc-ring" style="border:3px dashed #c9a227"><div class="cc-ring-in"><b style="font-size:16px">Aura em<br>formação</b></div></div>' +
       '<div><p style="margin:0;color:#5c4a33">Responda o questionário rápido e descubra a integridade do seu fio.</p></div></div>' +
-      '<button class="cc-btn-gold" onclick="openSheet(\'conceitoAuraForm\')">Responder em 1 minuto</button></div>';
+      '<button class="cc-btn-gold" onclick="openSheet(\'conceitoAuraForm\')">Responder em 1 minuto</button><button class="cc-btn-gold" onclick="window.EDDU_AURA_V5&&window.EDDU_AURA_V5.open()">Motor Cosmético V5</button></div>';
     var deg = Math.round(aura.percent * 3.6);
     var trend = aura.factors.filter(function (f) { return f.delta > 0 && /terapia|home care|checklist|guia|tratamento/i.test(f.label || ''); }).reduce(function (s, f) { return s + f.delta; }, 0);
     return '<div class="cc-card"><div class="cc-eyebrow">Aura Capilar</div><div class="cc-aura-flex">' +
