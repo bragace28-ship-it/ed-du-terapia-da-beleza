@@ -2050,6 +2050,21 @@
       };
     });
   }
+  /* Anti-flash (Carlos 22/12): home antiga nunca aparece antes do
+     conceito — scroll sem cockpit/home cliente fica invisível até
+     montar; fallback libera após 5s se algo falhar. goHome monta
+     sincronamente no mesmo frame. */
+  try {
+    var antiFlash = document.createElement('style'); antiFlash.id = 'cc-anti-flash';
+    antiFlash.textContent = '#professional .eddu-gold-scroll:not(:has(.cc-cockpit)),#client .eddu-gold-scroll:not(:has(.cc-client)){visibility:hidden}body.cc-flash-fallback #professional .eddu-gold-scroll,body.cc-flash-fallback #client .eddu-gold-scroll{visibility:visible}';
+    document.head.appendChild(antiFlash);
+    setTimeout(function () { if (document.body) document.body.classList.add('cc-flash-fallback'); }, 5000);
+  } catch (e) {}
+  if (typeof window.goHome === 'function' && !window.goHome.__ccNoFlash) {
+    var priorGoHome = window.goHome;
+    window.goHome = function () { priorGoHome(); mountHomes(true); dedupeBottomBars(); };
+    window.goHome.__ccNoFlash = true;
+  }
   install();
   document.addEventListener('DOMContentLoaded', install);
   var remountTimer = null;

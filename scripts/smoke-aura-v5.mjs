@@ -1,6 +1,7 @@
 import assert from 'node:assert';
 import { AURA_V5_CATALOG, analyzeFormula, auraV5Result, exposureIndex, damageGrade, chemistryBlocks } from '../functions/api/_lib/aura-cosmetic.js';
 import { validateDocumentPayload } from '../functions/api/_lib/home-care.js';
+import { readFileSync } from 'node:fs';
 let n=0; const ok=(c,m)=>{assert.ok(c,m);n++;console.log('PASS',m);};
 const novex=AURA_V5_CATALOG.filter(p=>p.brand.includes('Novex'));
 ok(novex.length===3,'3 Novex separados');
@@ -24,4 +25,9 @@ ok(damageGrade(95).grade===0&&damageGrade(20).grade===5,'grades G0-G5');
 ok(chemistryBlocks({grade:5}).length===1,'G5 bloqueia oxidativa/prancha');
 ok(chemistryBlocks({buildup:6,proteinLoad:6}).length===2,'buildup quelante + proteína sem queratina');
 ok(chemistryBlocks({hasGlyoxylic:true,wantsBleach:true}).length===1,'incompatibilidade glioxílico x descoloração');
+const conceito=readFileSync(new URL('../master/runtime-conceito-completo.js',import.meta.url),'utf8');
+ok((conceito.match(/EDDU_AURA_V5/g)||[]).length>=4,'entrada visível: card Aura + Acesso rápido + Mais');
+ok(conceito.includes('Motor Cosmético V5</button>')||conceito.includes('Motor Cosmético V5 —'),'rótulo Motor Cosmético V5 na tela');
+const build=readFileSync(new URL('./build.mjs',import.meta.url),'utf8');
+ok(build.includes("'master/runtime-aura-v5.js'"),'runtime aura-v5 registrado no build');
 console.log('smoke-aura-v5',n,'PASS');
