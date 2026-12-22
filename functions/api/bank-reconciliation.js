@@ -15,7 +15,7 @@ import {
   matchEntries, entryState, computeHistoryAnalysis
 } from './_lib/bank-reconciliation.js';
 import { consolidateHistory, validateHistoricalCommand } from './_lib/historical-import.js';
-import { validateFixedBillConfirm, nextDueDate } from './_lib/fixed-bills.js';
+import { validateFixedBillConfirm, nextDueDate, payableClassification } from './_lib/fixed-bills.js';
 
 const json = (body, status = 200) => Response.json(body, { status, headers: { 'Cache-Control': 'no-store, private', 'Vary': 'Cookie, Authorization', 'X-Content-Type-Options': 'nosniff' } });
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -159,7 +159,28 @@ async function history(sql, url) {
   };
 }
 
+/* Causa real 21/12/2026 22:33: financial_transactions_type_check em
+   produção não incluía 'bank_statement' — todo insert do histórico
+   violava o check, erro só em toast e nada persistia. Correção
+   idempotente da constraint (uma vez por isolate), sem apagar dado. */
+let bankTypeReady=null;
+async function ensureBankStatementType(sql){
+  if(!bankTypeReady){
+    bankTypeReady=(async()=>{
+      const rows=await sql`SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint
+        WHERE conname='financial_transactions_type_check'
+          AND conrelid='public.financial_transactions'::regclass`;
+      if(rows.length && !String(rows[0].def).includes('bank_statement')){
+        await sql`ALTER TABLE public.financial_transactions DROP CONSTRAINT financial_transactions_type_check`;
+        await sql`ALTER TABLE public.financial_transactions ADD CONSTRAINT financial_transactions_type_check
+          CHECK (type = ANY (ARRAY['receivable','payable','fixed_cost','variable_cost','commission','revenue','fee','refund','bank_statement']))`;
+      }
+    })().catch(e=>{bankTypeReady=null;throw e;});
+  }
+  return bankTypeReady;
+}
 async function importStatement(sql, auth, body) {
+  await ensureBankStatementType(sql);
   const { account, filename, entries } = validateStatementImport(body);
   const importId = crypto.randomUUID();
   const rows = entries.map(e => ({
@@ -268,6 +289,13 @@ async function historicalImport(sql, auth, body) {
   return { ...summary, inserted, duplicates: duplicates + result.duplicates_in_files };
 }
 async function historicalCommand(sql, auth, body) {
+  /* Gerar a comanda sem ter guardado o histórico antes falhava com
+     total zero: agora importa (idempotente) os arquivos conferidos
+     que a tela manda, depois gera — um clique, caixa batendo. */
+  let imported=null;
+  if(Array.isArray(body?.files)&&body.files.length){
+    imported=await historicalImport(sql,auth,{...body,confirm:true});
+  }
   const from = clean(body?.from).slice(0, 10);
   const to = clean(body?.to).slice(0, 10);
   const rows = await sql`SELECT COALESCE(sum(amount),0)::numeric AS total, count(*)::int AS n
@@ -287,23 +315,18 @@ async function historicalCommand(sql, auth, body) {
       SELECT NULL,NULL,NULL,'closed',${v.total},0,${marker},${v.total},${auth.id}
       WHERE NOT EXISTS (SELECT 1 FROM existing)
       RETURNING id,total,created_at
-    ), item AS (
-      INSERT INTO public.command_items(command_id,item_type,service_id,product_id,description,quantity,unit_price,professional_id,unit_cost,commission_percent)
-      SELECT id,'service',NULL,NULL,
-        ${'Vendas históricas consolidadas ' + v.from + ' a ' + v.to + ' (' + v.count + ' recebimentos dos extratos; comandas individuais a partir de 2027)'},
-        1,${v.total},NULL,0,0 FROM cmd RETURNING id
     ), payment AS (
-      INSERT INTO public.payments(command_id,client_id,amount,method,gateway,status,paid_at,metadata)
+      INSERT INTO public.payments(command_id,client_id,amount,method,gateway,status,paid_at,metadata,idempotency_key)
       SELECT id,NULL,${v.total},'Histórico consolidado','historico','PAID',(${v.to}::date + INTERVAL '12 hours'),
-        jsonb_build_object('kind','historical_consolidated','marker',${marker},'from',${v.from},'to',${v.to},'sales_count',${v.count})
+        jsonb_build_object('kind','historical_consolidated','marker',${marker},'from',${v.from},'to',${v.to},'sales_count',${v.count}),${'historical-command:'+marker}
       FROM cmd RETURNING id
     )
     SELECT (SELECT row_to_json(e) FROM existing e) AS existing,
            (SELECT row_to_json(c) FROM cmd c) AS created`;
   const result = created[0] || {};
-  if (result.existing) return { duplicate: true, command: result.existing, ...v };
+  if (result.existing) return { duplicate: true, command: result.existing, imported, ...v };
   if (!result.created) throw new Error('Não foi possível gerar a comanda histórica.');
-  return { duplicate: false, command: result.created, ...v };
+  return { duplicate: false, command: result.created, imported, ...v };
 }
 
 
@@ -317,7 +340,7 @@ async function fixedBillsConfirm(sql, auth, body) {
     const rows = await sql`
       INSERT INTO public.payables(description,supplier,amount,due_at,status,category,card_invoice,metadata,classification,paid_amount)
       SELECT ${b.name},${b.name},${b.expected_amount},${due}::date,'Aberta',${b.category},false,
-        ${JSON.stringify(metadata)}::jsonb,'despesa',0
+        ${JSON.stringify(metadata)}::jsonb,${payableClassification(b)},0
       WHERE NOT EXISTS (SELECT 1 FROM public.payables
         WHERE metadata->>'kind'='fixed_bill' AND metadata->>'fixed_key'=${b.key}
           AND due_at=${due}::date AND status<>'Cancelada')

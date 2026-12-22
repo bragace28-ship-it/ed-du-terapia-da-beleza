@@ -69,7 +69,7 @@ export function validateFixedBillConfirm(body){
   const share=b.salon_share_pct==null||b.salon_share_pct==='' ? null : Number(b.salon_share_pct);
   if(!String(b.key||'').trim()||!(expected>0))throw new Error('Conta fixa sem nome/valor esperado válido.');
   if(share!=null&&!(share>=0&&share<=100))throw new Error('Rateio do salão precisa estar entre 0% e 100%.');
-  return {key:String(b.key).slice(0,80),name:String(b.name||b.key).slice(0,120),
+  return {key:String(b.key).slice(0,80),name:String(b.name||b.key).slice(0,120),shared:b.shared===true,
     category:String(b.category||'Conta fixa').slice(0,60),expected_amount:expected,due_day:dueDay,
     salon_share_pct:share,history:Array.isArray(b.history)?b.history.slice(0,24):[]};
  });
@@ -81,4 +81,12 @@ export function nextDueDate(dueDay,from=new Date()){
  let d=new Date(Date.UTC(y,m,Math.min(28,dueDay)));
  if(d.getTime()<=Date.UTC(y,m,from.getDate()))d=new Date(Date.UTC(y,m+1,Math.min(28,dueDay)));
  return d.toISOString().slice(0,10);
+}
+
+/* payables.classification no Neon só aceita Salão/Casa/Híbrida
+   (check real em produção 21/12/2026: inserir 'despesa' falhava e
+   nenhuma conta fixa persistia). */
+export function payableClassification(bill){
+ if(bill?.shared)return 'Híbrida';
+ return /pessoal|faculdade|terapia|academia|pet/i.test(String(bill?.category||''))?'Casa':'Salão';
 }

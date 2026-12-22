@@ -2,6 +2,7 @@
    node scripts/smoke-historico.mjs */
 import { consolidateHistory, validateHistoricalCommand, isInvoicePaymentDescription } from '../functions/api/_lib/historical-import.js';
 import { readFile } from 'node:fs/promises';
+import { payableClassification, validateFixedBillConfirm } from '../functions/api/_lib/fixed-bills.js';
 import { resolve } from 'node:path';
 
 let passed = 0, failed = 0;
@@ -92,7 +93,7 @@ check('bug: exceção só real (parcial), futura sem exceção',
 
 /* Contas fixas: aluguel Suely com desconto, Vivo/luz/água conta única,
    condomínio e faculdade detectados; confirmação exige sim e rateio. */
-const { detectFixedBills, validateFixedBillConfirm } = await import('../functions/api/_lib/fixed-bills.js');
+const { detectFixedBills } = await import('../functions/api/_lib/fixed-bills.js');
 const fixas = detectFixedBills([
   {date:'2026-01-28',description:'Pix enviado Suely Aparecida Lugli',amount:-1850},
   {date:'2026-07-01',description:'Pix enviado Suely Aparecida Lugli',amount:-1440},
@@ -142,6 +143,22 @@ check('taxonomia pessoal: terapia/academia/pet', eq(proprio.by_scope.pessoal,780
   &&eq(proprio.by_expense_category['Ração e medicamentos pet'],200)
   &&eq(proprio.by_expense_category['Academia'],100),JSON.stringify(proprio.by_expense_category));
 
+/* Regressão 21/12/2026 22:33: três botões sem persistir.
+   Causas reais no Neon: type_check sem bank_statement, payables
+   classification 'despesa' fora do check, command_items service
+   sem service_id. */
+check('fixa compartilhada = Híbrida (check do Neon)', payableClassification({shared:true,category:'Luz'})==='Híbrida');
+check('fixa pessoal = Casa', payableClassification({category:'Terapia (pessoal)'})==='Casa');
+check('fixa salão = Salão', payableClassification({category:'Aluguel'})==='Salão');
+check('validate preserva shared', validateFixedBillConfirm({confirm:true,bills:[{key:'luz-enel',name:'Luz',category:'Luz',shared:true,expected_amount:200,due_day:10}]})[0].shared===true);
+const apiSrc=await readFile(new URL('../functions/api/bank-reconciliation.js',import.meta.url),'utf8');
+check('API corrige type_check p/ bank_statement', apiSrc.includes('ensureBankStatementType')&&apiSrc.includes("'bank_statement']"));
+check('API não insere classification despesa em payables', !apiSrc.includes("::jsonb,'despesa',0"));
+check('comanda histórica sem item service sem service_id', !apiSrc.includes('INSERT INTO public.command_items'));
+check('comanda importa histórico antes (idempotente)', apiSrc.includes('historicalImport(sql,auth,{...body,confirm:true})'));
+const frontSrc=await readFile(new URL('../master/runtime-bank-reconciliation.js',import.meta.url),'utf8');
+check('erro real na tela (não só toast)', frontSrc.includes('state.histError')&&frontSrc.includes('Não guardou:')&&frontSrc.includes('Não cadastrou:'));
+check('confirmação de gravação na tela', frontSrc.includes('Histórico guardado no banco')&&frontSrc.includes('Comanda histórica única gerada e guardada'));
 console.log(`\nsmoke-historico: ${passed} PASS, ${failed} FAIL`);
 process.exit(failed ? 1 : 0);
 
