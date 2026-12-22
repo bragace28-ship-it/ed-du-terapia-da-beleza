@@ -124,6 +124,43 @@ check('filtro: evento pessoal, dia inteiro e espelho do app não entram na fila'
     extractClientData({ summary: 'Consulta no dentista', description: '' })), false);
 });
 
+check('filtro pessoal: William terapia e Jô pessoal fora; homônimo com serviço do salão dentro', () => {
+  const fora = [
+    { summary: 'Agendamento William', description: 'Terapia' },
+    { summary: 'Terapia com William', description: '' },
+    { summary: 'William', description: 'Sessão de terapia\nE-mail: william@exemplo.com' },
+    { summary: 'Jô', description: '' },
+    { summary: 'Agendamento Jô', description: '' },
+    { summary: 'Jô terapia', description: '' }
+  ];
+  for (const ev of fora) {
+    assert.equal(looksLikeSalonBooking(ev, extractClientData(ev)), false, ev.summary);
+  }
+  const dentro = [
+    { summary: 'William selagem', description: '' },
+    { summary: 'Jô corte', description: '' },
+    { summary: 'Combo Terapia Maria Teste', description: '' },
+    { summary: 'Talita Escova progressiva', description: '' }
+  ];
+  for (const ev of dentro) {
+    assert.equal(looksLikeSalonBooking(ev, extractClientData(ev)), true, ev.summary);
+  }
+});
+
+check('pessoal já importado pendente sai da fila; aprovado não é tocado', () => {
+  const ev = { uid: 'william-pessoal@google.com', summary: 'Agendamento William', description: 'Terapia',
+    location: '', status: 'CONFIRMED', startMs: NOW + 86400_000, endMs: NOW + 90000_000, allDay: false, occurrenceStartMs: null };
+  const key = eventKey(ev);
+  const pendente = planImport([ev], [{ id: 'a1', key, state: 'aguardando', hash: 'x', startMs: ev.startMs }], { nowMs: NOW });
+  assert.equal(pendente[0].type, 'cancel-pending');
+  assert.equal(pendente[0].reason, 'evento-pessoal-fora-do-salao');
+  const aprovado = planImport([ev], [{ id: 'a2', key, state: 'aprovada', hash: 'x', startMs: ev.startMs }], { nowMs: NOW });
+  assert.equal(aprovado[0].type, 'ignore');
+  const sumiu = planImport([{ ...ev, uid: 'outro@google.com', summary: 'Maria selagem' }],
+    [{ id: 'a3', key: 'chave-antiga', state: 'aguardando', hash: 'x', startMs: NOW - 86400_000, personalTitle: true }], { nowMs: NOW });
+  assert.ok(sumiu.some(a => a.type === 'cancel-pending' && a.reason === 'evento-pessoal-fora-do-salao'));
+});
+
 const ICS_RECORRENTE = [
   'BEGIN:VCALENDAR', 'VERSION:2.0',
   'BEGIN:VEVENT',
