@@ -47,7 +47,9 @@ async function listQueue(sql, env, calendarImport = null) {
       -- fora da fila. Fica quem ainda aguarda, expirou há <7 dias, ou é
       -- pedido do calendário de até 12h atrás.
       AND (
-        coalesce((regexp_match(a.notes, 'expira=([0-9T:.Z+-]+)'))[1]::timestamptz, 'infinity'::timestamptz) > now() - interval '7 days'
+        coalesce(CASE WHEN (regexp_match(a.notes, 'expira=([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z)'))[1] IS NOT NULL
+          THEN (regexp_match(a.notes, 'expira=([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z)'))[1]::timestamptz
+          ELSE 'infinity'::timestamptz END, 'infinity'::timestamptz) > now() - interval '7 days'
         OR a.starts_at > now() - interval '12 hours'
       )
     GROUP BY a.id, c.name, c.phone, p.name
@@ -97,7 +99,8 @@ async function listQueue(sql, env, calendarImport = null) {
       rest_minutes: Number(marker?.fields?.descanso || 15),
       expires_at: marker?.fields?.expira || null,
       has_professional: Boolean(row.professional_id),
-      has_service: Boolean(row.service_names),
+      has_service: Boolean(row.service_names || calendarData?.service),
+      service_linked: Boolean(row.service_names),
       google: google ? { state: google.state, reason: google.fields?.motivo || null } : null
     };
   }).filter(item => item.state === 'aguardando' || item.state === 'expirada');
@@ -167,7 +170,14 @@ export async function onRequest({ request, env }) {
           message: 'Não consegui importar do calendário agora: ' + String(error?.message || error).slice(0, 160)
         }));
       }
-      return listQueue(sql, env, calendarImport);
+      try {
+        return await listQueue(sql, env, calendarImport);
+      } catch (queueError) {
+        // Falha transitória de banco na abertura não vira 500 seco:
+        // uma nova tentativa; se repetir, o erro real sobe.
+        console.warn('[EDDU] agenda queue retry', String(queueError?.message || queueError).slice(0, 160));
+        return listQueue(sql, env, calendarImport);
+      }
     }
     if (request.method === 'POST') {
       let body;

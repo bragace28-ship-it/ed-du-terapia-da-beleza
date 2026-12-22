@@ -521,7 +521,14 @@ export function planImport(events, existing, { nowMs = Date.now(), horizonDays =
       actions.push({ type: 'skip', event, key, reason: 'ja-recusado-ou-cancelado' });
       continue;
     }
-    if (found.hash === hash) { actions.push({ type: 'skip', event, key, reason: 'sem-mudanca' }); continue; }
+    if (found.hash === hash && !found.needsRepair) { actions.push({ type: 'skip', event, key, reason: 'sem-mudanca' }); continue; }
+    if (found.hash === hash && found.needsRepair && found.state !== 'aprovada') {
+      // Mesmo evento, mas pedido antigo ficou sem vínculo de serviço/cliente
+      // (ex.: "Progressiva franja yve" sem serviço do catálogo): repara na
+      // sincronização em vez de pular para sempre como "sem mudança".
+      actions.push({ type: 'update', event, key, hash, extracted, existing: found, repair: true });
+      continue;
+    }
     if (found.state === 'aprovada') {
       // Alterado depois de aprovado: reflete com aviso, sem tocar no
       // agendamento confirmado nem apagar o histórico.
@@ -609,6 +616,24 @@ export function matchByName(rows, wanted, text = '') {
     const firstName = target.split(' ')[0];
     const byFirst = rows.filter(row => normalizeText(row.name).split(' ')[0] === firstName);
     if (byFirst.length === 1) return byFirst[0];
+    // Apelidos reais do salão -> serviço do catálogo (22/12: "Progressiva
+    // Franja" da Yve não casava com "Escova progressiva" e vinha sem serviço).
+    const aliases = [
+      [/progressiva/, 'escova progressiva'],
+      [/selagem/, 'selagem'],
+      [/coloracao|raiz/, 'coloracao'],
+      [/tratamento capilar|terapia capilar/, 'bio nutricao'],
+      [/^escova$/, 'escova']
+    ];
+    for (const [pattern, catalogName] of aliases) {
+      if (!pattern.test(target)) continue;
+      const hit = rows.filter(row => normalizeText(row.name).includes(catalogName));
+      if (hit.length === 1) return hit[0];
+      if (hit.length > 1) {
+        const exactish = hit.filter(row => normalizeText(row.name) === catalogName);
+        if (exactish.length === 1) return exactish[0];
+      }
+    }
     return null;
   }
   if (haystack) {
@@ -692,7 +717,17 @@ function importNotes(event, extracted, key, hash, config) {
 }
 
 // ---- Importação de verdade (Neon é a autoridade) ----------------------------
-export async function importCalendarEvents(sql, env = {}, { fetchImpl, force = false, nowMs = Date.now() } = {}) {
+let importInFlight = null;
+export function importCalendarEvents(sql, env = {}, options = {}) {
+  // Abertura do app dispara sync + fila ao mesmo tempo: uma importação por
+  // vez neste isolate; chamadas concorrentes esperam o mesmo resultado em
+  // vez de disputar updates/links no Neon (500 na abertura, 22/12).
+  if (importInFlight) return importInFlight;
+  importInFlight = importCalendarEventsOnce(sql, env, options)
+    .finally(() => { importInFlight = null; });
+  return importInFlight;
+}
+async function importCalendarEventsOnce(sql, env = {}, { fetchImpl, force = false, nowMs = Date.now() } = {}) {
   if (!calendarConfigured(env)) {
     return {
       ok: false, configured: false, error: 'CALENDAR_NOT_CONFIGURED',
@@ -708,10 +743,11 @@ export async function importCalendarEvents(sql, env = {}, { fetchImpl, force = f
   const config = agendaConfig(env);
   const events = parseICS(fetched.text, { nowMs });
   const sinceIso = new Date(nowMs - 30 * 24 * 3600_000).toISOString();
-  const existingRows = await sql`SELECT id, client_id, professional_id, starts_at, ends_at, status, notes
-    FROM public.appointments
-    WHERE notes LIKE ${'%[' + CALENDAR_MARKER + ':%'} AND starts_at > ${sinceIso}
-    ORDER BY starts_at ASC LIMIT 1000`;
+  const existingRows = await sql`SELECT a.id, a.client_id, a.professional_id, a.starts_at, a.ends_at, a.status, a.notes,
+      (SELECT count(*)::int FROM public.appointment_services aps WHERE aps.appointment_id = a.id) AS service_links
+    FROM public.appointments a
+    WHERE a.notes LIKE ${'%[' + CALENDAR_MARKER + ':%'} AND a.starts_at > ${sinceIso}
+    ORDER BY a.starts_at ASC LIMIT 1000`;
   const existing = existingRows.map(row => {
     const marker = parseCalendarMarker(row.notes);
     return {
@@ -719,6 +755,7 @@ export async function importCalendarEvents(sql, env = {}, { fetchImpl, force = f
       key: marker?.fields?.chave || '',
       hash: marker?.fields?.hash || '',
       state: existingState(row, nowMs),
+      needsRepair: String(row.status || '') === 'requested' && Number(row.service_links || 0) === 0,
       startMs: Date.parse(row.starts_at)
     };
   }).filter(item => item.key);
@@ -926,12 +963,22 @@ export async function completeClientForApproval(sql, { appointmentId, overrides 
     const found = await sql`SELECT id FROM public.professionals WHERE id = ${professionalId} LIMIT 1`;
     if (!found.length) return { ok: false, error: 'PROFESSIONAL_NOT_FOUND', calendar: true, message: 'Profissional escolhido não existe no cadastro. Atualize a fila e tente de novo.' };
   }
-  if (serviceId) {
-    const found = await sql`SELECT id, duration_minutes, price_base, price FROM public.services WHERE id = ${serviceId} LIMIT 1`;
+  let effectiveServiceId = serviceId;
+  if (!effectiveServiceId && marker.fields.servico) {
+    // Serviço veio em texto no evento (ex.: Progressiva Franja) mas sem
+    // vínculo: casa com o catálogo na aprovação, sem exigir escolha manual.
+    const links = await sql`SELECT count(*)::int AS n FROM public.appointment_services WHERE appointment_id = ${appointmentId}`;
+    if (!Number(links[0]?.n || 0)) {
+      const catalog = await loadCatalog(sql).catch(() => ({ services: [] }));
+      effectiveServiceId = matchByName(catalog.services, marker.fields.servico, marker.fields.titulo || '')?.id || null;
+    }
+  }
+  if (effectiveServiceId) {
+    const found = await sql`SELECT id, duration_minutes, price_base, price FROM public.services WHERE id = ${effectiveServiceId} LIMIT 1`;
     if (!found.length) return { ok: false, error: 'SERVICE_NOT_FOUND', calendar: true, message: 'Serviço escolhido não existe no cadastro. Atualize a fila e tente de novo.' };
     await sql`DELETE FROM public.appointment_services WHERE appointment_id = ${appointmentId}`;
     await sql`INSERT INTO public.appointment_services (appointment_id, service_id, price, duration_minutes)
-      VALUES (${appointmentId}, ${serviceId},
+      VALUES (${appointmentId}, ${effectiveServiceId},
               ${Number(found[0].price_base ?? found[0].price ?? 0)},
               ${Number(found[0].duration_minutes) > 0 ? Number(found[0].duration_minutes) : 60})`;
   }

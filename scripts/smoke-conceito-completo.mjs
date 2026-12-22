@@ -183,7 +183,7 @@ globalThis.fetch=async()=>{fetchCount++;return {ok:false,status:500,json:async()
 await window.EDDU_AUTO_SYNC_CALENDAR(true);
 ok(String(window.__EDDU_SYNC_STATUS).includes('Erro real'),'auto-sync erro real no status');
 await window.EDDU_AUTO_SYNC_CALENDAR(false);
-ok(fetchCount===2,'auto-sync erro também espera 10 min');
+ok(fetchCount===3,'auto-sync erro (com 1 retry) também espera 10 min');
 // Orbe: segurar fala, toque abre
 let voice=0; window.edduIaVoiceToggle=()=>voice++; opened=[];
 let orbEl={}; window.EDDU_CONCEITO_ORB_DOWN({currentTarget:orbEl});
