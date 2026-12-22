@@ -195,9 +195,12 @@ export function manualAlternatives(amount, method, installments) {
 export function simulationOptions(amount, method, installments) {
   const type = method === 'pix' ? 'pix' : (method === 'debit_card' || method === 'debit') ? 'debit' : 'credit';
   const ranked = [], pending = [];
+  const allowed = new Set(MANUAL_BANK_OPTIONS.map(o => o.gateway + ':' + o.modality));
   for (const e of GATEWAY_RATES_REGISTRY) {
     if (e.type !== type) continue;
-    if (e.id === 'asaas-checkout-pix-nao-utilizar') continue;
+    // Simulação = mesmos bancos da cobrança (Carlos 21/12): PagBank
+    // maquininha, Nubank link/Tap, PicPay link/Tap. Stripe/Asaas fora.
+    if (!allowed.has(e.gateway + ':' + e.modality)) continue;
     const exact = installmentsMatch(e, installments);
     const unspecifiedCredit = type === 'credit' && e.installments == null;
     if (!exact && !unspecifiedCredit) continue;

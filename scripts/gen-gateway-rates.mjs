@@ -46,7 +46,8 @@ const helpers = `
     var ranked=[],pending=[];
     REGISTRY.forEach(function(e){
       if(e.type!==type)return;
-      if(e.id==='asaas-checkout-pix-nao-utilizar')return;
+      var allowed={'PagBank:maquininha':1,'Nubank:link':1,'Nubank:tap':1,'PicPay:link':1,'PicPay:tap':1};
+      if(!allowed[e.gateway+':'+e.modality])return;
       var exact=installmentsMatch(e,installments);
       var unspecifiedCredit=type==='credit'&&e.installments==null;
       if(!exact&&!unspecifiedCredit)return;

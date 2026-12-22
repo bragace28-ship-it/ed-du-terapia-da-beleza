@@ -34,6 +34,7 @@
     if (!response.ok || result.ok===false) throw new Error(result.error || 'Falha ao comunicar com o Neon ('+response.status+').');
     return result;
   }
+  const dueDay = v => { const s=String(v||''); return /^\d{4}-\d{2}-\d{2}/.test(s)?s.slice(0,10):(isNaN(new Date(s))?'':new Date(s).toISOString().slice(0,10)); };
   const activeRows = () => state.rows.filter(x=>x.status!=='Cancelada');
   const paidOf = row => Number(row.paid_amount ?? row.total_paid ?? 0);
   const remaining = row => Math.max(0,Number(row.amount||0)-paidOf(row));
@@ -41,14 +42,14 @@
     if (row.status==='Cancelada') return 'Cancelada';
     if (remaining(row)<=0.005) return 'Paga';
     if (paidOf(row)>0) return 'Parcial';
-    if (row.due_at && row.due_at<today()) return 'Vencida';
+    if (dueDay(row.due_at) && dueDay(row.due_at)<today()) return 'Vencida';
     return 'Aberta';
   }
   function daysLabel(row) {
     const status=dueStatus(row);
     if (status==='Paga') return '<span class="eddu-pay-tag paid">✓ Pago</span>';
     if (status==='Cancelada') return '<span class="eddu-pay-tag cancelled">Cancelada</span>';
-    const due=new Date(String(row.due_at||'')+'T12:00:00');
+    const due=new Date(dueDay(row.due_at)+'T12:00:00');
     if (!Number.isFinite(due.getTime())) return '';
     const diff=Math.round((due-new Date(today()+'T12:00:00'))/86400000);
     if (diff<0) return '<span class="eddu-pay-tag overdue">Vencida · '+Math.abs(diff)+' '+(Math.abs(diff)===1?'dia':'dias')+'</span>';
@@ -74,10 +75,10 @@
     const ref=new Date(state.reference+'T12:00:00');
     const start=new Date(ref.getFullYear(),ref.getMonth(),1).toISOString().slice(0,10);
     const end=new Date(ref.getFullYear(),ref.getMonth()+1,0).toISOString().slice(0,10);
-    const month=state.rows.filter(x=>x.due_at>=start&&x.due_at<=end&&x.status!=='Cancelada');
+    const month=state.rows.filter(x=>dueDay(x.due_at)>=start&&dueDay(x.due_at)<=end&&x.status!=='Cancelada');
     const due=month.filter(x=>!['Paga','Cancelada'].includes(dueStatus(x))&&dueStatus(x)!=='Vencida').reduce((n,x)=>n+remaining(x),0);
     const overdue=state.rows.filter(x=>x.status!=='Cancelada'&&dueStatus(x)==='Vencida').reduce((n,x)=>n+remaining(x),0);
-    const paid=state.rows.filter(x=>x.status!=='Cancelada'&&dueStatus(x)==='Paga'&&x.due_at>=start&&x.due_at<=end).reduce((n,x)=>n+paidOf(x),0);
+    const paid=state.rows.filter(x=>x.status!=='Cancelada'&&dueStatus(x)==='Paga'&&dueDay(x.due_at)>=start&&dueDay(x.due_at)<=end).reduce((n,x)=>n+paidOf(x),0);
     const pending=state.rows.filter(x=>x.status!=='Cancelada').reduce((n,x)=>n+remaining(x),0);
     return {due,overdue,paid,pending};
   }
@@ -86,7 +87,7 @@
     const [from,to]=dateRange();
     if (state.status==='Canceladas') rows=rows.filter(x=>x.status==='Cancelada');
     else {
-      rows=rows.filter(x=>x.due_at>=from&&x.due_at<=to);
+      rows=rows.filter(x=>dueDay(x.due_at)>=from&&dueDay(x.due_at)<=to);
       if (state.status==='A vencer') rows=rows.filter(x=>x.status!=='Cancelada'&&['Aberta','Parcial'].includes(dueStatus(x)));
       if (state.status==='Vencidas') rows=rows.filter(x=>x.status!=='Cancelada'&&dueStatus(x)==='Vencida');
       if (state.status==='Parciais') rows=rows.filter(x=>x.status!=='Cancelada'&&dueStatus(x)==='Parcial');
@@ -95,7 +96,7 @@
     return rows.sort((a,b)=>{
       if (a.status==='Cancelada'&&b.status!=='Cancelada') return 1;
       if (b.status==='Cancelada'&&a.status!=='Cancelada') return -1;
-      return String(a.due_at||'9999-12-31').localeCompare(String(b.due_at||'9999-12-31')) || String(a.description||'').localeCompare(String(b.description||''));
+      return String(dueDay(a.due_at)||'9999-12-31').localeCompare(String(dueDay(b.due_at)||'9999-12-31')) || String(a.description||'').localeCompare(String(b.description||''));
     });
   }
   async function load(refreshView=true) {
@@ -188,6 +189,10 @@
       analysisSection()+
       '<button class="eddu-pay-add" type="button" data-eddu-pay-action="new">＋ ADICIONAR NOVA CONTA</button>'+
       '<button class="eddu-pay-add eddu-pay-invoice" type="button" onclick="openSheet(\'cardInvoices\')">💳 LANÇAR FATURA DE CARTÃO</button>'+
+      (()=>{const fixed=state.rows.filter(x=>x.metadata?.kind==='fixed_bill'&&x.status!=='Cancelada').sort((a,b)=>dueDay(a.due_at).localeCompare(dueDay(b.due_at)));
+        return fixed.length?'<section class="eddu-pay-analysis"><b>📌 Contas fixas cadastradas ('+fixed.length+')</b>'+
+        fixed.slice(0,30).map(x=>'<div class="eddu-pay-analysis-row"><span>'+esc(x.description)+' · vence '+datePt(dueDay(x.due_at))+'</span><b>'+money(remaining(x))+'</b></div>').join('')+
+        '<div class="eddu-pay-analysis-row total"><span>Total das fixas em aberto</span><b>'+money(fixed.reduce((n,x)=>n+remaining(x),0))+'</b></div></section>':'';})()+
       controls()+
       '<div class="eddu-pay-list-head"><b>'+ (canceled?'Contas canceladas':'Contas por vencimento') +'</b><small>'+datePt(from)+' a '+datePt(to)+'</small></div>'+
       (state.error?'<div class="eddu-pay-error">'+esc(state.error)+'</div>':'')+
@@ -254,7 +259,7 @@
     const otherPaid=tx.filter(x=>x.direction==='out'&&x.type!=='payable'&&['paid','paga','pago'].includes(String(x.status||'').toLowerCase())&&dateOf(x)>=from&&dateOf(x)<=to)
       .reduce((n,x)=>n+Number(x.amount||0),0);
     const payablePaid=state.rows.reduce((n,x)=>n+(x.payments||[]).filter(p=>String(p.paid_at||'').slice(0,10)>=from&&String(p.paid_at||'').slice(0,10)<=to).reduce((s,p)=>s+Number(p.amount||0),0),0);
-    const pending=state.rows.filter(x=>x.status!=='Cancelada'&&x.due_at>=from&&x.due_at<=to).reduce((n,x)=>n+remaining(x),0);
+    const pending=state.rows.filter(x=>x.status!=='Cancelada'&&dueDay(x.due_at)>=from&&dueDay(x.due_at)<=to).reduce((n,x)=>n+remaining(x),0);
     const out=otherPaid+payablePaid, result=entries-out, projected=result-pending;
     return '<section class="eddu-finance-period"><b>Consultar resultado por período</b><div class="eddu-finance-segments">'+['Dia','Semana','Mês'].map(x=>'<button type="button" data-eddu-fin-period="'+x+'" class="'+(financeFilter.period===x?'active':'')+'">'+x+'</button>').join('')+'</div>'+
       '<label>Data de referência<input id="edduFinanceReference" type="date" value="'+esc(financeFilter.reference||today())+'"></label>'+

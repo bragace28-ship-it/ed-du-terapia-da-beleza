@@ -202,12 +202,15 @@
   function renderForm(){
     const d=window.__EDDU_COMMAND_DRAFT||{id:null,clientId:'',professionalId:'',appointmentId:'',items:[],coupon:null,couponCode:''};
     const clients=rows('clients').filter(x=>x.active!==false),professionals=rows('professionals').filter(x=>x.active!==false),appointments=rows('appointments').filter(x=>!['cancelled','canceled','cancelado','no_show'].includes(String(x.status||'').toLowerCase()));
+    const agendaName=a=>{const m=/nome=([^\s\]]+)/.exec(String(a.notes||''));try{return m?decodeURIComponent(m[1]):null;}catch(_){return m?m[1]:null;}};
+    const agendaClients=appointments.filter(a=>!a.client_id&&agendaName(a)).map(a=>({id:'agenda:'+a.id,name:agendaName(a)+' (agenda '+new Date(a.starts_at).toLocaleDateString('pt-BR')+')'}));
+    const allClients=[...clients,...agendaClients.filter((x,i,arr)=>arr.findIndex(y=>y.name===x.name)===i)];
     const sum=totals(d);
-    const appointmentOptions=appointments.map(a=>{const c=clients.find(x=>x.id===a.client_id),p=professionals.find(x=>x.id===a.professional_id);return '<option value="'+esc(a.id)+'" data-client="'+esc(a.client_id||'')+'" data-professional="'+esc(a.professional_id||'')+'" '+(d.appointmentId===a.id?'selected':'')+'>'+esc((c?.name||'Cliente')+' · '+(p?.name||'Profissional')+' · '+new Date(a.starts_at).toLocaleString('pt-BR'))+'</option>';}).join('');
+    const appointmentOptions=appointments.map(a=>{const c=clients.find(x=>x.id===a.client_id),p=professionals.find(x=>x.id===a.professional_id);return '<option value="'+esc(a.id)+'" data-client="'+esc(a.client_id||('agenda:'+a.id))+'" data-professional="'+esc(a.professional_id||'')+'" '+(d.appointmentId===a.id?'selected':'')+'>'+esc((c?.name||agendaName(a)||'Cliente')+' · '+(p?.name||'Profissional a definir')+' · '+new Date(a.starts_at).toLocaleString('pt-BR'))+'</option>';}).join('');
     const itemRows=d.items.map((i,n)=>'<div class="row" style="padding:8px 0;border-bottom:1px solid #eee"><span>'+esc(i.description)+'<small style="display:block">'+esc(i.quantity)+' × '+money(i.unit_price)+'</small></span><b>'+money(i.total)+'</b><button type="button" class="btn" data-eddu-command-action="remove-item" data-item-index="'+n+'">Remover</button></div>').join('');
     return '<div class="eddu-command-shell eddu-command-form"'+(window.__EDDU_COMMAND_LOADING?' aria-busy="true" style="pointer-events:none;opacity:.65"':'')+'><h2>'+(d.id?'Editar comanda':'Lançar nova comanda')+'</h2><p class="sub">Selecione o cliente e profissional e adicione quantos serviços e produtos forem necessários.</p>'+(window.__EDDU_COMMAND_LOADING?'<p role="status" class="sub">Carregando cadastros do Neon...</p>':'')+'<div id="edduCommandError" role="alert" style="display:none;color:#b42318;margin:10px 0"></div>'+
        '<p class="eddu-command-section">1 · Cliente</p><label>Vincular agendamento (opcional)</label><select id="edduCommandAppointment"><option value="">Sem agendamento</option>'+appointmentOptions+'</select>'+
-      '<label>Cliente *</label><select id="edduCommandClient">'+options(clients,'Selecione o cliente',d.clientId)+'</select>'+
+      '<label>Cliente *</label><select id="edduCommandClient">'+options(allClients,'Selecione o cliente',d.clientId)+'</select>'+
       '<label>Profissional *</label><select id="edduCommandProfessional">'+options(professionals,'Selecione o profissional',d.professionalId)+'</select>'+
        '<p class="eddu-command-section">2 · Itens</p><div class="card"><b>Serviços e produtos</b><label>Adicionar item</label><select id="edduCommandItem"><option value="">Selecione serviço ou produto</option>'+itemOptions()+'</select><div class="row"><div style="flex:1"><label>Quantidade</label><input id="edduCommandQty" type="number" min="1" step="1" value="1"></div><div style="flex:1;align-self:end"><button type="button" class="btn primary full" data-eddu-command-action="add-draft-item">＋ Adicionar item</button></div></div>'+
       (itemRows||'<p class="sub">Nenhum serviço ou produto adicionado.</p>')+'</div>'+
@@ -240,9 +243,20 @@
   async function saveDraft(){
     const d=window.__EDDU_COMMAND_DRAFT;if(!d)throw new Error('Rascunho da comanda não encontrado.');
     d.clientId=$('edduCommandClient')?.value||d.clientId;d.professionalId=$('edduCommandProfessional')?.value||d.professionalId;d.appointmentId=$('edduCommandAppointment')?.value||null;
-    if(!UUID.test(d.clientId)||!UUID.test(d.professionalId))throw new Error('Selecione cliente e profissional cadastrados no Neon.');
+    if(!UUID.test(d.professionalId))throw new Error('Selecione o profissional cadastrado no Neon.');
     if(!d.items.length)throw new Error('Adicione pelo menos um serviço ou produto.');
     const db=await api(),professional=rows('professionals').find(x=>x.id===d.professionalId);
+    if(String(d.clientId||'').startsWith('agenda:')){
+      const apptId=d.clientId.slice(7);const appt=rows('appointments').find(x=>x.id===apptId);
+      const m=/nome=([^\s\]]+)/.exec(String(appt?.notes||''));let name='';try{name=m?decodeURIComponent(m[1]):'';}catch(_){name=m?m[1]:'';}
+      if(!name)throw new Error('Cliente da agenda sem nome no evento. Complete na fila de aprovações.');
+      let client=rows('clients').find(x=>String(x.name||'').toLowerCase()===name.toLowerCase());
+      if(!client){client=await db.insert('clients',{name,active:true});}
+      if(!client?.id)throw new Error('Neon não confirmou o cadastro da cliente da agenda.');
+      d.clientId=client.id;if(!d.appointmentId)d.appointmentId=apptId;
+      try{await db.update('appointments',apptId,{client_id:client.id});}catch(_){}
+    }
+    if(!UUID.test(d.clientId))throw new Error('Selecione cliente cadastrado ou da agenda.');
     if(!d.id&&d.appointmentId){const linked=rows('commands').find(c=>c.appointment_id===d.appointmentId&&!terminal.includes(String(c.status||'').toLowerCase()));if(linked)d.id=linked.id;}
     const previousCommand=d.id?rows('commands').find(c=>c.id===d.id):null;
     const previousItems=d.id?rows('commandItems').filter(i=>i.command_id===d.id):[];

@@ -32,7 +32,7 @@ async function staffUser(sql, auth) {
 
 async function appointmentsBetween(sql, start, end) {
   return sql`
-    SELECT a.id, a.starts_at, a.ends_at, a.status, c.name AS client_name, p.name AS professional_name,
+    SELECT a.id, a.starts_at, a.ends_at, a.status, a.notes, c.name AS client_name, p.name AS professional_name,
       COALESCE((SELECT string_agg(s.name, ' + ' ORDER BY s.name) FROM public.appointment_services aps JOIN public.services s ON s.id = aps.service_id WHERE aps.appointment_id = a.id), '') AS services,
       EXISTS (SELECT 1 FROM public.anamneses an WHERE an.client_id = a.client_id) AS has_anamnesis,
       (SELECT t.status FROM public.terms t WHERE t.client_id = a.client_id ORDER BY t.created_at DESC LIMIT 1) AS term_status,
@@ -116,15 +116,22 @@ async function buildContext(sql, department, question) {
     }
   }
 
-  return formatContext({
+  const enrich = rows => rows.map(a => {
+    const notes = String(a.notes || '');
+    const field = k => { const m = new RegExp(k + '=([^\\s\\]]+)').exec(notes); try { return m ? decodeURIComponent(m[1]) : null; } catch { return m ? m[1] : null; } };
+    return { ...a, client_name: a.client_name || field('nome'), services: a.services || field('servico') || '',
+      professional_name: a.professional_name || field('profissional') };
+  });
+  const todayAppts = enrich(appointments), tomorrowAppts = enrich(tomorrow);
+  return { context: formatContext({
     label: b.label, todayISO: b.todayISO,
-    appointments, tomorrow, weekCount: week[0]?.n,
+    appointments: todayAppts, tomorrow: tomorrowAppts, weekCount: week[0]?.n,
     payables, payableTotal: payableTotal[0], overdue: overdue[0],
     receivables, receivableTotal: receivableTotal[0],
     month, byCategory, openCommands: openCommands[0],
     clients, inactiveClients, services,
     risk: { needed, rows: riskRows }
-  });
+  }), todayAppts };
 }
 
 export async function onRequestPost({ request, env }) {
@@ -146,7 +153,7 @@ export async function onRequestPost({ request, env }) {
   if (!env.AI) return json({ ok: false, error: 'AI_NOT_CONFIGURED', detail: 'O vínculo de Workers AI ainda não foi ligado no painel da Cloudflare (Pages → ed-du-terapia-da-beleza → Settings → Functions → Bindings → Workers AI, variável AI).' }, 503);
   let context;
   try {
-    context = await buildContext(sql, department, question);
+    const built = await buildContext(sql, department, question); context = built.context; var todayAppts = built.todayAppts;
   } catch (error) {
     console.error('EDDU_ASSISTANT_CONTEXT_ERROR', String(error?.message || error));
     return json({ ok: false, error: 'CONTEXT_FAILED', detail: 'Não consegui ler os dados do salão no Neon: ' + sanitizeDetail(error?.message || error) }, 502);
@@ -177,5 +184,17 @@ export async function onRequestPost({ request, env }) {
     const classified = classifyAiError(lastError?.message || lastError || 'sem resposta');
     return json({ ok: false, error: classified.code, detail: classified.detail }, classified.status);
   }
-  return json({ ok: true, department, routed: requested === 'auto', answer: finalAnswer(department, answer), model: usedModel });
+  let final = finalAnswer(department, answer);
+  // Trava factual: pergunta de agenda de hoje nunca contradiz a fila/agenda.
+  if (/hoje|quem vem|agenda|atendimento|cliente/i.test(question) && Array.isArray(todayAppts) && todayAppts.length) {
+    const list = todayAppts.map(a => {
+      const t = new Date(a.starts_at).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' });
+      const st = String(a.status || '').toLowerCase() === 'requested' ? 'aguardando aprovação' : a.status;
+      return t + ' ' + (a.client_name || 'cliente') + (a.services ? ' — ' + a.services : '') + ' (' + st + ')';
+    }).join('; ');
+    if (/nenhum|não há|nao ha|sem cliente|sem atendimento/i.test(final) || !todayAppts.some(a => a.client_name && final.includes(String(a.client_name).split(' ')[0]))) {
+      final = 'Hoje na agenda/fila: ' + list + '. ' + final.replace(/[^.]*nenhum[^.]*\./i, '').trim();
+    }
+  }
+  return json({ ok: true, department, routed: requested === 'auto', answer: final, model: usedModel });
 }

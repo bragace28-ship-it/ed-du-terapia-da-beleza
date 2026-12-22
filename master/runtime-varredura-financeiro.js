@@ -58,8 +58,11 @@
     data = data || {};
     var list = function (key) { return Array.isArray(data[key]) ? data[key] : []; };
     var inMonth = function (value) { return monthKeyOf(value) === month; };
+    var isHistorical = function (p) { return (p.metadata && p.metadata.kind === 'historical_consolidated') || p.gateway === 'historico' || String(p.idempotency_key || '').indexOf('historical-command:') === 0; };
+    var historicoTotal = round2(list('payments').filter(function (p) { return isPaidStatus(p.status) && isHistorical(p); })
+      .reduce(function (sum, p) { return sum + Number(p.amount || 0); }, 0));
     var paymentsPaid = list('payments').filter(function (p) {
-      return isPaidStatus(p.status) && inMonth(p.paid_at || p.updated_at || p.created_at);
+      return isPaidStatus(p.status) && !isHistorical(p) && inMonth(p.paid_at || p.updated_at || p.created_at);
     });
     var received = round2(paymentsPaid.reduce(function (sum, p) {
       var settled = p.metadata && p.metadata.manualConfirmation && p.metadata.manualConfirmation.settledAmount;
@@ -67,6 +70,7 @@
     }, 0));
     var commandsPaid = list('commands').filter(function (c) {
       return String(c.status || '').toLowerCase() === 'paid' &&
+        String(c.discount_reason || '').indexOf('historico') < 0 &&
         inMonth(c.closed_at || c.paid_at || c.updated_at || c.created_at);
     });
     var grossSales = 0, discounts = 0, netSales = 0;
@@ -120,7 +124,7 @@
     var cpv = round2(commissionsPaid + itemCost);
     return {
       month: month,
-      received: received,
+      received: received, historicoTotal: historicoTotal,
       paymentsCount: paymentsPaid.length,
       attendances: commandsPaid.length,
       grossSales: round2(grossSales), discounts: round2(discounts), netSales: round2(netSales),
@@ -702,11 +706,11 @@
       '<div class="list">' + (list.length ? list.map(function (s) {
         var base = Number(s.price_base != null ? s.price_base : s.price || 0);
         var longPrice = Number(s.price_long != null ? s.price_long : base);
-        return '<div class="item"><div><b>' + esc(s.name) + '</b>' +
+        return '<div class="item" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;min-width:0"><div style="flex:1 1 180px;min-width:0"><b>' + esc(s.name) + '</b>' +
           '<div class="muted">Base/Curto-Médio: ' + money(base) + ' · Longo: ' + money(longPrice) +
           ' · ' + Number(s.duration_minutes || 60) + ' min</div></div>' +
-          '<div style="text-align:right"><b>' + money(base) + '</b><br>' +
-          '<button class="btn" style="margin-top:6px" onclick="v16EditService(\'' + esc(s.id) + '\')">Editar</button></div></div>';
+          '<div style="text-align:right;flex:0 0 auto"><b style="white-space:nowrap">' + money(base) + '</b><br>' +
+          '<button class="btn" style="margin-top:6px;min-height:42px;min-width:96px" onclick="v16EditService(\'' + esc(s.id) + '\')">Editar</button></div></div>';
       }).join('') : '<div class="card"><b>Nenhum serviço cadastrado no Neon.</b><p class="note">Crie o primeiro serviço abaixo — nenhuma tabela fixa é exibida.</p></div>') + '</div>' +
       '<div class="actions"><button class="btn primary" onclick="v16NewService()">＋ Criar novo serviço</button>' +
       '<button class="btn" onclick="openSheet(\'settings\')">← Configurações</button></div></div>';

@@ -51,20 +51,15 @@ check('Manual nunca cobrável automático', GATEWAY_RATES_REGISTRY.filter(e => e
 // ---------- Matemática conhecida ----------
 // R$ 100 cartão 1x: operativas online 2,99% => líquido R$ 97,01 no topo.
 const sim100 = simulationOptions(100, 'card', 1);
-check('Simulação R$100 1x: maior líquido R$ 97,01', sim100.ranked[0]?.net_amount === 97.01);
+check('Simulação R$100 1x: maior líquido NuTap R$ 96,91', sim100.ranked[0]?.net_amount === 96.91);
 check('Simulação R$100 1x: ordenado por líquido desc', sim100.ranked.every((x, i, a) => i === 0 || a[i - 1].net_amount >= x.net_amount));
 check('Simulação R$100 1x: NuTap 3,09% líquido R$ 96,91', sim100.ranked.some(x => x.id === 'nubank-nutap-credit-1' && x.net_amount === 96.91));
 check('Simulação R$100 1x: Link Nubank 3,99% líquido R$ 96,01', sim100.ranked.some(x => x.id === 'nubank-link-credit-1' && x.net_amount === 96.01));
-check('Simulação R$100 1x: Stripe consolidada 3,99% só como pendente', sim100.pending.some(x => x.id === 'stripe-checkout-credit-1-consolidada') && !sim100.ranked.some(x => x.id === 'stripe-checkout-credit-1-consolidada'));
+check('Simulação R$100 1x: Stripe fora (só PagBank/Nubank/PicPay)', ![...sim100.ranked,...sim100.pending].some(x => x.gateway === 'Stripe' || x.gateway === 'Asaas'));
 // Tabela 1x exata conferida contra o cadastro (reverificação 14/12: a tela
 // deve mostrar exatamente estes percentuais/líquidos, sem acréscimo oculto).
 check('Simulação R$100 1x: tabela exata do cadastro (id, %, líquido)',
   eq(sim100.ranked.map(x => [x.id, x.percent, x.net_amount]), [
-    ['pagbank-checkout-credit-1-operativa', 2.99, 97.01],
-    ['pagbank-tap-credit-1', 2.99, 97.01],
-    ['asaas-tap-credit-1', 2.99, 97.01],
-    ['asaas-checkout-credit-1-operativa', 2.99, 97.01],
-    ['stripe-checkout-credit-1-operativa', 2.99, 97.01],
     ['nubank-nutap-credit-1', 3.09, 96.91],
     ['nubank-link-credit-1', 3.99, 96.01]
   ]));
@@ -80,16 +75,16 @@ check('Simulação 10x: nenhum online ranqueado (sem taxa online 10x verificada)
 const simPix = simulationOptions(250, 'pix', 1);
 check('Simulação Pix: Nubank 0% líquido integral no topo', simPix.ranked[0]?.gateway === 'Nubank' && simPix.ranked[0]?.net_amount === 250);
 check('Simulação Pix: Asaas ausente', ![...simPix.ranked, ...simPix.pending].some(x => x.gateway === 'Asaas'));
-check('Simulação Pix: PagBank checkout operativo 0,99% líquido R$ 247,52', simPix.ranked.some(x => x.id === 'pagbank-checkout-pix-operativa' && x.net_amount === 247.52));
+check('Simulação Pix: sem checkout PagBank/Stripe/Asaas', ![...simPix.ranked,...simPix.pending].some(x => x.modality === 'checkout'));
 // Faixas e acréscimo: pendentes, sem líquido inventado.
 const sim4 = simulationOptions(500, 'card', 4);
-check('Tap On 4x (faixa 4,98–7,80) pendente sem líquido', sim4.pending.some(x => x.id === 'pagbank-tap-credit-2-6' && x.net_amount === null) && !sim4.ranked.some(x => x.id === 'pagbank-tap-credit-2-6'));
+check('PagBank Tap fora da simulação (só maquininha)', ![...sim4.ranked,...sim4.pending].some(x => x.gateway === 'PagBank' && x.modality === 'tap'));
 check('Maquininha Visa 4x (2,09% + 1,69%/mês) pendente sem líquido inventado', sim4.pending.some(x => x.id === 'pagbank-maquininha-credit-visa-2-6' && x.net_amount === null));
-check('Asaas Tap 4x (faixa 3,49%) pendente, fora do ranking e sem líquido', sim4.pending.some(x => x.id === 'asaas-tap-credit-2-6' && x.net_amount === null && x.status === 'pendente') && !sim4.ranked.some(x => x.id === 'asaas-tap-credit-2-6'));
+check('Asaas fora da simulação', ![...sim4.ranked,...sim4.pending].some(x => x.gateway === 'Asaas'));
 // Conferência 13/12: faixa não coroa — 10x completo, NuTap vence com R$ 3.344,16.
 const conf10 = simulationOptions(3759.60, 'card', 10);
 check('Conferência 10x completo: NuTap coroa com líquido R$ 3.344,16', conf10.ranked[0]?.id === 'nubank-nutap-credit-10' && conf10.ranked[0]?.net_amount === 3344.16);
-check('Conferência 10x completo: Asaas Tap faixa pendente (não R$ 3.609,59 no ranking)', conf10.pending.some(x => x.id === 'asaas-tap-credit-7-12') && !conf10.ranked.some(x => x.gateway === 'Asaas'));
+check('Conferência 10x completo: só 3 bancos', [...conf10.ranked,...conf10.pending].every(x => ['PagBank','Nubank','PicPay'].includes(x.gateway)));
 check('Conferência NuTap completo 1x/6x/12x líquidos', [1,6,12].every(n => simulationOptions(3759.60,'card',n).ranked.find(x=>x.id==='nubank-nutap-credit-'+n)?.net_amount === {1:3643.43,6:3451.69,12:3294.16}[n]));
 check('Conferência Link completo 10x líquido R$ 3.196,04', simulationOptions(3759.60,'card',10).ranked.find(x=>x.id==='nubank-link-credit-10')?.net_amount === 3196.04);
 check('Conferência NuTap intermediário 10x R$ 3.014,96 / inicial 10x R$ 1.369,39',
@@ -115,9 +110,8 @@ check('Front: views.gatewayRanking registrada (sem valores fictícios)', typeof 
   && !sandbox.window.views.gatewayRanking().includes('115,80'));
 // Rótulos da tela = cadastro, sem acréscimo escondido (reverificação 14/12).
 const frontLabel = id => front.percentLabel(front.registry.find(e => e.id === id));
-check('Front: rótulos 1x Asaas Tap/NuTap/Link = 2,99%/3,09%/3,99%',
-  frontLabel('asaas-tap-credit-1') === '2,99%'
-  && frontLabel('nubank-nutap-credit-1') === '3,09%'
+check('Front: rótulos 1x NuTap/Link = 3,09%/3,99%',
+  frontLabel('nubank-nutap-credit-1') === '3,09%'
   && frontLabel('nubank-link-credit-1') === '3,99%');
 
 console.log(`\nSmoke taxas: ${pass} ok, ${fail} falhas`);
