@@ -105,4 +105,39 @@ data2.financialTransactions[0].metadata.invoice_match_confirmed = true;
 const m3 = buildModel(data2, { today: '2026-12-23' });
 ok(m3.reais[0].missing === 600, 'confirmado abate uma vez só');
 
+/* ===== Testes A–G da reconstrução financeira ===== */
+// A: fatura é UMA obrigação; itens são detalhe, nunca contas separadas.
+const dataA = { payables: [1, 2, 3].map(i => ({
+    id: 'item' + i, description: 'Compra ' + i, supplier: 'Loja', amount: 100 * i, paid_amount: 0,
+    due_at: '2026-12-20', status: 'Aberta', card_invoice: true,
+    metadata: { kind: 'invoice_purchase', invoice_key: 'inv-a', card_name: 'PicPay' } })),
+  cardInvoices: [{ id: 'inv-a-id', card_name: 'PicPay', amount: 600, due_at: '2026-12-20',
+    status: 'Analisada', metadata: { invoice_key: 'inv-a',
+      breakdown: { previous_balance: 150, charges: { juros: 42.10, iof: 3.20, multa: 12 } } } }],
+  financialTransactions: [] };
+const mA = buildModel(dataA, { today: '2026-12-23' });
+ok(mA.reais.length === 1 && mA.reais[0].total === 600, 'A: fatura uma só, total oficial');
+// B: parcial provável não abate; confirmado abate sem duplicar (acima, m2/m3).
+ok(m2.reais[0].probablePaid === 400 && m3.reais[0].missing === 600, 'B: conciliação parcial provável × confirmado');
+// C: quitada com pagamentos registrados soma o total, saldo zero.
+ok(m.historico.find(x => x.label === 'Fatura PicPay').paid === 3973.48, 'C: pagamentos parciais quitam, saldo zero');
+// D: a confirmar fora da falta.
+ok(m.totals.faltaReal === 200 && m.totals.aConfirmarCount === 4, 'D: a confirmar fora da falta real');
+// E: desativada no histórico com motivo e não volta como provável.
+ok(!m.provaveis.some(g => /picpay/i.test(g.key)) &&
+  m.historico.some(x => x.kind === 'desativada'), 'E: falsa desativada guardada, sem apagar, não volta');
+// F: juros/custo do crédito só com fonte; saldo anterior sinalizado.
+ok(mA.reais[0].creditCost === 57.30 && mA.reais[0].previousBalance === 150,
+  'F: custo do crédito da fatura (juros+IOF+multa) e saldo anterior');
+ok(/Custo do crédito nesta fatura/.test(mA.reais[0].evidence) &&
+  /rotativo/.test(mA.reais[0].evidence), 'F: evidência de juros e rotativo na linha');
+ok(/não informado na fatura — não inventado/.test(
+  m.aConfirmar.find(x => x.label === 'Fatura Digio').evidence), 'F: sem fonte, custo não é inventado');
+// G: inteligência rastreável + compromisso futuro separado + ordem.
+ok(mA.insights.some(i => /vencida com falta/.test(i.text)), 'G: alerta de fatura vencida e risco de juros');
+ok(m.insights.some(i => /a confirmar somando/.test(i.text)), 'G: leitura dos a confirmar');
+ok(/Rastreio: fatura picpay-2026-12/.test(
+  m.historico.find(x => x.label === 'Fatura PicPay').trace), 'G: rastreio da fatura e pagamentos');
+ok(renderHtml(mA).includes('Leitura do sistema'), 'G: leitura do sistema na tela');
+
 console.log('\nSMOKE CONTAS A PAGAR REAL: PASS (' + n + ')');

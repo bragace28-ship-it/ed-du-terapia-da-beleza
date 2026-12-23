@@ -154,6 +154,7 @@
           match.evidenceNote = m.evidence_note || null;
           match.recordedPaid = round2(m.paid_total);
           match.recordedPayments = arr(m.payments);
+          match.breakdown = m.breakdown && typeof m.breakdown === 'object' ? m.breakdown : null;
           if (!match.invoiceId) match.invoiceId = inv.id;
           if (!match.invoiceKey) match.invoiceKey = m.invoice_key || null;
         } else {
@@ -164,7 +165,8 @@
             invoiceTotal: round2(inv.amount), filename: m.filename || null,
             confirmationState: m.confirmation_state || null,
             sourceNote: m.source_note || null, evidenceNote: m.evidence_note || null,
-            recordedPaid: round2(m.paid_total), recordedPayments: arr(m.payments)
+            recordedPaid: round2(m.paid_total), recordedPayments: arr(m.payments),
+            breakdown: m.breakdown && typeof m.breakdown === 'object' ? m.breakdown : null
           };
           order.push(g2);
         }
@@ -208,14 +210,30 @@
       var paidConfirmed = round2(Math.max(g.itemsPaid, g.confirmedStatementPaid, g.recordedPaid || 0));
       var missing = round2(Math.max(0, g.total - paidConfirmed));
       var probableTotal = round2(g.probable.reduce(function (s, p) { return s + p.amount; }, 0));
+      var bd = g.breakdown || {};
+      var charges = bd.charges && typeof bd.charges === 'object' ? bd.charges : {};
+      var creditCost = bd.charges_total != null ? round2(bd.charges_total)
+        : round2((Number(charges.juros) || 0) + (Number(charges.iof) || 0) +
+            (Number(charges.multa) || 0) + (Number(charges.outros) || 0));
+      var hasCreditCost = bd.charges_total != null || Object.keys(charges).length > 0;
       var ob = {
         id: g.invoiceId, invoiceKey: g.invoiceKey,
+        creditCost: hasCreditCost ? creditCost : null,
+        previousBalance: bd.previous_balance != null ? round2(bd.previous_balance) : null,
+        trace: 'Rastreio: fatura ' + (g.invoiceKey || g.invoiceId || g.cardName) +
+          (g.recordedPayments && g.recordedPayments.length
+            ? ' · ' + g.recordedPayments.length + ' pagamento(s) registrado(s)' : '') +
+          (g.items ? ' · ' + g.items + ' item(ns) de detalhe, sem virar conta separada' : ''),
         label: 'Fatura ' + g.cardName, due: g.due, total: g.total,
         paid: paidConfirmed, missing: missing, kind: 'fatura',
         source: g.sourceNote || (g.invoiceTotal != null
           ? 'Fatura fechada' + (g.filename ? ' · ' + g.filename : '') + (g.items ? ' · ' + g.items + ' item(ns) no detalhe' : '')
           : 'Soma dos itens importados (' + g.items + ') — fatura oficial não localizada, conferir'),
         evidence: (g.evidenceNote ? g.evidenceNote + ' ' : '') +
+          (hasCreditCost ? 'Custo do crédito nesta fatura (juros/IOF/multa da própria fatura): ' +
+            money(creditCost) + '. ' : 'Custo do crédito: não informado na fatura — não inventado. ') +
+          (bd.previous_balance != null && round2(bd.previous_balance) > 0
+            ? 'Saldo anterior não pago: ' + money(bd.previous_balance) + ' (sinal de rotativo). ' : '') +
           'Pago confirmado: ' + (g.recordedPayments && g.recordedPayments.length
             ? g.recordedPayments.map(function (p) { return fmtDay(p.date) + ' ' + money(p.amount); }).join(' · ')
             : g.confirmedStatementPaid > 0 ? 'extrato ligado a esta fatura' :
@@ -309,7 +327,37 @@
     historico.sort(function (a, b) { return String(b.due || '').localeCompare(String(a.due || '')); });
 
     var sumMissing = function (list) { return round2(list.reduce(function (s, x) { return s + x.missing; }, 0)); };
+    /* Inteligência: leitura rastreável, sem valor inventado. */
+    var insights = [];
+    reais.filter(function (x) { return x.kind === 'fatura' && x.due && x.due < today && x.missing > 0.005; })
+      .forEach(function (x) {
+        insights.push({ level: 'alerta', text: x.label + ' vencida com falta de ' + money(x.missing) +
+          ': pagamento parcial/atrasado costuma gerar juros e IOF na próxima fatura — o valor só entra quando a fatura trouxer.' });
+      });
+    var probableTotal = round2(reais.concat(aConfirmar).reduce(function (sum, x) {
+      return sum + (x.probablePaid || 0); }, 0));
+    if (probableTotal > 0)
+      insights.push({ level: 'confirmar', text: money(probableTotal) +
+        ' de pagamento provável no extrato aguardando sua confirmação — ainda não abatido de nenhuma falta.' });
+    if (aConfirmar.length)
+      insights.push({ level: 'confirmar', text: aConfirmar.length + ' item(ns) a confirmar somando ' +
+        money(sumMissing(aConfirmar)) + ', fora da falta de verdade até você decidir.' });
+    var creditKnown = reais.concat(aConfirmar, historico).filter(function (x) { return x.creditCost != null; });
+    if (creditKnown.length)
+      insights.push({ level: 'custo', text: 'Custo do crédito conhecido nas faturas com fonte: ' +
+        money(round2(creditKnown.reduce(function (sum, x) { return sum + x.creditCost; }, 0))) +
+        ' (juros/IOF/multa lidos da própria fatura).' });
+    reais.concat(aConfirmar).filter(function (x) { return x.previousBalance > 0; })
+      .forEach(function (x) {
+        insights.push({ level: 'alerta', text: x.label + ' trouxe saldo anterior de ' +
+          money(x.previousBalance) + ': parte da fatura passada ficou em aberto e tende a custar juros.' });
+      });
+    if (futuras.length)
+      insights.push({ level: 'futuro', text: 'Compromisso futuro em parcelas: ' +
+        money(round2(futuras.reduce(function (sum, x) { return sum + x.total; }, 0))) +
+        ', separado da falta de hoje; só vira falta quando cada fatura fechar.' });
     return {
+      insights: insights,
       today: today,
       reais: reais,
       aConfirmar: aConfirmar,
@@ -375,7 +423,8 @@
       '<strong>' + (x.kind.indexOf('a-confirmar') >= 0 ? 'valor ' : 'falta ') + money(x.missing) + '</strong></div>' +
       '<span class="ev">Vence ' + fmtDay(x.due) + ' · total ' + money(x.total) +
       ' · já pago ' + money(x.paid) + ' · falta ' + money(x.missing) + '<br>' +
-      'Origem: ' + esc(x.source) + '<br>' + esc(x.evidence) + '</span>';
+      'Origem: ' + esc(x.source) + '<br>' + esc(x.evidence) +
+      (x.trace ? '<br>' + esc(x.trace) : '') + '</span>';
     if (x.probablePaid > 0) {
       html += '<div class="prob">Pagamento provável no extrato: ' + money(x.probablePaid) +
         ' — ainda NÃO abatido. Se confirmar, a falta cai para ' +
@@ -425,6 +474,12 @@
       '<b>' + money(t.faltaReal) + '</b>' +
       '<span>' + (t.vencidaReal > 0 ? money(t.vencidaReal) + ' já vencido · ' : 'Nada vencido · ') +
       model.reais.length + ' conta(s), por vencimento</span></div>' +
+      (model.insights && model.insights.length
+        ? section('Leitura do sistema', 'Só com evidência da fatura/extrato — nenhum valor inventado.',
+            model.insights.map(function (i) {
+              return '<div class="item"><span class="ev">' + esc(i.text) + '</span></div>';
+            }).join(''))
+        : '') +
       section('Por vencimento — falta de verdade', '', listOr(model.reais, 'Nenhuma obrigação real em aberto.')) +
       '<div class="actions"><button type="button" class="primary" data-cpr-action="new-manual">＋ Nova conta manual</button>' +
       '<button type="button" data-cpr-action="new-invoice">💳 Lançar fatura de cartão</button></div>' +
