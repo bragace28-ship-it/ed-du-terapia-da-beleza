@@ -155,7 +155,7 @@ check('taxonomia pessoal: terapia/academia/pet', eq(proprio.by_scope.pessoal,780
 check('fixa compartilhada = Híbrida (check do Neon)', payableClassification({shared:true,category:'Luz'})==='Híbrida');
 check('fixa pessoal = Casa', payableClassification({category:'Terapia (pessoal)'})==='Casa');
 check('fixa salão = Salão', payableClassification({category:'Aluguel'})==='Salão');
-check('validate preserva shared', validateFixedBillConfirm({confirm:true,bills:[{key:'luz-enel',name:'Luz',category:'Luz',shared:true,expected_amount:200,due_day:10}]})[0].shared===true);
+check('validate preserva shared', validateFixedBillConfirm({confirm:true,bills:[{key:'luz-enel',name:'Luz',category:'Luz',shared:true,expected_amount:200,due_day:10,history:[{month:'2026-09',total:213.58},{month:'2026-10',total:220}]}]})[0].shared===true);
 const apiSrc=await readFile(new URL('../functions/api/bank-reconciliation.js',import.meta.url),'utf8');
 check('API corrige type_check p/ bank_statement', apiSrc.includes('ensureBankStatementType')&&apiSrc.includes("'bank_statement']"));
 check('API não insere classification despesa em payables', !apiSrc.includes("::jsonb,'despesa',0"));

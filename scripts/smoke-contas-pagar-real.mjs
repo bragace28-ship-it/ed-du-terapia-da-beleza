@@ -1,9 +1,10 @@
 /* Smoke Contas a Pagar REAL (23/12/2026): falta só obrigação com
    fonte; provável/a confirmar fora; desativada no histórico. */
 import assert from 'node:assert';
-import { createRequire } from 'node:module';
-const require = createRequire(import.meta.url);
-const { buildModel, renderHtml } = require('../master/runtime-contas-pagar-real.js');
+import { readFileSync } from 'node:fs';
+// Runtime é script clássico do navegador: carrega como os outros smokes.
+eval(readFileSync(new URL('../master/runtime-contas-pagar-real.js', import.meta.url), 'utf8'));
+const { buildModel, renderHtml } = globalThis.EDDU_CONTAS_PAGAR_REAL;
 
 let n = 0;
 const ok = (cond, msg) => { assert.ok(cond, msg); n++; console.log('PASS', msg); };
