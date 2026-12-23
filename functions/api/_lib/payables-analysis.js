@@ -41,13 +41,17 @@ export function computePayablesAnalysis(rows, referenceIso) {
         due_at: isoDay(r.due_at),
         card_invoice: r.card_invoice === true,
         card_name: metadata.card_name ? String(metadata.card_name) : null,
-        projected: metadata.projected === true || metadata.kind === 'installment_projection'
+        projected: metadata.projected === true || metadata.kind === 'installment_projection',
+        /* Falta de verdade: fora previsão de fixa, a confirmar e projeção. */
+        real: !(metadata.projected === true || metadata.kind === 'installment_projection' ||
+          metadata.confirmation_state === 'a_confirmar' ||
+          (metadata.kind === 'fixed_bill' && metadata.confirmation_state !== 'valor_confirmado'))
       };
     });
 
   const currentMonth = monthKey(ref);
   const previousMonth = addMonthsToKey(currentMonth, -1);
-  const inMonth = key => active.filter(r => monthKey(r.due_at) === key);
+  const inMonth = key => active.filter(r => r.real && monthKey(r.due_at) === key);
   const sumRemaining = list => round2(list.reduce((s, r) => s + r.remaining, 0));
   const sumAmount = list => round2(list.reduce((s, r) => s + r.amount, 0));
 
@@ -59,12 +63,13 @@ export function computePayablesAnalysis(rows, referenceIso) {
   const upcoming = {};
   for (const days of [7, 15, 30]) {
     const list = active.filter(r => {
+      if (!r.real) return false;
       const diff = daysBetween(ref, r.due_at);
       return r.remaining > 0 && diff >= 0 && diff <= days;
     });
     upcoming['next_' + days] = { total: sumRemaining(list), count: list.length };
   }
-  const overdue = active.filter(r => r.remaining > 0 && r.due_at < ref);
+  const overdue = active.filter(r => r.real && r.remaining > 0 && r.due_at < ref);
 
   const futureInstallments = [];
   for (let i = 1; i <= 12; i++) {
@@ -110,6 +115,7 @@ export function computePayablesAnalysis(rows, referenceIso) {
     top_expenses: topExpenses,
     by_card: [...byCard.entries()].map(([name, total]) => ({ name, total })).sort((a, b) => b.total - a.total),
     by_category: [...byCategory.entries()].map(([name, total]) => ({ name, total })).sort((a, b) => b.total - a.total),
-    pending_total: sumRemaining(active)
+    pending_total: sumRemaining(active.filter(r => r.real)),
+    falta_real: sumRemaining(active.filter(r => r.real))
   };
 }

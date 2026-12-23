@@ -379,6 +379,8 @@
       if (match) {
         match.invoiceTotal = round2(inv.amount);
         match.invoiceRecord = inv;
+        match.confirmationState = m.confirmation_state || null;
+        match.recordedPaid = round2(m.paid_total);
         if (!match.invoiceId) match.invoiceId = inv.id;
         if (!match.invoiceKey) match.invoiceKey = m.invoice_key || null;
         if (!match.cardLast4) match.cardLast4 = m.card_last4 || null;
@@ -389,6 +391,8 @@
           invoiceId: inv.id, invoiceKey: m.invoice_key || null,
           projected: false, items: [], itemsTotal: 0, itemsPaid: 0,
           invoiceTotal: round2(inv.amount), invoiceRecord: inv,
+          confirmationState: m.confirmation_state || null,
+          recordedPaid: round2(m.paid_total),
           statementPayments: [], statementPaid: 0
         };
         order.push(g2);
@@ -475,6 +479,8 @@
       };
       g.statementPayments.push(record);
       g.statementPaid = round2(g.statementPaid + value);
+      if (chosen.explicit)
+        g.statementPaidConfirmed = round2((g.statementPaidConfirmed || 0) + value);
       e.matchedInvoiceGroupKey = g.key;
       e.matchedInvoiceEvidence = evidence;
     });
@@ -482,12 +488,17 @@
       /* Já pago nas contas da fatura e já pago no extrato podem ser
          o mesmo pagamento registrado dos dois lados: vale o maior,
          nunca a soma dos dois. */
-      g.paidShown = round2(Math.max(g.itemsPaid, g.statementPaid));
+      /* Provável NÃO abate da falta (23/12/2026): só pagamento ligado/
+         confirmado ou registrado na fatura abate. O provável aparece
+         à parte, com a falta que restaria se confirmar. */
+      g.paidShown = round2(Math.max(g.itemsPaid, g.statementPaidConfirmed || 0, g.recordedPaid || 0));
+      g.probablePaid = round2(Math.max(0, g.statementPaid - (g.statementPaidConfirmed || 0)));
       g.missing = round2(Math.max(0, g.total - g.paidShown));
+      g.missingIfProbableConfirmed = round2(Math.max(0, g.missing - g.probablePaid));
       g.overpaid = round2(Math.max(0, g.statementPaid - g.total));
       g.partial = g.paidShown > 0.005 && g.missing > 0.005;
-      g.paidSource = g.statementPaid >= g.itemsPaid && g.statementPaid > 0
-        ? 'extrato' : g.itemsPaid > 0 ? 'contas da fatura' : 'nada pago ainda';
+      g.paidSource = (g.statementPaidConfirmed || 0) > 0 || (g.recordedPaid || 0) > 0
+        ? 'pagamento confirmado' : g.itemsPaid > 0 ? 'contas da fatura' : 'nada pago confirmado ainda';
     });
     return unmatched;
   }
@@ -894,6 +905,10 @@
     /* ----- contas a pagar agora ----- */
     var contaEntries = [];
     arr(d.payables).filter(function (p) {
+      var m = meta(p);
+      /* Previsão de fixa e a confirmar fora da falta de verdade. */
+      if (m.kind === 'fixed_bill' && m.confirmation_state !== 'valor_confirmado') return false;
+      if (m.confirmation_state === 'a_confirmar') return false;
       return String(p.status || '') !== 'Cancelada' && !isInvoicePayable(p);
     }).forEach(function (p) {
       var missing = round2(num(p.amount) - num(p.paid_amount));
@@ -904,9 +919,9 @@
       });
     });
     faturas.forEach(function (g) {
-      if (g.missing <= 0.005 || !g.due) return;
+      if (g.missing <= 0.005 || !g.due || g.projected || g.confirmationState === 'a_confirmar') return;
       contaEntries.push({
-        label: 'Fatura ' + g.cardName + (g.projected ? ' (parcelas projetadas)' : ''),
+        label: 'Fatura ' + g.cardName,
         due: g.due, total: g.total, paid: g.paidShown, missing: g.missing, kind: 'fatura'
       });
     });
@@ -962,6 +977,7 @@
       contas: contas,
       faturas: faturas,
       faturasMes: faturas.filter(function (g) {
+        if (g.confirmationState === 'a_confirmar') return false;
         return g.due && (g.due.slice(0, 7) === month ||
           (g.missing > 0.005 && g.due < month + '-01') ||
           (g.missing > 0.005 && g.due >= today && daysBetween(today, g.due) <= 30));
@@ -994,6 +1010,9 @@
       if (g.labels.length < 3) g.labels.push(label);
     };
     arr(data.payables).filter(function (p) {
+      var m = meta(p);
+      if (m.kind === 'fixed_bill' && m.confirmation_state !== 'valor_confirmado') return false;
+      if (m.confirmation_state === 'a_confirmar') return false;
       return String(p.status || '') !== 'Cancelada' && !isInvoicePayable(p);
     }).forEach(function (p) {
       var paid = round2(p.paid_amount != null ? p.paid_amount : p.total_paid);
@@ -1001,8 +1020,8 @@
         round2(p.amount), paid, round2(Math.max(0, num(p.amount) - paid)));
     });
     faturas.forEach(function (g) {
-      add(g.due, 'Fatura ' + g.cardName + (g.projected ? ' (projeção)' : ''),
-        g.total, g.paidShown, g.missing);
+      if (g.projected || g.confirmationState === 'a_confirmar' || g.missing <= 0.005) return;
+      add(g.due, 'Fatura ' + g.cardName, g.total, g.paidShown, g.missing);
     });
     return Object.keys(byDue).map(function (k) { return byDue[k]; })
       .sort(function (a, b) { return String(a.due).localeCompare(String(b.due)); });
@@ -1135,7 +1154,9 @@
         g.statementPayments.map(function (p) {
           return '<div class="fs-item"><div class="fs-item-top"><b>' + fmtDay(p.date) + ' · ' + esc(p.account) + '</b><strong>' + money(p.amount) + '</strong></div>' +
             '<span class="fs-evidence">' + esc(p.description) + '<br>Por que casou: ' + esc(p.evidence) +
-            ' · <b>' + esc(p.confidence) + '</b></span></div>';
+            ' · <b>' + esc(p.confidence) + '</b>' +
+            (p.confidence.indexOf('a confirmar') >= 0 ? '<br>Ainda NÃO abatido da falta — confirme em Contas a Pagar.' : '') +
+            '</span></div>';
         }).join('')
       : g.itemsPaid > 0
         ? '<p class="fs-note">Já pago registrado nas contas desta fatura: ' + money(g.itemsPaid) +

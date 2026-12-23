@@ -102,7 +102,9 @@ const fixas = detectFixedBills([
   {date:'2026-09-10',description:'VIVO FIBRA',amount:-129.9},
   {date:'2026-10-10',description:'VIVO FIBRA',amount:-129.9},
   {date:'2026-09-05',description:'ENEL DISTRIBUICAO',amount:-213.58},
+  {date:'2026-10-05',description:'ENEL DISTRIBUICAO',amount:-220},
   {date:'2026-09-15',description:'SABESP SAO PAULO',amount:-168.17},
+  {date:'2026-10-15',description:'SABESP SAO PAULO',amount:-170},
   {date:'2026-02-09',description:'CONDOMINIO EDIFICIO ADA',amount:-314.16},
   {date:'2026-06-10',description:'CONDOMINIO EDIFICIO ADA',amount:-314.16},
   {date:'2026-09-08',description:'FACULDADE ANHANGUERA',amount:-499},
@@ -115,7 +117,9 @@ check('fixas: vivo/luz/agua conta unica pede rateio', ['internet-vivo','luz-enel
 check('fixas: condominio e faculdade', !!fixas.find(b=>b.key==='condominio') && !!fixas.find(b=>b.key==='faculdade'));
 let threwFix=false; try{ validateFixedBillConfirm({bills:[{key:'x',expected_amount:10}]}); }catch{ threwFix=true; }
 check('fixas: sem confirmacao nao cadastra', threwFix);
-check('fixas: rateio configuravel validado', validateFixedBillConfirm({confirm:true,bills:[{key:'internet-vivo',expected_amount:129.9,due_day:10,salon_share_pct:60}]})[0].salon_share_pct===60);
+let threwEvidence=false; try{ validateFixedBillConfirm({confirm:true,bills:[{key:'internet-vivo',expected_amount:129.9,history:[{month:'2026-09',total:129.9}]}]}); }catch{ threwEvidence=true; }
+check('fixas: conhecida com 1 mes so nao cadastra (lote falso 22/12)', threwEvidence);
+check('fixas: rateio configuravel validado', validateFixedBillConfirm({confirm:true,bills:[{key:'internet-vivo',expected_amount:129.9,due_day:10,salon_share_pct:60,history:[{month:'2026-09',total:129.9},{month:'2026-10',total:129.9}]}]})[0].salon_share_pct===60);
 
 /* Regressão 21/12/2026 noite: transferência própria não é venda/despesa.
    Tela deu vendas R$125.466,15; conferência provada R$93.756,02. */
@@ -151,7 +155,7 @@ check('taxonomia pessoal: terapia/academia/pet', eq(proprio.by_scope.pessoal,780
 check('fixa compartilhada = Híbrida (check do Neon)', payableClassification({shared:true,category:'Luz'})==='Híbrida');
 check('fixa pessoal = Casa', payableClassification({category:'Terapia (pessoal)'})==='Casa');
 check('fixa salão = Salão', payableClassification({category:'Aluguel'})==='Salão');
-check('validate preserva shared', validateFixedBillConfirm({confirm:true,bills:[{key:'luz-enel',name:'Luz',category:'Luz',shared:true,expected_amount:200,due_day:10}]})[0].shared===true);
+check('validate preserva shared', validateFixedBillConfirm({confirm:true,bills:[{key:'luz-enel',name:'Luz',category:'Luz',shared:true,expected_amount:200,due_day:10,history:[{month:'2026-09',total:213.58},{month:'2026-10',total:220}]}]})[0].shared===true);
 const apiSrc=await readFile(new URL('../functions/api/bank-reconciliation.js',import.meta.url),'utf8');
 check('API corrige type_check p/ bank_statement', apiSrc.includes('ensureBankStatementType')&&apiSrc.includes("'bank_statement']"));
 check('API não insere classification despesa em payables', !apiSrc.includes("::jsonb,'despesa',0"));

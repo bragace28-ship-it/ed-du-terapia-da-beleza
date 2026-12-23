@@ -491,9 +491,9 @@ function fixedBillsSection(h){
   var bills=(h&&h.fixed_bills)||[];
   if(!bills.length)return '';
   return '<h3>📌 Contas fixas detectadas — confirme/ajuste</h3>'
-   +'<p class="sub">O sistema achou estas contas recorrentes nos seus arquivos. Nada é cadastrado sem o seu sim. Conta única de casa + salão: informe o % do salão (sem chutar proporção).</p>'
+   +'<p class="sub">O sistema achou estas contas recorrentes nos seus arquivos. Nada é cadastrado sem o seu sim — marque só as que são fixas de verdade (nascem desmarcadas). Conta única de casa + salão: informe o % do salão (sem chutar proporção).</p>'
    +bills.map(function(b,i){
-     return '<div class="eddu-bank-row"><span><label><input type="checkbox" id="edduFixedInc'+i+'" checked> <b>'+esc(b.name)+'</b></label>'
+     return '<div class="eddu-bank-row"><span><label><input type="checkbox" id="edduFixedInc'+i+'"> <b>'+esc(b.name)+'</b></label>'
       +'<br><small>'+b.months_seen+' mês(es) visto(s) · histórico: '
       +(b.history||[]).map(function(x){return esc(x.month)+' '+money(x.total)+(x.note?' ('+esc(x.note)+')':'');}).join(' · ')
       +'</small></span><span><label>Valor esperado<input id="edduFixedAmt'+i+'" type="number" step="0.01" min="0" value="'+Number(b.expected_amount||0).toFixed(2)+'"></label>'

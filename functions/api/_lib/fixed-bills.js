@@ -42,7 +42,9 @@ export function detectFixedBills(entries=[]){
  const out=[];
  for(const g of groups.values()){
   const months=[...new Set(g.payments.map(p=>p.month))];
-  if(!g.known&&months.length<3)continue;
+  /* Conhecida com 1 mês só não vira candidata: foi assim que o lote
+     de 22/12 criou conta falsa com valor estimado (23/12/2026). */
+  if(months.length<(g.known?2:3))continue;
   g.payments.sort((a,b)=>a.date.localeCompare(b.date));
   const amounts=g.payments.map(p=>p.amount);
   /* Aluguel: esperado é o valor cheio mais alto recorrente (1.850);
@@ -68,10 +70,14 @@ export function validateFixedBillConfirm(body){
   const expected=round2(b.expected_amount),dueDay=Math.min(28,Math.max(1,Number(b.due_day)||10));
   const share=b.salon_share_pct==null||b.salon_share_pct==='' ? null : Number(b.salon_share_pct);
   if(!String(b.key||'').trim()||!(expected>0))throw new Error('Conta fixa sem nome/valor esperado válido.');
+  const history=Array.isArray(b.history)?b.history:[];
+  const known=!String(b.key).startsWith('rec-');
+  if(history.length<(known?2:3))
+    throw new Error('Conta fixa sem evidência suficiente: '+(b.name||b.key)+' precisa de '+(known?2:3)+' meses no extrato para ser cadastrada.');
   if(share!=null&&!(share>=0&&share<=100))throw new Error('Rateio do salão precisa estar entre 0% e 100%.');
   return {key:String(b.key).slice(0,80),name:String(b.name||b.key).slice(0,120),shared:b.shared===true,
     category:String(b.category||'Conta fixa').slice(0,60),expected_amount:expected,due_day:dueDay,
-    salon_share_pct:share,history:Array.isArray(b.history)?b.history.slice(0,24):[]};
+    salon_share_pct:share,history:history.slice(0,24)};
  });
  if(!bills.length)throw new Error('Nenhuma conta fixa selecionada para cadastrar.');
  return bills;
