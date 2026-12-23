@@ -129,6 +129,12 @@
     }).reduce(function (s, c) { return s + num(c.paid_amount); }, 0));
 
     var payablesOpen = arr(d.payables).filter(function (p) {
+      var m = p.metadata || {};
+      /* Previsão/a confirmar/projeção não é conta vencida: alerta só
+         para obrigação de verdade (Contas a Pagar REAL, 23/12/2026). */
+      if (m.kind === 'fixed_bill' && m.confirmation_state !== 'valor_confirmado') return false;
+      if (m.confirmation_state === 'a_confirmar' || m.projected === true ||
+          m.kind === 'installment_projection') return false;
       return String(p.status || '') !== 'Cancelada' && String(p.status || '') !== 'Paga' &&
         num(p.amount) - num(p.paid_amount) > 0.005;
     }).map(function (p) {

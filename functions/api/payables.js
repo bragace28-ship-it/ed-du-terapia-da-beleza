@@ -403,6 +403,177 @@ async function importInvoice(sql, auth, body) {
     document_id: result.document_id, summary
   };
 }
+
+/* ===== Contas a Pagar REAL (23/12/2026) =====
+   Uma fonte só para a tela nova: contas + faturas + extrato (saídas)
+   no mesmo carregamento, sem misturar window.data velho/truncado.
+   Falta de verdade só obrigação com fonte; provável/a confirmar fica
+   fora até Carlos confirmar; desativar guarda histórico, nunca apaga. */
+async function realPayables(sql) {
+  const payables = await sql`
+    SELECT p.*,
+      COALESCE((SELECT SUM(pp.amount) FROM public.payable_payments pp WHERE pp.payable_id=p.id),p.paid_amount,0) AS total_paid
+    FROM public.payables p
+    ORDER BY CASE WHEN p.status='Cancelada' THEN 1 ELSE 0 END, p.due_at ASC NULLS LAST, p.created_at DESC
+    LIMIT 1000`;
+  const cardInvoices = await sql`
+    SELECT * FROM public.card_invoices ORDER BY due_at ASC NULLS LAST, created_at DESC LIMIT 200`;
+  const financialTransactions = await sql`
+    SELECT id,type,direction,description,amount,due_date,paid_at,status,category,metadata
+    FROM public.financial_transactions
+    WHERE type='bank_statement' AND direction='out'
+    ORDER BY paid_at DESC NULLS LAST LIMIT 2000`;
+  const dismissedRows = await sql`
+    SELECT value FROM public.app_settings WHERE key='contas_pagar_dismissed_fixed_keys' LIMIT 1`;
+  const dismissed = new Set(Array.isArray(dismissedRows[0]?.value?.keys) ? dismissedRows[0].value.keys : []);
+  // Fixa desativada não volta como provável detectada no extrato.
+  for (const row of payables) {
+    if (row.status === 'Cancelada' && row.metadata?.kind === 'fixed_bill' && row.metadata?.fixed_key)
+      dismissed.add(row.metadata.fixed_key);
+  }
+  return {
+    payables: payables.map(row => {
+      const paid = Number(row.total_paid ?? row.paid_amount ?? 0);
+      return { ...row, paid_amount: paid, remaining_amount: Math.max(0, Number(row.amount || 0) - paid) };
+    }),
+    cardInvoices,
+    financialTransactions,
+    dismissedKeys: [...dismissed]
+  };
+}
+async function payableConfirm(sql, body) {
+  const id = String(body.id || '');
+  if (!UUID.test(id)) throw new Error('INVALID_PAYABLE_ID');
+  const rows = await sql`
+    UPDATE public.payables SET
+      metadata=COALESCE(metadata,'{}'::jsonb)||jsonb_build_object(
+        'confirmation_state','confirmada','expected',true,'confirmed_at',now()::text),
+      updated_at=now()
+    WHERE id=${id} AND status<>'Cancelada' AND metadata->>'kind'='fixed_bill'
+    RETURNING *`;
+  if (!rows.length) throw new Error('Conta fixa não encontrada para confirmar.');
+  return rows[0];
+}
+async function payableConfirmValue(sql, body) {
+  const id = String(body.id || '');
+  const amount = money(body.amount);
+  if (!UUID.test(id)) throw new Error('INVALID_PAYABLE_ID');
+  if (!(amount > 0) || !Number.isFinite(amount)) throw new Error('Informe o valor real maior que zero.');
+  // Boleto/conta chegou com valor real: a previsão vira obrigação de
+  // verdade (falta), sem criar conta nova nem duplicar.
+  const rows = await sql`
+    UPDATE public.payables SET amount=${amount},
+      status=CASE WHEN paid_amount>=${amount} THEN 'Paga' ELSE 'Aberta' END,
+      metadata=COALESCE(metadata,'{}'::jsonb)||jsonb_build_object(
+        'confirmation_state','valor_confirmado','expected',false,
+        'source_note','Valor real confirmado por Carlos (boleto/conta chegou)',
+        'value_confirmed_at',now()::text),
+      updated_at=now()
+    WHERE id=${id} AND status<>'Cancelada' AND paid_amount<=${amount}
+    RETURNING *`;
+  if (!rows.length) throw new Error('Conta não encontrada ou valor abaixo do já pago.');
+  return rows[0];
+}
+async function invoiceConfirm(sql, body) {
+  const id = String(body.id || '');
+  const decision = clean(body.decision);
+  if (!UUID.test(id)) throw new Error('INVALID_INVOICE_ID');
+  if (!['falta','quitada','desativar'].includes(decision)) throw new Error('Decisão inválida.');
+  const rows = await sql`
+    UPDATE public.card_invoices SET
+      status=CASE WHEN ${decision}='desativar' THEN 'Cancelada'
+                  WHEN ${decision}='quitada' THEN 'Paga' ELSE 'Analisada' END,
+      metadata=COALESCE(metadata,'{}'::jsonb)||jsonb_build_object(
+        'confirmation_state',CASE WHEN ${decision}='desativar' THEN 'desativada' ELSE 'confirmada' END,
+        'paid_total',CASE WHEN ${decision}='quitada' THEN amount
+                          ELSE COALESCE((metadata->>'paid_total')::numeric,0) END,
+        'decision_by_carlos',${decision},'decision_at',now()::text)
+    WHERE id=${id}
+    RETURNING *`;
+  if (!rows.length) throw new Error('Fatura não encontrada.');
+  return rows[0];
+}
+async function invoicePaymentRegister(sql, body) {
+  const id = String(body.id || '');
+  const amount = money(body.amount);
+  const paidAt = clean(body.paid_at).slice(0, 10);
+  if (!UUID.test(id)) throw new Error('INVALID_INVOICE_ID');
+  if (!(amount > 0) || !Number.isFinite(amount)) throw new Error('Informe o valor pago maior que zero.');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(paidAt)) throw new Error('Informe a data do pagamento.');
+  // Pagamento registrado na fatura (evidência), sem criar despesa nova:
+  // a saída de verdade é a do extrato; a tela usa o maior, nunca soma.
+  const payment = { date: paidAt, amount, method: clean(body.method || 'Manual').slice(0, 60),
+    source: 'Registrado por Carlos em Contas a Pagar' };
+  const rows = await sql`
+    UPDATE public.card_invoices SET
+      metadata=COALESCE(metadata,'{}'::jsonb)||jsonb_build_object(
+        'payments',COALESCE(metadata->'payments','[]'::jsonb)||${JSON.stringify([payment])}::jsonb,
+        'paid_total',LEAST(amount,COALESCE((metadata->>'paid_total')::numeric,0)+${amount})),
+      status=CASE WHEN COALESCE((metadata->>'paid_total')::numeric,0)+${amount}>=amount THEN 'Paga' ELSE status END
+    WHERE id=${id} AND status<>'Cancelada'
+    RETURNING *`;
+  if (!rows.length) throw new Error('Fatura não encontrada.');
+  return rows[0];
+}
+async function invoicePaymentConfirm(sql, body) {
+  const statementId = String(body.statement_id || '');
+  const invoiceKey = clean(body.invoice_key).slice(0, 120);
+  const invoiceId = clean(body.invoice_id).slice(0, 80);
+  if (!UUID.test(statementId)) throw new Error('INVALID_STATEMENT_ID');
+  if (!invoiceKey && !invoiceId) throw new Error('Fatura não identificada.');
+  const rows = await sql`
+    UPDATE public.financial_transactions SET
+      metadata=COALESCE(metadata,'{}'::jsonb)||jsonb_build_object(
+        'invoice_payment',true,'invoice_match_confirmed',true,
+        'invoice_key',NULLIF(${invoiceKey},''),'invoice_id',NULLIF(${invoiceId},'')),
+      updated_at=now()
+    WHERE id=${statementId} AND type='bank_statement'
+    RETURNING id,description,amount,paid_at,metadata`;
+  if (!rows.length) throw new Error('Pagamento do extrato não encontrado.');
+  return rows[0];
+}
+async function fixedDismiss(sql, auth, body) {
+  const key = clean(body.key).slice(0, 120);
+  if (!key) throw new Error('Provável sem chave.');
+  const rows = await sql`
+    INSERT INTO public.app_settings(key,value,updated_by,updated_at)
+    VALUES('contas_pagar_dismissed_fixed_keys',
+      jsonb_build_object('keys',jsonb_build_array(${key}::text)),${auth.id},now())
+    ON CONFLICT (key) DO UPDATE SET
+      value=jsonb_build_object('keys',
+        CASE WHEN app_settings.value->'keys' @> jsonb_build_array(${key}::text)
+             THEN app_settings.value->'keys'
+             ELSE COALESCE(app_settings.value->'keys','[]'::jsonb)||jsonb_build_array(${key}::text) END),
+      updated_by=${auth.id},updated_at=now()
+    RETURNING value`;
+  return rows[0];
+}
+async function fixedConfirmProbable(sql, auth, body) {
+  const key = clean(body.key).slice(0, 120);
+  const name = clean(body.name).slice(0, 120);
+  const expected = money(body.expected_amount);
+  const dueDay = Math.min(28, Math.max(1, Number(body.due_day) || 10));
+  const history = Array.isArray(body.history) ? body.history.slice(0, 24) : [];
+  if (!key || !name || !(expected > 0)) throw new Error('Provável sem nome/valor válido.');
+  if (history.length < 2) throw new Error('Evidência insuficiente: fixa provável precisa de pelo menos 2 meses no extrato.');
+  const now = new Date();
+  let due = new Date(Date.UTC(now.getFullYear(), now.getMonth(), dueDay));
+  if (due.getTime() <= Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()))
+    due = new Date(Date.UTC(now.getFullYear(), now.getMonth() + 1, dueDay));
+  const dueIso = due.toISOString().slice(0, 10);
+  const metadata = { kind: 'fixed_bill', fixed_key: key, expected_amount: expected,
+    due_day: dueDay, history, confirmation_state: 'confirmada', expected: true,
+    source_note: 'Fixa confirmada por Carlos a partir do extrato', created_by: auth.id };
+  const rows = await sql`
+    INSERT INTO public.payables(description,supplier,amount,due_at,status,category,card_invoice,metadata,classification,paid_amount)
+    SELECT ${name},${name},${expected},${dueIso}::date,'Aberta','Conta fixa',false,
+      ${JSON.stringify(metadata)}::jsonb,'Salão',0
+    WHERE NOT EXISTS (SELECT 1 FROM public.payables
+      WHERE metadata->>'kind'='fixed_bill' AND metadata->>'fixed_key'=${key} AND status<>'Cancelada')
+    RETURNING *`;
+  return rows[0] || { duplicate: true, key };
+}
+
 export async function onRequest({ request, env }) {
   const method=request.method.toUpperCase();
   if (!['GET','POST','PATCH','DELETE'].includes(method)) return json({ok:false,error:'METHOD_NOT_ALLOWED'},405);
@@ -412,6 +583,7 @@ export async function onRequest({ request, env }) {
     if(method==='GET'){
       const url=new URL(request.url);
       if(url.searchParams.get('analysis')==='1') return json({ok:true,analysis:await payablesAnalysis(sql,url)});
+      if(url.searchParams.get('real')==='1') return json({ok:true,...await realPayables(sql)});
       const result=await listPayables(sql,url);
       if(result.error)return json({ok:false,error:result.error},404);
       return json({ok:true,...result});
@@ -422,6 +594,13 @@ export async function onRequest({ request, env }) {
       if(body.action==='invoice-import') return json({ok:true,import:await importInvoice(sql,auth,body)},201);
       if(body.action==='payment') return json({ok:true,payable:await recordPayment(sql,auth,body)});
       if(body.action==='cancel') return json({ok:true,payable:await cancelPayable(sql,body)});
+      if(body.action==='payable-confirm') return json({ok:true,payable:await payableConfirm(sql,body)});
+      if(body.action==='payable-confirm-value') return json({ok:true,payable:await payableConfirmValue(sql,body)});
+      if(body.action==='invoice-confirm') return json({ok:true,invoice:await invoiceConfirm(sql,body)});
+      if(body.action==='invoice-payment-register') return json({ok:true,invoice:await invoicePaymentRegister(sql,body)});
+      if(body.action==='invoice-payment-confirm') return json({ok:true,statement:await invoicePaymentConfirm(sql,body)});
+      if(body.action==='fixed-dismiss') return json({ok:true,dismissed:await fixedDismiss(sql,auth,body)});
+      if(body.action==='fixed-confirm-probable') return json({ok:true,payable:await fixedConfirmProbable(sql,auth,body)},201);
       if(body.action==='attachment'){
         const id=String(body.id||'');
         if(!UUID.test(id))throw new Error('INVALID_PAYABLE_ID');

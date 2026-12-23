@@ -193,25 +193,27 @@ ok(x.recorrentes.gruposMes.filter(g => /parcelada/.test(g.badge)).every(g => !/1
 ok(grupo('DISTRIBUIDORA')?.tipo === 'variavel' || x.recorrentes.gruposMes.some(g => g.totalMes === 2543.53 && g.tipo === 'variavel'), 'compra grande única é variável');
 
 /* Contas agora */
-eq(x.contas.vencidas.total, 3473.48, 'vencidas: fornecedor + fatura PicPay');
+eq(x.contas.vencidas.total, 4473.48, 'vencidas: fornecedor + fatura PicPay (provável não abate)');
 ok(x.contas.vencidas.count === 2, 'vencidas contadas com fatura como uma conta');
 eq(x.contas.hoje.total, 220, 'vence hoje');
-eq(x.contas.proximos7.total, 1850, 'próximos 7 dias');
-eq(x.contas.proximos30.total, 1339.55, 'de 8 a 30 dias');
+eq(x.contas.proximos7.total, 0, 'próximos 7 dias: previsão de aluguel fora da falta');
+eq(x.contas.proximos30.total, 1749.50, 'de 8 a 30 dias: faculdade + fatura Nubank, sem projeção e sem abater provável');
 
 /* Faturas agrupadas e cruzamento com extrato */
 const picpay = x.faturas.find(g => g.cardName === 'PicPay' && g.due === '2026-12-20');
 eq(picpay.total, 3973.48, 'total oficial da fatura PicPay');
 eq(picpay.statementPaid, 1000, 'parcial do extrato casado');
-eq(picpay.missing, 2973.48, 'falta da fatura PicPay');
-ok(picpay.partial && picpay.statementPayments.length === 1, 'parcial registrado');
+eq(picpay.missing, 3973.48, 'falta da fatura PicPay sem abater pagamento provável');
+eq(picpay.probablePaid, 1000, 'pagamento provável separado');
+eq(picpay.missingIfProbableConfirmed, 2973.48, 'falta se o provável confirmar');
+ok(!picpay.partial && picpay.statementPayments.length === 1, 'provável listado, sem virar parcial confirmado');
 ok(/cartão nomeado|ligado/.test(picpay.statementPayments[0].evidence), 'evidência do casamento');
 ok(picpay.statementPayments[0].confidence.includes('a confirmar'), 'casamento provável marcado a confirmar');
 eq(picpay.byCategory[0].total, 2543.53, 'maior categoria da fatura');
 ok(picpay.largest[0].supplier.includes('DISTRIBUIDORA'), 'maior compra da fatura');
 const nubank = x.faturas.find(g => g.cardName === 'Nubank');
-eq(nubank.paidShown, 500, 'parcial Nubank já pago');
-eq(nubank.missing, 750.50, 'falta Nubank');
+eq(nubank.paidShown, 0, 'provável Nubank ainda não abatido');
+eq(nubank.missing, 1250.50, 'falta Nubank sem abater provável');
 ok(x.pagamentosFaturaSemCasamento.length === 1 && x.pagamentosFaturaSemCasamento[0].amount === 777,
   'pagamento sem casamento listado a confirmar, sem vínculo inventado');
 ok(x.faturas.some(g => g.projected && g.due === '2027-01-20'), 'parcela projetada agrupada no vencimento dela');
@@ -230,10 +232,10 @@ ok(antigo.gastos.porEscopo.some(e => e.scope === 'pessoal' && e.total === 100),
 /* Topo das contas a pagar agrupado por vencimento */
 const top = F.payablesTopGroups(data, []);
 const topDez20 = top.find(g => g.due === '2026-12-20');
-ok(topDez20.count === 1 && Math.abs(topDez20.total - 3973.48) < 0.005 && Math.abs(topDez20.missing - 2973.48) < 0.005,
+ok(topDez20.count === 1 && Math.abs(topDez20.total - 3973.48) < 0.005 && Math.abs(topDez20.missing - 3973.48) < 0.005,
   'topo: fatura como uma conta por vencimento');
 const topDez28 = top.find(g => g.due === '2026-12-28');
-ok(topDez28 && topDez28.missing === 1850, 'topo: aluguel no vencimento');
+ok(!topDez28, 'topo: previsão de aluguel fora da falta de verdade');
 
 /* Tela: linguagem simples, sem jargão nem nome do banco de dados */
 globalThis.window.data = data;
