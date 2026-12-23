@@ -3,9 +3,17 @@
    a parcela do mês vence no vencimento da fatura e as parcelas futuras são
    projetadas mês a mês. Nada é inventado: valor, parcela e vencimento vêm
    da fatura conferida; estorno (valor negativo) não vira conta a pagar,
-   apenas abate a conferência do total. */
+   apenas abate a conferência do total.
+   Categoria e lado (salão/pessoal/casa+salão) são POR ITEM, pelo
+   estabelecimento (expense-categories), nunca a fatura inteira como
+   "Salão/Cartão": mercado e streaming no mesmo cartão do salão não
+   viram gasto do salão. Item sem regra conhecida fica com a
+   classificação geral da fatura só como registro, marcado
+   a_confirmar no metadata para a tela mostrar "a classificar". */
+import { categorizeExpense } from './expense-categories.js';
 
 const round2 = value => Math.round(Number(value || 0) * 100) / 100;
+const SCOPE_TO_CLASSIFICATION = { salao: 'Salão', pessoal: 'Casa', compartilhada: 'Híbrida' };
 const clean = value => String(value ?? '').trim();
 
 export function addMonthsClamped(isoDate, months) {
@@ -90,11 +98,32 @@ export function validateInvoiceImport(body) {
         (!Number.isInteger(installmentNo) || installmentNo < 1 || installmentNo > installments)) {
       throw new Error('Confira o número da parcela de "' + merchant + '".');
     }
+    /* Categoria/lado por item: informado na tela vence; senão, a
+       regra pelo estabelecimento; sem regra, categoria geral da
+       fatura e lado a confirmar (nunca "salão" por chute). */
+    const guessed = categorizeExpense(merchant);
+    const explicitCategory = clean(p.category).slice(0, 80);
+    const category = explicitCategory && explicitCategory !== 'Cartão'
+      ? explicitCategory
+      : guessed.category !== 'Outras despesas'
+        ? guessed.category
+        : clean(invoice.category || 'Cartão').slice(0, 80) || 'Cartão';
+    const explicitClassification = ['Salão', 'Casa', 'Híbrida'].includes(clean(p.classification))
+      ? clean(p.classification) : null;
+    const expenseScope = explicitClassification
+      ? { 'Salão': 'salao', 'Casa': 'pessoal', 'Híbrida': 'compartilhada' }[explicitClassification]
+      : guessed.scope;
     return {
       merchant, amount,
       date: /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : null,
       installments, installment_no: installments === null ? null : (installmentNo || 1),
-      category: clean(p.category || invoice.category || 'Cartão').slice(0, 80) || 'Cartão'
+      category,
+      classification: explicitClassification || SCOPE_TO_CLASSIFICATION[guessed.scope] || classification,
+      expense_scope: expenseScope,
+      category_source: explicitCategory && explicitCategory !== 'Cartão'
+        ? 'informada' : guessed.category !== 'Outras despesas' ? 'pelo estabelecimento' : 'a_confirmar',
+      classification_source: explicitClassification
+        ? 'informada' : guessed.scope !== 'a_classificar' ? 'pelo estabelecimento' : 'a_confirmar'
     };
   });
   return {
@@ -150,8 +179,12 @@ export function buildInvoiceItems(invoice, purchases, invoiceKey) {
         amount: p.amount,
         due_at: due,
         category: p.category,
-        classification: invoice.classification,
+        classification: p.classification || invoice.classification,
         metadata: {
+          expense_category: p.category,
+          expense_scope: p.expense_scope || 'a_classificar',
+          category_source: p.category_source || 'a_confirmar',
+          classification_source: p.classification_source || 'a_confirmar',
           kind: projected ? 'installment_projection' : 'invoice_purchase',
           invoice_key: invoiceKey,
           purchase_key: totalInstallments > 1 ? purchaseKey : null,

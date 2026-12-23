@@ -185,7 +185,11 @@ export function consolidateHistory(files, invoices = [], unread = []) {
     else {
       m.out = round2(m.out - entry.amount); outTotal = round2(outTotal - entry.amount);
       const c = categorizeExpense(entry.description);
-      entry.expense_category = c.category; entry.expense_scope = c.scope;
+      /* Fatura paga casada é liquidação das compras já detalhadas,
+         não despesa nova: a categoria guardada diz isso, para o
+         Financeiro não contar a mesma despesa duas vezes. */
+      entry.expense_category = entry.invoice_matched ? 'Fatura paga (liquidação)' : c.category;
+      entry.expense_scope = entry.invoice_matched ? 'compartilhada' : c.scope;
       byScope[c.scope] = round2((byScope[c.scope] || 0) - entry.amount);
       byExpenseCategory[c.category] = round2((byExpenseCategory[c.category] || 0) - entry.amount);
     }
