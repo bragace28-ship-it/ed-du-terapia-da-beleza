@@ -70,6 +70,33 @@
       matchConfirmed: m.invoice_match_confirmed === true || !!m.invoice_matched
     };
   }
+  var MESES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
+    'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
+  function monthKey(due) {
+    var s = day(due);
+    return s ? s.slice(0, 7) : 'sem-vencimento';
+  }
+  function monthLabel(key) {
+    if (!/^\d{4}-\d{2}$/.test(key || '')) return 'Sem vencimento';
+    return MESES[Number(key.slice(5, 7)) - 1] + '/' + key.slice(0, 4);
+  }
+  /* A confirmar NUNCA soma meses diferentes num total só: dezembro e
+     janeiro são leituras separadas (correção de Carlos, 23/12: o total
+     misto parecia falta do mês e não era). */
+  function groupByDueMonth(list) {
+    var groups = {}, order = [];
+    list.forEach(function (x) {
+      var key = monthKey(x.due);
+      if (!groups[key]) {
+        groups[key] = { month: key, label: monthLabel(key), count: 0, valor: 0, items: [] };
+        order.push(groups[key]);
+      }
+      groups[key].count++;
+      groups[key].valor = round2(groups[key].valor + x.missing);
+      groups[key].items.push(x);
+    });
+    return order.sort(function (a, b) { return a.month.localeCompare(b.month); });
+  }
   function daysBetween(a, b) {
     if (!a || !b) return 9999;
     var pa = a.split('-').map(Number), pb = b.split('-').map(Number);
@@ -339,9 +366,12 @@
     if (probableTotal > 0)
       insights.push({ level: 'confirmar', text: money(probableTotal) +
         ' de pagamento provável no extrato aguardando sua confirmação — ainda não abatido de nenhuma falta.' });
-    if (aConfirmar.length)
-      insights.push({ level: 'confirmar', text: aConfirmar.length + ' item(ns) a confirmar somando ' +
-        money(sumMissing(aConfirmar)) + ', fora da falta de verdade até você decidir.' });
+    groupByDueMonth(aConfirmar).forEach(function (g) {
+      insights.push({ level: 'confirmar', text: g.label + ': ' + g.count +
+        ' item(ns) a confirmar somando ' + money(g.valor) +
+        ', fora da falta de verdade até você decidir. (Só ' + g.label +
+        ' — meses diferentes não se somam.)' });
+    });
     var creditKnown = reais.concat(aConfirmar, historico).filter(function (x) { return x.creditCost != null; });
     if (creditKnown.length)
       insights.push({ level: 'custo', text: 'Custo do crédito conhecido nas faturas com fonte: ' +
@@ -361,6 +391,7 @@
       today: today,
       reais: reais,
       aConfirmar: aConfirmar,
+      aConfirmarPorMes: groupByDueMonth(aConfirmar),
       fixasConfirmadas: fixasConfirmadas,
       provaveis: provaveis,
       futuras: futuras,
@@ -369,7 +400,10 @@
         faltaReal: sumMissing(reais),
         vencidaReal: sumMissing(reais.filter(function (x) { return x.due && x.due < today; })),
         fixasConfirmadasPrevisto: sumMissing(fixasConfirmadas),
-        aConfirmarValor: sumMissing(aConfirmar),
+        /* Sem total misto de meses: só por mês de vencimento. */
+        aConfirmarPorMes: groupByDueMonth(aConfirmar).map(function (g) {
+          return { month: g.month, label: g.label, count: g.count, valor: g.valor };
+        }),
         aConfirmarCount: aConfirmar.length,
         compromissoFuturo: round2(futuras.reduce(function (s, x) { return s + x.total; }, 0)),
         provaveisCount: provaveis.length
@@ -483,9 +517,17 @@
       section('Por vencimento — falta de verdade', '', listOr(model.reais, 'Nenhuma obrigação real em aberto.')) +
       '<div class="actions"><button type="button" class="primary" data-cpr-action="new-manual">＋ Nova conta manual</button>' +
       '<button type="button" data-cpr-action="new-invoice">💳 Lançar fatura de cartão</button></div>' +
-      section('A confirmar — fora da falta (' + money(t.aConfirmarValor) + ')',
-        'Provável ou sem quitação confirmada. Não entra na falta de verdade até você confirmar. Se já pagou, quite; se não é conta, desative — nada é apagado.',
-        listOr(model.aConfirmar, 'Nada esperando confirmação.')) +
+      section('A confirmar — fora da falta, por mês de vencimento',
+        'Provável ou sem quitação confirmada. Não entra na falta de verdade até você confirmar. Cada mês tem seu subtotal — meses diferentes nunca se somam num total só. Se já pagou, quite; se não é conta, desative — nada é apagado.',
+        model.aConfirmarPorMes && model.aConfirmarPorMes.length
+          ? model.aConfirmarPorMes.map(function (g) {
+              return '<div class="item"><div class="top"><b>' + esc(g.label) +
+                ' — a confirmar</b><strong>' + money(g.valor) + '</strong></div>' +
+                '<span class="ev">' + g.count + ' item(ns) vencendo em ' + esc(g.label) +
+                ', fora da falta de verdade.</span></div>' +
+                g.items.map(function (x) { return itemHtml(x, model.today); }).join('');
+            }).join('')
+          : '<p class="note">Nada esperando confirmação.</p>') +
       section('Fixas confirmadas — valor previsto (' + money(t.fixasConfirmadasPrevisto) + ')',
         'Você confirmou estas. Ficam fora da falta de verdade até o valor real chegar.',
         listOr(model.fixasConfirmadas, 'Nenhuma fixa confirmada em aberto.')) +

@@ -77,7 +77,11 @@ ok(m.reais.length === 1 && m.reais[0].kind === 'manual', 'só a manual é falta 
 ok(m.historico.some(x => x.label === 'Fatura PicPay' && x.kind === 'paga' && x.missing === 0),
   'PicPay dez quitada no histórico, falta zero (não 934,50)');
 ok(m.aConfirmar.length === 4, 'a confirmar: aluguel + William + Digio + Inter');
-ok(m.totals.aConfirmarValor === 1850 + 360 + 201.30 + 1261.08, 'valor a confirmar separado da falta');
+ok(m.totals.aConfirmarValor === undefined, 'sem total misto de meses a confirmar');
+ok(JSON.stringify(m.totals.aConfirmarPorMes) === JSON.stringify([
+  { month: '2026-12', label: 'Dezembro/2026', count: 2, valor: 1462.38 },
+  { month: '2027-01', label: 'Janeiro/2027', count: 2, valor: 2210 }]),
+  'a confirmar separado por mês: dez 1.462,38 × jan 2.210,00');
 ok(m.aConfirmar[0].due === '2026-12-11', 'a confirmar ordenado por vencimento (Inter primeiro)');
 ok(m.historico.some(x => x.kind === 'desativada' && /não é conta fixa/.test(x.source)),
   'falsa desativada no histórico com motivo, sem apagar');
@@ -136,9 +140,39 @@ ok(/não informado na fatura — não inventado/.test(
   m.aConfirmar.find(x => x.label === 'Fatura Digio').evidence), 'F: sem fonte, custo não é inventado');
 // G: inteligência rastreável + compromisso futuro separado + ordem.
 ok(mA.insights.some(i => /vencida com falta/.test(i.text)), 'G: alerta de fatura vencida e risco de juros');
-ok(m.insights.some(i => /a confirmar somando/.test(i.text)), 'G: leitura dos a confirmar');
+ok(m.insights.some(i => /Dezembro\/2026: 2 item\(ns\) a confirmar somando R\$ 1\.462,38/.test(i.text)) &&
+  m.insights.some(i => /Janeiro\/2027: 2 item\(ns\) a confirmar somando R\$ 2\.210,00/.test(i.text)),
+  'G: leitura dos a confirmar separada por mês');
+ok(!html.includes('3.672,38'), 'tela nunca mostra total misto dez+jan');
 ok(/Rastreio: fatura picpay-2026-12/.test(
   m.historico.find(x => x.label === 'Fatura PicPay').trace), 'G: rastreio da fatura e pagamentos');
 ok(renderHtml(mA).includes('Leitura do sistema'), 'G: leitura do sistema na tela');
+
+/* Cenário real 23/12 (correção do Carlos: não falta 4 mil esse mês):
+   dez a confirmar 1.462,38 × jan/2027 provável 3.445,46; o misto
+   4.907,84 nunca aparece como falta nem como total da tela. */
+const jan7 = [['Faculdade', 424, '2027-01-07'], ['Condomínio', 314.16, '2027-01-09'],
+  ['DAS — Simples Nacional', 87.05, '2027-01-15'], ['Aluguel — Suely', 1850, '2027-01-17'],
+  ['William Pamfilli Pagamentos', 360, '2027-01-19'], ['Luz — Enel (casa + salão)', 246.29, '2027-01-19'],
+  ['Água — Sabesp (casa + salão)', 163.96, '2027-01-19']];
+const mReal = buildModel({
+  payables: jan7.map(([description, amount, due_at], i) => ({
+    id: 'jan' + i, description, supplier: description, amount, paid_amount: 0, due_at,
+    status: 'Aberta', classification: 'Salão',
+    metadata: { kind: 'fixed_bill', fixed_key: 'k' + i, confirmation_state: 'a_confirmar', expected: true } })),
+  cardInvoices: data.cardInvoices, financialTransactions: []
+}, { today: '2026-12-23' });
+ok(mReal.totals.faltaReal === 0, 'real: falta de verdade dezembro = R$ 0,00');
+ok(JSON.stringify(mReal.totals.aConfirmarPorMes) === JSON.stringify([
+  { month: '2026-12', label: 'Dezembro/2026', count: 2, valor: 1462.38 },
+  { month: '2027-01', label: 'Janeiro/2027', count: 7, valor: 3445.46 }]),
+  'real: dez a confirmar 1.462,38 × jan/2027 provável 3.445,46');
+const htmlReal = renderHtml(mReal);
+ok(htmlReal.includes('Dezembro/2026 — a confirmar') && htmlReal.includes('R$ 1.462,38') &&
+  htmlReal.includes('Janeiro/2027 — a confirmar') && htmlReal.includes('R$ 3.445,46'),
+  'real: tela separa dezembro × janeiro/2027 com subtotal de cada mês');
+ok(!htmlReal.includes('4.907,84') &&
+  !mReal.insights.some(i => i.text.includes('4.907,84')),
+  'real: 4.907,84 (misto) nunca aparece na tela nem na leitura');
 
 console.log('\nSMOKE CONTAS A PAGAR REAL: PASS (' + n + ')');
