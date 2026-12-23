@@ -16,6 +16,7 @@ import {
 } from './_lib/bank-reconciliation.js';
 import { consolidateHistory, validateHistoricalCommand } from './_lib/historical-import.js';
 import { validateFixedBillConfirm, nextDueDate, payableClassification } from './_lib/fixed-bills.js';
+import { categorizeExpense } from './_lib/expense-categories.js';
 
 const json = (body, status = 200) => Response.json(body, { status, headers: { 'Cache-Control': 'no-store, private', 'Vary': 'Cookie, Authorization', 'X-Content-Type-Options': 'nosniff' } });
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -82,6 +83,14 @@ function rowToEntry(row) {
     balance: meta.balance === null || meta.balance === undefined ? null : Number(meta.balance),
     bank_id: meta.bank_id || null,
     classification: meta.classification || row.category || 'outro',
+    /* Categoria/lado da leitura: guardado no registro quando existe;
+       registro antigo é categorizado na leitura, sem gravar nada. */
+    expense_category: meta.expense_category || (Number(meta.signed_amount ?? (row.direction === 'out' ? -row.amount : row.amount)) < 0
+      ? categorizeExpense(row.description).category : null),
+    expense_scope: meta.expense_scope || (Number(meta.signed_amount ?? (row.direction === 'out' ? -row.amount : row.amount)) < 0
+      ? categorizeExpense(row.description).scope : null),
+    invoice_payment: meta.invoice_payment === true,
+    invoice_matched: meta.invoice_matched || null,
     dedupe_key: meta.dedupe_key || row.id,
     source_file: meta.source_file || null,
     imported_at: row.created_at
@@ -205,6 +214,13 @@ async function importStatement(sql, auth, body) {
       kind: 'bank_statement', account, dedupe_key: e.dedupe_key,
       bank_id: e.bank_id, signed_amount: e.amount, balance: e.balance,
       classification: e.classification, source_file: filename,
+      /* Categoria/lado e casamento de fatura ficam guardados para o
+         Financeiro simples ler sem adivinhar: saída sem categoria
+         conferida é categorizada aqui, na gravação. */
+      expense_category: e.amount < 0 ? (e.expense_category || categorizeExpense(e.description).category) : null,
+      expense_scope: e.amount < 0 ? (e.expense_scope || categorizeExpense(e.description).scope) : null,
+      invoice_payment: e.invoice_payment === true,
+      invoice_matched: e.invoice_matched || null,
       import_id: importId, created_by: auth.id
     }
   }));

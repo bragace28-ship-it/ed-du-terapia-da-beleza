@@ -316,7 +316,16 @@ export function validateStatementImport(body) {
       date, description, amount,
       balance: raw?.balance === null || raw?.balance === undefined || raw?.balance === '' ? null : round2(raw.balance),
       bank_id: clean(raw?.bank_id).slice(0, 120) || null,
-      classification
+      classification,
+      /* Categoria/lado e casamento de fatura conferidos na leitura
+         histórica atravessam a validação para serem guardados no
+         registro — antes eram descartados aqui e a tela do
+         Financeiro tinha que adivinhar tudo de novo. */
+      expense_category: clean(raw?.expense_category).slice(0, 80) || null,
+      expense_scope: ['salao', 'pessoal', 'compartilhada', 'a_classificar'].includes(raw?.expense_scope)
+        ? raw.expense_scope : null,
+      invoice_payment: raw?.invoice_payment === true,
+      invoice_matched: clean(raw?.invoice_matched).slice(0, 160) || null
     };
     /* Dois lançamentos idênticos de verdade (dois Pix iguais, sem id do
        banco e sem saldo) não podem colidir: a 2ª ocorrência ganha
