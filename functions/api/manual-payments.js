@@ -75,7 +75,8 @@ async function createManual({sql,auth,user,body,request}){
  const [command]=await sql`SELECT c.id,c.client_id,c.professional_id,c.total,c.status,cl.user_id AS client_user_id FROM public.commands c LEFT JOIN public.clients cl ON cl.id=c.client_id WHERE c.id=${commandId} LIMIT 1`;
  if(!command)return json({ok:false,error:'COMMAND_NOT_FOUND',message:'Comanda não encontrada no Neon. Recarregue o aplicativo e abra a comanda de novo.'},404);
  if(['paid','closed','cancelled','refunded'].includes(String(command.status).toLowerCase()))return json({ok:false,error:'COMMAND_NOT_PAYABLE',message:'Esta comanda já foi encerrada e não pode ser cobrada novamente.'},409);
- if(Math.abs(Number(command.total)-amount)>0.009)return json({ok:false,error:'AMOUNT_MISMATCH',message:'O valor enviado não bate com o total da comanda no Neon. Recarregue a comanda e tente de novo.'},409);
+ const partial=body.partial===true;
+ if(partial?(amount>Number(command.total)+0.009):Math.abs(Number(command.total)-amount)>0.009)return json({ok:false,error:'AMOUNT_MISMATCH',message:'O valor enviado não bate com o total da comanda no Neon. Recarregue a comanda e tente de novo.'},409);
  // Taxa: dinheiro não tem taxa; banco manual usa o cadastro oficial de
  // taxas (mesma linha do ranking). Pendente/incompleta fica sem líquido
  // inventado — nunca presumir percentual.
@@ -95,9 +96,9 @@ async function createManual({sql,auth,user,body,request}){
  // cobrança nova é só maquininha PagBank / link ou Tap Nubank e PicPay.
  if(spec.legacy&&!(pending.length&&pending[0].metadata?.kind===kind))
   return json({ok:false,error:'PagBank por link saiu da cobrança. Use a maquininha física do PagBank, ou link/Tap do Nubank ou do PicPay.'},400);
- if(pending.length){
+ if(pending.length&&!partial){
   const existing=pending[0];
-  if(existing.metadata?.kind!==kind)return json({ok:false,error:'MANUAL_PAYMENT_PENDING_EXISTS',message:'Já existe um '+(existing.metadata?.label||'pagamento manual')+' aguardando confirmação nesta comanda. Confirme ou cancele antes de trocar a forma.',payment:existing},409);
+  if(!partial&&existing.metadata?.kind!==kind)return json({ok:false,error:'MANUAL_PAYMENT_PENDING_EXISTS',message:'Já existe um '+(existing.metadata?.label||'pagamento manual')+' aguardando confirmação nesta comanda. Confirme ou cancele antes de trocar a forma.',payment:existing},409);
   const installmentsMode=isManualLinkKind(kind)&&chargeMethod==='card'?'max':'fixed';const metadata={...existing.metadata,checkoutUrl,channels,installments,installmentsMode,installmentsLabel:installmentsMode==='max'?('até '+installments+'x'):(installments+'x'),bank:spec.bank,chargeMethod,feeEstimate,linkWarning,updatedBy:actorOf(auth,user),updatedAt:new Date().toISOString()};
   const [updated]=await sql`UPDATE public.payments SET installments=${installments},metadata=${JSON.stringify(metadata)}::jsonb,updated_at=now() WHERE id=${existing.id} RETURNING *`;
   await sql`UPDATE public.commands SET status='payment_pending',payment_gateway=${spec.gateway},payment_installments=${installments},payment_estimated_fee=COALESCE(${feeEstimate.fee_amount},0),payment_estimated_net=COALESCE(${feeEstimate.net_amount},0),payment_link=${checkoutUrl},updated_at=now() WHERE id=${commandId}`;

@@ -95,6 +95,7 @@ const validationFiles=[
   'master/runtime-viva.js',
   'master/runtime-fluxo-fluido.js',
   'master/runtime-aura-v5.js',
+  'master/runtime-lancamento-rapido.js',
   'functions/api/_lib/aura-cosmetic.js',
   'functions/api/webhooks/asaas.js',
   'functions/api/webhooks/pagbank.js',
@@ -180,6 +181,7 @@ const runtimeFiles=[
   'master/runtime-gestao-alertas.js',
   'master/runtime-fluxo-fluido.js',
   'master/runtime-aura-v5.js',
+  'master/runtime-lancamento-rapido.js',
   'master/runtime-viva.js'
 ];
 const runtimeBlocks=[];
