@@ -6,7 +6,7 @@ import vm from 'node:vm';
 import { validateDocumentPayload, clientSafeDocument, validateTermSignature } from '../functions/api/_lib/home-care.js';
 
 const source = await readFile(new URL('../master/runtime-home-care.js', import.meta.url), 'utf8');
-const sandbox = { console, setTimeout, clearTimeout };
+const sandbox = { console, setTimeout, clearTimeout, Blob, atob }; // Blob/atob: existem no navegador (PDF com foto)
 sandbox.window = sandbox;
 sandbox.document = {
   readyState: 'complete',
@@ -60,7 +60,7 @@ const guide = HC.buildGuidePayload({
 ok(guide.kind === 'home_care_guide' && guide.items.length === 4, 'guia snapshot ignora id inválido e custom vazio');
 ok(guide.sections.some(s => s.id === 'seu-fio' && s.body.includes('resistência')), 'seção personalizada do fio');
 const guideHtml = HC.guideDocHtml(guide);
-ok(guideHtml.includes('ED &amp; DU') && guideHtml.includes('Guia home care de Cliente') && guideHtml.includes('embelleze.com'), 'documento bonito com identidade e imagem');
+ok(guideHtml.includes('ED &amp; DU') && guideHtml.includes('Home Care') && guideHtml.includes('da Cliente') && guideHtml.includes('embelleze.com'), 'documento bonito com identidade e imagem');
 ok(!guideHtml.includes('<script'), 'documento sem script');
 const wa = HC.guideWhatsAppText(guide);
 ok(wa.includes('shampoo só infantil') && wa.includes('Documentos no seu app'), 'WhatsApp do guia com regras e app');
@@ -130,5 +130,32 @@ ok(safe3.payload.strand_test.includes('ressalva') && safe3.payload.chemical_hist
 ok(HC.termWhatsAppText(term3).includes('teste de mecha') && HC.termWhatsAppText(term3).includes('PDF'), 'WhatsApp termo v3: mecha + PDF');
 for (const frag of ['edduTermChemicalHistory','edduTermAllergies','edduTermStrandTest','edduTermSensitivityTest','edduTermProfessional','data-eddu-print-doc'])
   ok(source.includes(frag), 'formulário termo: ' + frag);
+
+
+// Fotos reais + plano de sessões (24/12/2026, padrão Vanessa)
+for (const item of HC.CATALOG) {
+  if (item.id === 'shampoo-infantil-outra-marca') { ok(!HC.photoFor(item), 'outra marca sem foto de propósito'); continue; }
+  ok((HC.photoFor(item) || '').startsWith('data:image/jpeg;base64,'), 'foto real embutida: ' + item.id);
+}
+const guideFoto = HC.buildGuidePayload({
+  clientName: 'Vanessa Teste', sessions: 4,
+  itemIds: HC.CATALOG.map(i => i.id),
+  sectionIds: HC.SECTIONS.map(x => x.id), therapyIds: ['resistencia']
+});
+ok(guideFoto.sessions === 4 && HC.guideSessions(guideFoto) === 4, 'plano de 4 sessões no payload');
+ok(guideFoto.sections.some(x => x.id === 'plano-sessoes' && x.body.includes('4 sessões de terapia indicadas para você, Vanessa')), 'seção do plano com nome e nº de sessões');
+ok(guideFoto.items.every(i => !i.image || i.image.startsWith('https://')), 'payload p/ Neon sem foto data: (só id/https)');
+ok(validateDocumentPayload({ client_id: 'c1', payload: guideFoto }) === null, 'guia com fotos+sessões válido no servidor');
+const safeFoto = clientSafeDocument({ id: 'd9', client_id: 'c1', payload: guideFoto });
+ok(safeFoto.payload.sessions === 4, 'cliente recebe nº de sessões');
+ok(safeFoto.payload.items.every(i => i.id), 'cliente recebe id de cada item (foto resolvida no app)');
+const htmlFoto = HC.guideDocHtml(safeFoto.payload);
+ok((htmlFoto.match(/data:image\/jpeg/g) || []).length >= 12, 'prévia/cliente: foto em cada produto do catálogo');
+ok(htmlFoto.includes('4 sessões de terapia') && htmlFoto.includes('Home Care'), 'documento mostra plano de sessões');
+ok(HC.guideWhatsAppText(guideFoto).includes('4 sessões de terapia'), 'WhatsApp mostra plano de sessões');
+const pdfFoto = HC.buildGuidePdf(guideFoto);
+ok(pdfFoto.pages >= 3 && pdfFoto.text.includes('/DCTDecode') && pdfFoto.text.includes('/XObject'), 'PDF com foto embutida (XObject JPEG)');
+ok(pdfFoto.text.includes('SEU PLANO DE TERAPIA') && pdfFoto.text.includes('4 sess'), 'PDF mostra plano de sessões');
+ok(HC.buildGuidePayload({ clientName: 'X', itemIds: ['oleo-argan-inoar'], sessions: 999 }).sessions === null, 'sessões fora da faixa não grava');
 
 console.log(`smoke-home-care: PASS (${n} checks)`);
