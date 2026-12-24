@@ -85,6 +85,10 @@ export function clientSafeDocument(row) {
       id: str(s && s.id, 60), title: str(s && s.title, 160), body: str(s && s.body, 4000)
     })).filter((s) => s.title && s.body);
     safe.payload.notes = str(payload.notes, 2000);
+    // Plano de sessões indicado (ex.: 4) — só número válido chega à cliente;
+    // o texto completo também vai na seção 'plano-sessoes' do payload.
+    const sessions = Math.floor(Number(payload.sessions) || 0);
+    safe.payload.sessions = sessions >= 1 && sessions <= 52 ? sessions : null;
     safe.payload.homeCareChecklist = sanitizeHomeCareChecklist(payload.homeCareChecklist);
   } else if (kind === 'aura_v5_analysis') {
     safe.payload.result = payload.result && typeof payload.result === 'object' ? payload.result : null;
